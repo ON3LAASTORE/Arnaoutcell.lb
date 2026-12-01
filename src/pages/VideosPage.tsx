@@ -4,6 +4,11 @@ import { MarketingVideo } from '../types';
 import { Video, Play, ShoppingCart, X, Eye } from 'lucide-react';
 import { LazyImage } from '../components/LazyImage';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from '../utils/imageResolutionHelpers';
+import {
+  buildProductImageCandidates,
+  getBundledCategoryFallbackImage,
+  LOCAL_SAFE_FALLBACK_ASSET,
+} from '../utils/localAssetRecovery';
 
 export const VideosPage: React.FC = () => {
   const { lang, marketingVideos, products, viewProductDetail, storeSettings } = useShop();
@@ -43,7 +48,12 @@ export const VideosPage: React.FC = () => {
                   className="relative h-60 bg-[#F5F8FC] dark:bg-[#0E1726] cursor-pointer overflow-hidden group"
                 >
                   <LazyImage
-                    src={video.thumbnail}
+                    src={video.thumbnail || (linkedProduct?.images?.[0] ?? getBundledCategoryFallbackImage(linkedProduct?.category))}
+                    fallbackCandidates={buildProductImageCandidates(
+                      linkedProduct,
+                      video.thumbnail,
+                      linkedProduct?.category || 'phones'
+                    )}
                     alt={video.title}
                     priority={false}
                     wrapperClassName="w-full h-full"
@@ -79,6 +89,14 @@ export const VideosPage: React.FC = () => {
                         <div className="flex items-center gap-2 min-w-0">
                           <LazyImage
                             src={linkedProduct.images?.[0] || DEFAULT_FULL_RES_FALLBACK_IMAGE}
+                            fallbackCandidates={[
+                              ...buildProductImageCandidates(
+                                linkedProduct,
+                                linkedProduct.images?.[0],
+                                linkedProduct.category
+                              ),
+                              LOCAL_SAFE_FALLBACK_ASSET,
+                            ]}
                             alt={linkedProduct.name}
                             width={40}
                             height={40}

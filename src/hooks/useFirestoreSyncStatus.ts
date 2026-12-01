@@ -47,7 +47,7 @@ export function useFirestoreSyncStatus(lang: 'en' | 'ar' = 'en'): UseFirestoreSy
     const handleOnline = () => {
       setIsNavigatorOnline(true);
       setSyncMeta((prev) => ({ ...prev, isConnecting: true }));
-      reconnectFirestore()
+      reconnectFirestore({ clearQuotaCooldown: false })
         .then(() => {
           setSyncMeta((prev) => ({
             ...prev,

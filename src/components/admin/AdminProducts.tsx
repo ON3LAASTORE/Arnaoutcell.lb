@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { Product, ProductSpec } from '../../types';
-import { saveProductAsync, deleteProductAsync } from '../../services/storageService';
+import { saveProductAsync, deleteProductAsync, uploadProductImageFile } from '../../services/storageService';
 import { maybeTriggerRestockNotifications } from '../../services/stockNotificationService';
 import { buildAdminProductRecord } from '../../utils/adminProductFormHelpers';
 import {
@@ -40,8 +40,10 @@ import {
   ColorVariantConfig,
   extractStructuredProductVariantsAndColors,
 } from '../../utils/colorVariantHelpers';
-import { optimizeUploadedImage } from '../../utils/imageCompression';
-import { validateImageFile } from '../../utils/imageUploadHelpers';
+import {
+  PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
+  validateImageFile,
+} from '../../utils/imageUploadHelpers';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 interface AdminProductsProps {
@@ -97,6 +99,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [formLowStockThreshold, setFormLowStockThreshold] = useState(3);
   const [formImages, setFormImages] = useState<string[]>([]);
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [photoActionNotice, setPhotoActionNotice] = useState<string | null>(null);
   const [formVideoUrl, setFormVideoUrl] = useState('');
   const [formDesc, setFormDesc] = useState('');
@@ -217,10 +220,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setIsModalOpen(true);
   };
 
+  const appendOrReplacePlaceholderImage = (prev: string[], url: string): string[] => {
+    const withoutUntouchedFallback =
+      !editingProduct && prev.length === 1 && prev[0] === DEFAULT_FULL_RES_FALLBACK_IMAGE
+        ? []
+        : prev;
+    return withoutUntouchedFallback.includes(url)
+      ? withoutUntouchedFallback
+      : [...withoutUntouchedFallback, url];
+  };
+
   const handleAddImageUrl = () => {
     if (newImageUrl.trim()) {
       const resolved = resolveFullResolutionImageUrl(newImageUrl.trim()) || newImageUrl.trim();
-      setFormImages((prev) => (prev.includes(resolved) ? prev : [...prev, resolved]));
+      setFormImages((prev) => appendOrReplacePlaceholderImage(prev, resolved));
       setNewImageUrl('');
       setPhotoActionNotice(null);
     }
@@ -395,23 +408,25 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     e.target.value = '';
     if (!file) return;
 
-    const validation = validateImageFile(file);
+    const validation = validateImageFile(file, PRODUCT_UPLOAD_MAX_IMAGE_SIZE);
     if (!validation.valid) {
       setColorUploadError(validation.error || 'Invalid image file.');
       return;
     }
 
     setColorUploadError(null);
+    setIsUploadingImage(true);
     try {
-      const compactDataUrl = await optimizeUploadedImage(file, {
-        maxDimension: 1200,
-        maxDataUrlLength: 140_000,
-        initialQuality: 0.85,
-        preserveOriginal: false,
-      });
-      handleUpdateColorVariant(index, { image: compactDataUrl });
-    } catch {
-      setColorUploadError('Could not process color image file. Try a smaller PNG/JPEG.');
+      const uploaded = await uploadProductImageFile(file);
+      handleUpdateColorVariant(index, { image: uploaded.url });
+    } catch (err) {
+      setColorUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Could not upload color image file. Please try another JPG, PNG, or WebP.'
+      );
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
@@ -447,6 +462,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           : 'إنشاء منتج جديد',
       })
     ) {
+      return;
+    }
+
+    if (isUploadingImage) {
+      setModalError(
+        lang === 'ar'
+          ? 'يرجى الانتظار حتى يكتمل رفع الصورة قبل حفظ المنتج.'
+          : 'Please wait for the image upload to finish before saving.'
+      );
       return;
     }
 
@@ -1253,11 +1277,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
 
                 {/* Product Image Uploader Component */}
                 <ProductImageUploader
-                  title={lang === 'ar' ? 'رفع صورة منتج (Base64)' : 'Upload Product Image (Base64)'}
+                  title={
+                    lang === 'ar'
+                      ? 'رفع صورة منتج (JPG, PNG, WebP)'
+                      : 'Upload Product Image (JPG, PNG, WebP)'
+                  }
+                  uploadMode="server"
                   resetAfterUpload={true}
-                  onImageConverted={(base64) => {
-                    setFormImages((prev) => [...prev, base64]);
-                    setPhotoActionNotice(null);
+                  onUploadingChange={setIsUploadingImage}
+                  onImageConverted={(uploadedUrl) => {
+                    setFormImages((prev) => appendOrReplacePlaceholderImage(prev, uploadedUrl));
+                    setPhotoActionNotice(
+                      lang === 'ar'
+                        ? 'تم رفع الصورة وإضافتها إلى معرض المنتج. اضغط حفظ المنتج لتثبيت التعديلات.'
+                        : 'Photo uploaded and attached to gallery. Click Save Product to persist.'
+                    );
                   }}
                 />
 
@@ -1880,13 +1914,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || isUploadingImage}
                   data-testid="admin-save-product-btn"
                   className="px-6 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-black shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2"
                 >
-                  {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {(isSaving || isUploadingImage) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
-                    {isSaving
+                    {isUploadingImage
+                      ? lang === 'ar'
+                        ? 'جارٍ رفع الصورة...'
+                        : 'Uploading Image...'
+                      : isSaving
                       ? lang === 'ar'
                         ? 'جارٍ الحفظ...'
                         : 'Saving...'

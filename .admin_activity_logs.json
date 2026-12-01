@@ -1,5 +1,743 @@
 [
   {
+    "id": "audit-1796116720474-32dspk",
+    "action": "product_updated",
+    "titleEn": "Updated product: Linz OWS Earbuds - Black",
+    "titleAr": "تم تحديث المنتج: Linz OWS Earbuds - Black",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Linz OWS Earbuds - Black (prod-1795016550263)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-01T09:18:40.474Z"
+  },
+  {
+    "id": "audit-1796116151589-7yw27d",
+    "action": "product_updated",
+    "titleEn": "Updated product: 9 IN 1 HUB DOCKING STATION",
+    "titleAr": "تم تحديث المنتج: 9 IN 1 HUB DOCKING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "9 IN 1 HUB DOCKING STATION (prod-1796073864112)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-01T09:09:11.589Z"
+  },
+  {
+    "id": "audit-1796116081642-obzpoa",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST A135 DIGITAL ADAPTER",
+    "titleAr": "تم تحديث المنتج: ACEFAST A135 DIGITAL ADAPTER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST A135 DIGITAL ADAPTER (prod-1796039827971)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-01T09:08:01.642Z"
+  },
+  {
+    "id": "audit-1796115981389-d0x6dz",
+    "action": "product_updated",
+    "titleEn": "Updated product: YESIDO DS37 WIRELESS CHARGER",
+    "titleAr": "تم تحديث المنتج: YESIDO DS37 WIRELESS CHARGER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "YESIDO DS37 WIRELESS CHARGER (prod-1796064045298)",
+    "details": "Modified specifications/media for YESIDO item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-01T09:06:21.389Z"
+  },
+  {
+    "id": "audit-1796115873822-50ht8d",
+    "action": "product_updated",
+    "titleEn": "Updated product: YESIDO DS38 WIRELESS CHARGER",
+    "titleAr": "تم تحديث المنتج: YESIDO DS38 WIRELESS CHARGER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "YESIDO DS38 WIRELESS CHARGER (prod-1796062893159)",
+    "details": "Modified specifications/media for YESIDO item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-01T09:04:33.822Z"
+  },
+  {
+    "id": "audit-1796040601511-3831gu",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST S5 LUGGAGE TRACKER",
+    "titleAr": "تم تحديث المنتج: ACEFAST S5 LUGGAGE TRACKER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST S5 LUGGAGE TRACKER (prod-1795977624942)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-30T12:10:01.511Z"
+  },
+  {
+    "id": "audit-1795976302944-rtne08",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T18:18:22.944Z"
+  },
+  {
+    "id": "audit-1795976283839-dngdqs",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T18:18:03.839Z"
+  },
+  {
+    "id": "audit-1795958017528-36ge56",
+    "action": "product_created",
+    "titleEn": "Added new product: Samsung Galaxy S26 Ultra",
+    "titleAr": "تمت إضافة منتج جديد: Samsung Galaxy S26 Ultra",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Samsung Galaxy S26 Ultra (prod-1795958017209)",
+    "details": "Brand: Apple • Category: Phones • Price: $89 • Stock: 15",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-29T13:13:37.528Z"
+  },
+  {
+    "id": "audit-1795958015870-y08iyn",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T13:13:35.870Z"
+  },
+  {
+    "id": "audit-1795957997309-cbt8ce",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T13:13:17.309Z"
+  },
+  {
+    "id": "audit-1795956855199-aelouv",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T12:54:15.199Z"
+  },
+  {
+    "id": "audit-1795956819944-8dkrqo",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T12:53:39.944Z"
+  },
+  {
+    "id": "audit-1795956763310-0vkbw1",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T12:52:43.310Z"
+  },
+  {
+    "id": "audit-1795956707879-o492ph",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T12:51:47.879Z"
+  },
+  {
+    "id": "audit-1795956667114-fbbgc3",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-29T12:51:07.114Z"
+  },
+  {
+    "id": "audit-1795888620701-w5bri1",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T17:57:00.701Z"
+  },
+  {
+    "id": "audit-1795888593463-o1w5xh",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T17:56:33.463Z"
+  },
+  {
+    "id": "audit-1795888496481-anqug0",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T17:54:56.481Z"
+  },
+  {
+    "id": "audit-1795888328190-9v5m3v",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T17:52:08.190Z"
+  },
+  {
+    "id": "audit-1795868730667-ifwmhp",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Green Lion Linz OWS Earbuds - Black",
+    "titleAr": "تم حذف المنتج: Green Lion Linz OWS Earbuds - Black",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Green Lion Linz OWS Earbuds - Black (prod-greenlionsmartwatch)",
+    "details": "Removed Green Lion item ($22) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:25:30.667Z"
+  },
+  {
+    "id": "audit-1795868727460-tj81i9",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Green Lion Linz Ows Earbuds",
+    "titleAr": "تم حذف المنتج: Green Lion Linz Ows Earbuds",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Green Lion Linz Ows Earbuds (prod-1795868500607)",
+    "details": "Removed Apple item ($89) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:25:27.460Z"
+  },
+  {
+    "id": "audit-1795868725996-nlsp1g",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Green Lion Linz Ows Earbuds",
+    "titleAr": "تم حذف المنتج: Green Lion Linz Ows Earbuds",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Green Lion Linz Ows Earbuds (prod-1795868570600)",
+    "details": "Removed Apple item ($89) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:25:25.996Z"
+  },
+  {
+    "id": "audit-1795868720410-t0qhu0",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:25:20.410Z"
+  },
+  {
+    "id": "audit-1795868670789-jziu42",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:24:30.789Z"
+  },
+  {
+    "id": "audit-1795868638492-tbq4i1",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:23:58.492Z"
+  },
+  {
+    "id": "audit-1795868571228-qgqxli",
+    "action": "product_created",
+    "titleEn": "Added new product: Green Lion Linz Ows Earbuds",
+    "titleAr": "تمت إضافة منتج جديد: Green Lion Linz Ows Earbuds",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Green Lion Linz Ows Earbuds (prod-1795868570600)",
+    "details": "Brand: Apple • Category: Phones • Price: $89 • Stock: 15",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:22:51.228Z"
+  },
+  {
+    "id": "audit-1795868564758-jwaq54",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:22:44.758Z"
+  },
+  {
+    "id": "audit-1795868501817-5bc06l",
+    "action": "product_created",
+    "titleEn": "Added new product: Green Lion Linz Ows Earbuds",
+    "titleAr": "تمت إضافة منتج جديد: Green Lion Linz Ows Earbuds",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Green Lion Linz Ows Earbuds (prod-1795868500607)",
+    "details": "Brand: Apple • Category: Phones • Price: $89 • Stock: 15",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:21:41.817Z"
+  },
+  {
+    "id": "audit-1795868458110-snxubh",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:20:58.110Z"
+  },
+  {
+    "id": "audit-1795868369322-sj904u",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:19:29.322Z"
+  },
+  {
+    "id": "audit-1795868306698-iqfmh7",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-11-28T12:18:26.698Z"
+  },
+  {
+    "id": "audit-1795867831835-67z0kx",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: ACEFAST R4 MIC WIRELESS",
+    "titleAr": "تم حذف المنتج: ACEFAST R4 MIC WIRELESS",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "ACEFAST R4 MIC WIRELESS (prod-1795102890950)",
+    "details": "Removed ACEFAST item ($33) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:31.835Z"
+  },
+  {
+    "id": "audit-1795867829586-7eyja4",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: ACEFAST E54 electric suction cup magnetic car holder for dashboard, metal grey",
+    "titleAr": "تم حذف المنتج: ACEFAST E54 electric suction cup magnetic car holder for dashboard, metal grey",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "ACEFAST E54 electric suction cup magnetic car holder for dashboard, metal grey (prod-1795109660562)",
+    "details": "Removed ACEFAST item ($22) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:29.586Z"
+  },
+  {
+    "id": "audit-1795867826407-d8plgx",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: ACEFAST K12 AIR SPEAKER",
+    "titleAr": "تم حذف المنتج: ACEFAST K12 AIR SPEAKER",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "ACEFAST K12 AIR SPEAKER (prod-1795031903185)",
+    "details": "Removed ACEFAST item ($27) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:26.407Z"
+  },
+  {
+    "id": "audit-1795867823801-g1ki58",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: ACEFAST L11 USB-C hifi wired earphones, black",
+    "titleAr": "تم حذف المنتج: ACEFAST L11 USB-C hifi wired earphones, black",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "ACEFAST L11 USB-C hifi wired earphones, black (prod-1795101866824)",
+    "details": "Removed ACEFAST item ($19) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:23.801Z"
+  },
+  {
+    "id": "audit-1795867820938-hrolhb",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: CANNES Wireless ANC Headphone - Black",
+    "titleAr": "تم حذف المنتج: CANNES Wireless ANC Headphone - Black",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "CANNES Wireless ANC Headphone - Black (prod-1795010802133)",
+    "details": "Removed Green Lion item ($39) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:20.938Z"
+  },
+  {
+    "id": "audit-1795867815153-bzf1r7",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: G.L SNAP GRIP MAGNETIC CAMERA GRIP",
+    "titleAr": "تم حذف المنتج: G.L SNAP GRIP MAGNETIC CAMERA GRIP",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "G.L SNAP GRIP MAGNETIC CAMERA GRIP (prod-1794753312330)",
+    "details": "Removed Green Lion item ($27) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:15.153Z"
+  },
+  {
+    "id": "audit-1795867812151-d9mvh7",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: SAN MARIO POWERBANK 20,000MAH (b)",
+    "titleAr": "تم حذف المنتج: SAN MARIO POWERBANK 20,000MAH (b)",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "SAN MARIO POWERBANK 20,000MAH (b) (prod-1794951898018)",
+    "details": "Removed Green Lion item ($33) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:12.151Z"
+  },
+  {
+    "id": "audit-1795867807003-tc8728",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Magnetic Phone Holder E27",
+    "titleAr": "تم حذف المنتج: Magnetic Phone Holder E27",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Magnetic Phone Holder E27 (prod-1794751431611)",
+    "details": "Removed ACEFAST item ($16) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:07.003Z"
+  },
+  {
+    "id": "audit-1795867803185-ih1421",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Fast Wireless Charger Magnetic Car Holder D30",
+    "titleAr": "تم حذف المنتج: Fast Wireless Charger Magnetic Car Holder D30",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Fast Wireless Charger Magnetic Car Holder D30 (prod-1794751764301)",
+    "details": "Removed ACEFAST item ($27) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-11-28T12:10:03.185Z"
+  },
+  {
     "id": "audit-1795791508438-4nv26e",
     "action": "auth_login_success",
     "titleEn": "Administrator signed in (admin)",

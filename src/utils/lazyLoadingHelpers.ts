@@ -141,3 +141,61 @@ export function getRecommendedRootMargin(isMobileDevice: boolean = false): strin
   // Mobile devices benefit from slightly larger rootMargin (300px) to compensate for fast flick scrolling
   return isMobileDevice ? '300px 0px' : '200px 0px';
 }
+
+export function isInlineMediaUrl(src: string | undefined | null): boolean {
+  if (typeof src !== 'string') return false;
+  const trimmed = src.trim().toLowerCase();
+  return trimmed.startsWith('data:') || trimmed.startsWith('blob:');
+}
+
+export interface LazyImageSyncCheckInput {
+  currentSrc: string;
+  nextPrimaryCandidate: string;
+  lastPrimaryCandidate: string;
+  isDomImageLoaded: boolean;
+  candidateIndex: number;
+  currentIsLoaded: boolean;
+}
+
+export interface LazyImageSyncDecision {
+  shouldResetQueue: boolean;
+  nextSrc: string;
+  nextCandidateIndex: number;
+  nextIsLoaded: boolean;
+}
+
+/**
+ * Pure decision helper determining whether LazyImage should reset its candidate fallback queue
+ * and loading visibility state when props or intersection state update.
+ * Prevents already-loaded or fallback-healed images from flashing blank on parent re-renders.
+ */
+export function resolveLazyImageSyncDecision(
+  input: LazyImageSyncCheckInput
+): LazyImageSyncDecision {
+  const primaryChanged =
+    input.nextPrimaryCandidate !== input.lastPrimaryCandidate || !input.currentSrc;
+
+  if (!primaryChanged) {
+    const activeSrc = input.currentSrc || input.nextPrimaryCandidate;
+    return {
+      shouldResetQueue: false,
+      nextSrc: activeSrc,
+      nextCandidateIndex: input.candidateIndex,
+      nextIsLoaded:
+        input.currentIsLoaded || input.isDomImageLoaded || isInlineMediaUrl(activeSrc),
+    };
+  }
+
+  const nextSrc = input.nextPrimaryCandidate;
+  const alreadyLoaded =
+    isInlineMediaUrl(nextSrc) ||
+    (input.currentSrc === nextSrc && input.isDomImageLoaded);
+
+  return {
+    shouldResetQueue: true,
+    nextSrc,
+    nextCandidateIndex: 0,
+    nextIsLoaded: alreadyLoaded,
+  };
+}
+

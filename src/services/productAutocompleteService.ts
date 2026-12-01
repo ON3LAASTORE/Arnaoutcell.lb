@@ -1,13 +1,7 @@
-import { collection, getDocs, limit, query } from 'firebase/firestore';
-import { db, getIsOnline, handleFirestoreError, OperationType } from '../firebase';
+import { getIsOnline } from '../firebase';
 import { INITIAL_PRODUCTS } from '../data/initialData';
 import { Brand, Category, Product } from '../types';
-import {
-  classifyFirestoreError,
-  isFirestoreInQuotaCooldown,
-  markFirestoreQuotaExceeded,
-  shouldLogFirestoreQuotaWarning,
-} from '../utils/firestoreQuotaHelpers';
+import { isFirestoreInQuotaCooldown } from '../utils/firestoreQuotaHelpers';
 import { SearchFilterMode } from '../utils/globalSearchHelpers';
 import {
   AutocompleteSearchResult,
@@ -23,25 +17,12 @@ import { normalizeSearchTerm } from '../utils/searchSuggestions';
 import { storefrontCache } from '../utils/storefrontCacheHelpers';
 import {
   fetchServerCatalogOverlay,
+  fetchStorefrontProducts,
   getCachedServerCatalogOverlay,
-  mapFirestoreDocToProduct,
 } from './productFirestoreService';
 import { mergeCatalogProducts } from '../utils/catalogMergeHelpers';
 
-const PRODUCTS_COLLECTION = 'products';
-const LIVE_CLOUD_SYNC_WINDOW_MS = 20_000;
-const FIRESTORE_AUTOCOMPLETE_DOC_LIMIT = 150;
-
 const autocompleteQueryCache = createAutocompleteQueryCache();
-
-let lastCloudCatalogFetchAt = 0;
-let lastCloudCatalogProducts: Product[] = [];
-let inFlightCloudCatalogFetch: Promise<{
-  products: Product[];
-  fromFirestore: boolean;
-  isQuotaLimited: boolean;
-  isOfflineFallback: boolean;
-}> | null = null;
 
 export interface FetchProductAutocompleteParams {
   query: string;
@@ -59,11 +40,9 @@ export interface FetchProductAutocompleteParams {
 
 export function invalidateProductAutocompleteCache(): void {
   autocompleteQueryCache.clear();
-  lastCloudCatalogFetchAt = 0;
-  lastCloudCatalogProducts = [];
 }
 
-async function fetchLiveProductsPool(): Promise<{
+async function fetchLiveProductsPool(forceLive: boolean = false): Promise<{
   products: Product[];
   fromFirestore: boolean;
   isQuotaLimited: boolean;
@@ -74,8 +53,6 @@ async function fetchLiveProductsPool(): Promise<{
   const baseFallback =
     cachedEntry && Array.isArray(cachedEntry.data) && cachedEntry.data.length > 0
       ? cachedEntry.data
-      : lastCloudCatalogProducts.length > 0
-      ? lastCloudCatalogProducts
       : INITIAL_PRODUCTS;
   const fallbackPool = mergeCatalogProducts({
     cloudProducts: [],
@@ -83,6 +60,23 @@ async function fetchLiveProductsPool(): Promise<{
     initialProducts: baseFallback,
     deletedIds: cachedOverlay.deletedIds,
   });
+
+  // Reuse fresh storefront catalog cache + server overlay without firing redundant Firestore queries
+  if (!forceLive && cachedEntry?.isFresh && Array.isArray(cachedEntry.data) && cachedEntry.data.length > 0) {
+    const overlay = cachedOverlay.loaded ? cachedOverlay : await fetchServerCatalogOverlay();
+    const mergedCached = mergeCatalogProducts({
+      cloudProducts: [],
+      serverRecords: overlay.records,
+      initialProducts: cachedEntry.data,
+      deletedIds: overlay.deletedIds,
+    });
+    return {
+      products: mergedCached,
+      fromFirestore: false,
+      isQuotaLimited: isFirestoreInQuotaCooldown(),
+      isOfflineFallback: false,
+    };
+  }
 
   if (isFirestoreInQuotaCooldown()) {
     const overlay = await fetchServerCatalogOverlay();
@@ -109,108 +103,25 @@ async function fetchLiveProductsPool(): Promise<{
     };
   }
 
-  const now = Date.now();
-  if (
-    lastCloudCatalogProducts.length > 0 &&
-    now - lastCloudCatalogFetchAt < LIVE_CLOUD_SYNC_WINDOW_MS
-  ) {
-    return {
-      products: lastCloudCatalogProducts,
-      fromFirestore: false,
-      isQuotaLimited: false,
-      isOfflineFallback: false,
-    };
-  }
+  const storefrontResult = await fetchStorefrontProducts({
+    forceRefresh: forceLive,
+    fallbackProducts: fallbackPool,
+  });
 
-  if (inFlightCloudCatalogFetch) {
-    return inFlightCloudCatalogFetch;
-  }
+  const mergedCatalog = mergeProductPoolsForAutocomplete(storefrontResult.products, fallbackPool);
 
-  inFlightCloudCatalogFetch = (async () => {
-    const overlayPromise = fetchServerCatalogOverlay(lastCloudCatalogFetchAt === 0);
-    try {
-      const productsQuery = query(
-        collection(db, PRODUCTS_COLLECTION),
-        limit(FIRESTORE_AUTOCOMPLETE_DOC_LIMIT)
-      );
-      const [snapshot, overlay] = await Promise.all([
-        getDocs(productsQuery),
-        overlayPromise,
-      ]);
-      const cloudProducts: Product[] = [];
-
-      snapshot.forEach((docSnap) => {
-        cloudProducts.push(
-          mapFirestoreDocToProduct(docSnap.id, docSnap.data() as Record<string, unknown>)
-        );
-      });
-
-      const mergedCatalog = mergeCatalogProducts({
-        cloudProducts,
-        serverRecords: overlay.records,
-        initialProducts: mergeProductPoolsForAutocomplete(cloudProducts, baseFallback),
-        deletedIds: overlay.deletedIds,
-      });
-
-      lastCloudCatalogProducts = mergedCatalog;
-      lastCloudCatalogFetchAt = Date.now();
-      storefrontCache.setProducts(mergedCatalog, cloudProducts.length > 0 ? 'firestore' : 'local');
-
-      return {
-        products: mergedCatalog,
-        fromFirestore: cloudProducts.length > 0 && !snapshot.metadata.fromCache,
-        isQuotaLimited: false,
-        isOfflineFallback: false,
-      };
-    } catch (error) {
-      const category = classifyFirestoreError(error);
-
-      if (category === 'quota') {
-        markFirestoreQuotaExceeded();
-        if (shouldLogFirestoreQuotaWarning('autocomplete_products')) {
-          console.warn(
-            'Firestore daily read quota reached; auto-complete using cached storefront products.'
-          );
-        }
-        return {
-          products: fallbackPool,
-          fromFirestore: false,
-          isQuotaLimited: true,
-          isOfflineFallback: false,
-        };
-      }
-
-      if (category === 'network') {
-        return {
-          products: fallbackPool,
-          fromFirestore: false,
-          isQuotaLimited: false,
-          isOfflineFallback: true,
-        };
-      }
-
-      if (category === 'permission') {
-        handleFirestoreError(error, OperationType.LIST, PRODUCTS_COLLECTION);
-      }
-
-      return {
-        products: fallbackPool,
-        fromFirestore: false,
-        isQuotaLimited: false,
-        isOfflineFallback: false,
-      };
-    } finally {
-      inFlightCloudCatalogFetch = null;
-    }
-  })();
-
-  return inFlightCloudCatalogFetch;
+  return {
+    products: mergedCatalog,
+    fromFirestore: !storefrontResult.fromCache,
+    isQuotaLimited: isFirestoreInQuotaCooldown(),
+    isOfflineFallback: storefrontResult.fromCache && !isFirestoreInQuotaCooldown(),
+  };
 }
 
 /**
- * Fetches real-time auto-complete product matches from Firestore as the user types,
- * seamlessly merging live cloud records with local storefront products and returning
- * a compact ranked list with resolved thumbnails.
+ * Fetches real-time auto-complete product matches using the shared cached/deduplicated
+ * storefront product pool, seamlessly merging live cloud records with local storefront products
+ * and returning a compact ranked list with resolved thumbnails.
  */
 export async function fetchProductAutocompleteMatches({
   query: searchText,
@@ -258,7 +169,7 @@ export async function fetchProductAutocompleteMatches({
     }
   }
 
-  const cloudSync = await fetchLiveProductsPool();
+  const cloudSync = await fetchLiveProductsPool(forceLive);
   if (signal?.aborted) {
     throw new DOMException('Autocomplete search aborted', 'AbortError');
   }

@@ -64,7 +64,37 @@ import {
   sanitizeProductId,
   validateAdminProductForm,
 } from './src/utils/adminProductFormHelpers';
-import type { Product } from './src/types';
+import type { Language, Product } from './src/types';
+import {
+  INITIAL_BRANDS,
+  INITIAL_CATEGORIES,
+  INITIAL_PRODUCTS,
+  INITIAL_STORE_SETTINGS,
+} from './src/data/initialData';
+import {
+  CATALOG_MEDIA_MAX_UPLOAD_BYTES,
+  parseDataUrlImageUpload,
+  parseMultipartImageUpload,
+  persistCatalogMediaFile,
+  promoteProductInlineMediaToDisk,
+  recoverCatalogStoreInlineMedia,
+  resolveExistingCatalogMediaPath,
+  validateUploadedImageBuffer,
+} from './src/utils/catalogMediaServerHelpers';
+import {
+  buildRouteSeoMetadata,
+  parseDynamicNavigationLocation,
+  parseProductDeepLink,
+} from './src/utils/seoMetaHelpers';
+import {
+  buildStructuredDataGraph,
+  collectProductSchemaImages,
+} from './src/utils/seoSchemaHelpers';
+import {
+  extractInlineProductDataImage,
+  generateProductOgSvgCard,
+  injectRouteSeoIntoHtml,
+} from './src/utils/seoHtmlInjector';
 
 // Load environment variables (override stale process values when .env is updated)
 dotenv.config({ override: true });
@@ -366,6 +396,7 @@ function saveRestockStore(state: RestockStoreState): void {
 const restockStore = loadRestockStore();
 
 const CATALOG_PRODUCTS_FILE = path.resolve(__dirname, '.catalog_products.json');
+const CATALOG_MEDIA_DIR = path.resolve(__dirname, '.catalog_media');
 
 interface CatalogStoreState {
   records: CatalogOverlayRecord[];
@@ -421,6 +452,13 @@ function saveCatalogStore(state: CatalogStoreState): boolean {
 }
 
 const catalogStore: CatalogStoreState = loadCatalogStore();
+const initialInlineRecovery = recoverCatalogStoreInlineMedia(catalogStore, CATALOG_MEDIA_DIR);
+if (initialInlineRecovery.recoveredCount > 0) {
+  saveCatalogStore(catalogStore);
+  console.info(
+    `Recovered ${initialInlineRecovery.recoveredCount} inline product image(s) to .catalog_media for: ${initialInlineRecovery.updatedProductIds.join(', ')}`
+  );
+}
 
 async function startServer() {
   const app = express();
@@ -461,7 +499,15 @@ async function startServer() {
 
   const isHttpsRequest = (req: Request): boolean => {
     const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-    return Boolean(req.secure || req.protocol === 'https' || forwardedProto === 'https');
+    const originHeader = req.get('origin')?.trim().toLowerCase() || '';
+    const refererHeader = req.get('referer')?.trim().toLowerCase() || '';
+    return Boolean(
+      req.secure ||
+        req.protocol === 'https' ||
+        forwardedProto === 'https' ||
+        originHeader.startsWith('https://') ||
+        refererHeader.startsWith('https://')
+    );
   };
 
   const setAdminSessionCookie = (req: Request, res: Response, token: string): void => {
@@ -497,13 +543,20 @@ async function startServer() {
   };
 
   const requireAdminAuth = (req: Request, res: Response, next: NextFunction): void => {
+    const drainAndRespond = (status: number, error: string) => {
+      if (!req.readableEnded) {
+        req.resume();
+      }
+      res.status(status).json({ success: false, error });
+    };
+
     const { token, source } = extractBearerOrCookieToken({
       authorization: typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
       cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
     });
 
     if (!token || !source) {
-      res.status(401).json({ success: false, error: 'Administrator authentication required.' });
+      drainAndRespond(401, 'Administrator authentication required.');
       return;
     }
 
@@ -512,13 +565,13 @@ async function startServer() {
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
       !isSameOriginMutationRequest(req.headers)
     ) {
-      res.status(403).json({ success: false, error: 'Cross-site mutation request rejected.' });
+      drainAndRespond(403, 'Cross-site mutation request rejected.');
       return;
     }
 
     const payload = verifyAdminSessionToken(token, adminSessionSecret);
     if (!payload) {
-      res.status(401).json({ success: false, error: 'Invalid or expired administrator session.' });
+      drainAndRespond(401, 'Invalid or expired administrator session.');
       return;
     }
 
@@ -2346,8 +2399,116 @@ async function startServer() {
   });
 
   // =========================================================================
-  // 3b. PERSISTENT CATALOG PRODUCTS OVERLAY API
+  // 3b. PERSISTENT CATALOG PRODUCTS & MEDIA UPLOAD API
   // =========================================================================
+  app.get('/api/catalog/media/:filename', (req: Request, res: Response) => {
+    const resolved = resolveExistingCatalogMediaPath(
+      CATALOG_MEDIA_DIR,
+      typeof req.params.filename === 'string' ? req.params.filename : ''
+    );
+    if (!resolved || !fs.existsSync(resolved.filePath)) {
+      res.status(404).json({ success: false, error: 'Catalog media file not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', resolved.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(resolved.filePath);
+  });
+
+  app.post(
+    '/api/catalog/upload-image',
+    requireAdminAuth,
+    express.raw({ type: ['multipart/form-data', 'image/*'], limit: '15mb' }),
+    (req: Request, res: Response) => {
+      const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
+      if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
+        res.status(403).json({
+          success: false,
+          error: 'Insufficient permissions to upload catalog product images.',
+        });
+        return;
+      }
+
+      try {
+        const contentType =
+          typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
+        let parsed = null as ReturnType<typeof parseMultipartImageUpload>;
+
+        if (Buffer.isBuffer(req.body)) {
+          if (contentType.toLowerCase().includes('multipart/form-data')) {
+            parsed = parseMultipartImageUpload(req.body, contentType);
+          } else if (contentType.toLowerCase().startsWith('image/')) {
+            parsed = {
+              fileName: 'product-image',
+              mimeType: contentType.split(';')[0].trim().toLowerCase(),
+              buffer: req.body,
+            };
+          }
+        } else if (req.body && typeof req.body === 'object') {
+          const bodyObj = req.body as { dataUrl?: unknown; fileName?: unknown };
+          if (typeof bodyObj.dataUrl === 'string') {
+            parsed = parseDataUrlImageUpload(
+              bodyObj.dataUrl,
+              typeof bodyObj.fileName === 'string' ? bodyObj.fileName : 'product-image'
+            );
+          }
+        }
+
+        if (!parsed) {
+          res.status(400).json({
+            success: false,
+            error:
+              'No image file found in upload request. Please upload a valid JPG, PNG, or WebP image.',
+          });
+          return;
+        }
+
+        const validated = validateUploadedImageBuffer(
+          parsed.buffer,
+          parsed.mimeType,
+          CATALOG_MEDIA_MAX_UPLOAD_BYTES
+        );
+        if (!validated.valid) {
+          res.status(validated.statusCode).json({
+            success: false,
+            error: validated.error,
+          });
+          return;
+        }
+
+        const persisted = persistCatalogMediaFile(CATALOG_MEDIA_DIR, validated);
+        res.status(200).json({
+          success: true,
+          url: persisted.publicUrl,
+          fileName: persisted.fileName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.buffer.length,
+        });
+      } catch (err) {
+        console.error('Catalog image upload failed:', err);
+        res.status(500).json({
+          success: false,
+          error: 'Failed to save uploaded product image on server.',
+        });
+      }
+    },
+    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      const errObj = err as { status?: number; type?: string; message?: string };
+      const status =
+        typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
+          ? errObj.status
+          : errObj?.type === 'entity.too.large'
+          ? 413
+          : 400;
+      const message =
+        status === 413
+          ? 'Uploaded image exceeds maximum upload size limit. Please choose a smaller JPG, PNG, or WebP file.'
+          : errObj?.message || 'Malformed image upload payload.';
+      res.status(status).json({ success: false, error: message });
+    }
+  );
+
   app.get('/api/catalog/products', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -2357,7 +2518,7 @@ async function startServer() {
     });
   });
 
-  app.put('/api/catalog/products/:id', requireAdminAuth, (req: Request, res: Response) => {
+  const handleSaveCatalogProduct = (req: Request, res: Response) => {
     const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
     if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
       res.status(403).json({
@@ -2367,20 +2528,27 @@ async function startServer() {
       return;
     }
 
-    const rawParamId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawParamId)) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid product ID format. Use letters, numbers, hyphens, or underscores.',
-      });
-      return;
-    }
-
     const bodyProduct = req.body?.product as Partial<Product> | undefined;
     if (!bodyProduct || typeof bodyProduct !== 'object') {
       res.status(400).json({
         success: false,
         error: 'Product payload is required.',
+      });
+      return;
+    }
+
+    const rawParamId =
+      typeof req.params.id === 'string' && req.params.id.trim()
+        ? req.params.id.trim()
+        : typeof req.body?.id === 'string' && req.body.id.trim()
+        ? req.body.id.trim()
+        : typeof bodyProduct.id === 'string'
+        ? bodyProduct.id.trim()
+        : '';
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawParamId)) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid product ID format. Use letters, numbers, hyphens, or underscores.',
       });
       return;
     }
@@ -2478,8 +2646,13 @@ async function startServer() {
           : new Date().toISOString(),
     };
 
+    const { product: promotedProduct } = promoteProductInlineMediaToDisk(
+      sanitizedProduct,
+      CATALOG_MEDIA_DIR
+    );
+
     const nextRecord: CatalogOverlayRecord = {
-      product: sanitizedProduct,
+      product: promotedProduct,
       updatedAtMs: Date.now(),
       syncedToFirestore: Boolean(req.body?.syncedToFirestore),
     };
@@ -2500,13 +2673,13 @@ async function startServer() {
       return;
     }
 
-    res.json({
+    res.status(200).json({
       success: true,
       record: nextRecord,
     });
-  });
+  };
 
-  app.delete('/api/catalog/products/:id', requireAdminAuth, (req: Request, res: Response) => {
+  const handleDeleteCatalogProduct = (req: Request, res: Response) => {
     const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
     if (!session || session.role !== 'super_admin') {
       res.status(403).json({
@@ -2516,7 +2689,14 @@ async function startServer() {
       return;
     }
 
-    const rawParamId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const rawParamId =
+      typeof req.params.id === 'string' && req.params.id.trim()
+        ? req.params.id.trim()
+        : typeof req.body?.id === 'string' && req.body.id.trim()
+        ? req.body.id.trim()
+        : typeof req.body?.productId === 'string'
+        ? req.body.productId.trim()
+        : '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawParamId)) {
       res.status(400).json({
         success: false,
@@ -2538,24 +2718,312 @@ async function startServer() {
       return;
     }
 
-    res.json({
+    res.status(200).json({
       success: true,
       deletedId: rawParamId,
+    });
+  };
+
+  app.post('/api/catalog/products/save', requireAdminAuth, handleSaveCatalogProduct);
+  app.post('/api/catalog/products/delete', requireAdminAuth, handleDeleteCatalogProduct);
+  app.post('/api/catalog/products/:id/delete', requireAdminAuth, handleDeleteCatalogProduct);
+  app.post('/api/catalog/products/:id', requireAdminAuth, handleSaveCatalogProduct);
+  app.put('/api/catalog/products/:id', requireAdminAuth, handleSaveCatalogProduct);
+  app.delete('/api/catalog/products/:id', requireAdminAuth, handleDeleteCatalogProduct);
+
+  // =========================================================================
+  // 3c. AUTOMATED DYNAMIC PRODUCT SEO META & OG IMAGE ENDPOINTS
+  // =========================================================================
+  const resolveFirebaseDatabaseId = (): string => {
+    try {
+      const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+      const cfg = JSON.parse(cfgRaw) as { firestoreDatabaseId?: string };
+      if (typeof cfg?.firestoreDatabaseId === 'string' && cfg.firestoreDatabaseId.trim()) {
+        return cfg.firestoreDatabaseId.trim();
+      }
+    } catch {
+      // Fallback to default database id
+    }
+    return 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
+  };
+
+  const resolvePublicOrigin = (req: Request): string => {
+    const envUrl = process.env.APP_URL?.trim();
+    if (envUrl && /^https?:\/\//i.test(envUrl)) {
+      return envUrl.replace(/\/+$/, '');
+    }
+    const forwardedProto = req.headers['x-forwarded-proto'];
+    const proto =
+      typeof forwardedProto === 'string' && forwardedProto.trim()
+        ? forwardedProto.split(',')[0].trim()
+        : req.protocol || 'http';
+    const host = req.get('host') || `localhost:${PORT}`;
+    return `${proto}://${host}`;
+  };
+
+  const decodeFirestoreValue = (raw: unknown): unknown => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const obj = raw as Record<string, unknown>;
+    if ('stringValue' in obj) return obj.stringValue;
+    if ('booleanValue' in obj) return obj.booleanValue;
+    if ('integerValue' in obj) return Number(obj.integerValue);
+    if ('doubleValue' in obj) return Number(obj.doubleValue);
+    if ('nullValue' in obj) return null;
+    if ('arrayValue' in obj) {
+      const vals = (obj.arrayValue as { values?: unknown[] } | undefined)?.values;
+      return Array.isArray(vals) ? vals.map(decodeFirestoreValue) : [];
+    }
+    if ('mapValue' in obj) {
+      const fields = (obj.mapValue as { fields?: Record<string, unknown> } | undefined)?.fields;
+      if (!fields) return {};
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(fields)) {
+        out[k] = decodeFirestoreValue(v);
+      }
+      return out;
+    }
+    return undefined;
+  };
+
+  const fetchFirestoreProductForSeo = async (productId: string): Promise<Product | undefined> => {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return undefined;
+    const projectId = resolveFirebaseProjectId();
+    const databaseId = resolveFirebaseDatabaseId();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/products/${encodeURIComponent(productId)}`;
+      const res = await fetch(endpoint, { signal: controller.signal });
+      if (!res.ok) return undefined;
+      const doc = (await res.json()) as { fields?: Record<string, unknown> };
+      if (!doc?.fields) return undefined;
+      const decoded: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(doc.fields)) {
+        decoded[k] = decodeFirestoreValue(v);
+      }
+      if (decoded.isPublished === false) return undefined;
+      return {
+        ...(decoded as unknown as Product),
+        id: typeof decoded.id === 'string' && decoded.id ? decoded.id : productId,
+        images: Array.isArray(decoded.images) ? (decoded.images as string[]) : [],
+        specifications: Array.isArray(decoded.specifications)
+          ? (decoded.specifications as Product['specifications'])
+          : [],
+      };
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const findCatalogProductForSeo = async (idOrSku: string): Promise<Product | undefined> => {
+    const clean = idOrSku.trim();
+    if (!clean) return undefined;
+    const lower = clean.toLowerCase();
+    const deletedSet = new Set(catalogStore.deletedIds);
+
+    const serverHit = catalogStore.records.find(
+      (r) =>
+        !deletedSet.has(r.product.id) &&
+        r.product.isPublished !== false &&
+        (r.product.id === clean || r.product.sku.toLowerCase() === lower)
+    );
+    if (serverHit) return serverHit.product;
+
+    const initialHit = INITIAL_PRODUCTS.find(
+      (p) =>
+        !deletedSet.has(p.id) &&
+        p.isPublished !== false &&
+        (p.id === clean || p.sku.toLowerCase() === lower)
+    );
+    if (initialHit) return initialHit;
+
+    if (!deletedSet.has(clean)) {
+      return await fetchFirestoreProductForSeo(clean);
+    }
+    return undefined;
+  };
+
+  const buildServerCatalogSnapshot = (): Product[] => {
+    const deletedSet = new Set(catalogStore.deletedIds);
+    const byId = new Map<string, Product>();
+    for (const p of INITIAL_PRODUCTS) {
+      if (!deletedSet.has(p.id)) {
+        byId.set(p.id, p);
+      }
+    }
+    for (const rec of catalogStore.records) {
+      if (!deletedSet.has(rec.product.id)) {
+        byId.set(rec.product.id, rec.product);
+      }
+    }
+    return Array.from(byId.values());
+  };
+
+  const buildServerProductSeoBundle = (
+    req: Request,
+    product: Product,
+    options?: {
+      variantId?: string | null;
+      color?: string | null;
+      lang?: Language;
+    }
+  ) => {
+    const origin = resolvePublicOrigin(req);
+    const lang: Language = options?.lang === 'ar' ? 'ar' : 'en';
+    const storeName = INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE';
+    const logoUrl = INITIAL_STORE_SETTINGS.logoUrl || '/on-alaa-store-profile.png';
+    const allProducts = buildServerCatalogSnapshot();
+    const mergedProducts = allProducts.some((p) => p.id === product.id)
+      ? allProducts
+      : [product, ...allProducts];
+
+    const seo = buildRouteSeoMetadata({
+      currentView: 'product-detail',
+      activeProduct: product,
+      selectedVariantId: options?.variantId || null,
+      selectedColor: options?.color || null,
+      products: mergedProducts,
+      categories: INITIAL_CATEGORIES,
+      brands: INITIAL_BRANDS,
+      lang,
+      storeName,
+      logoUrl,
+      origin,
+      pathname: `/product/${encodeURIComponent(product.id)}`,
+    });
+
+    const schema = buildStructuredDataGraph({
+      currentView: 'product-detail',
+      activeProduct: product,
+      selectedVariantId: options?.variantId || null,
+      selectedColor: options?.color || null,
+      products: mergedProducts,
+      lang,
+      storeSettings: INITIAL_STORE_SETTINGS,
+      origin,
+      metaDescription: seo.metaDescription,
+      canonicalUrl: seo.canonicalUrl,
+      logoUrl,
+    });
+
+    return { seo, schema, lang, storeName, origin };
+  };
+
+  app.get('/api/seo/og-image/:id', async (req: Request, res: Response) => {
+    const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const variantId = typeof req.query.variant === 'string' ? req.query.variant.trim() : undefined;
+    const lang: Language = req.query.lang === 'ar' ? 'ar' : 'en';
+
+    const product = await findCatalogProductForSeo(rawId);
+    if (!product) {
+      const fallbackSvg = generateProductOgSvgCard(
+        {
+          ...INITIAL_PRODUCTS[0],
+          id: rawId || 'store-product',
+          name: INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE',
+          brand: 'Authorized Tech',
+          category: 'Electronics',
+          price: 0,
+          originalPrice: 0,
+          stock: 1,
+          sku: '',
+          description: 'Authentic smartphones, laptops, chargers, and audio gear in Lebanon.',
+        },
+        INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE',
+        lang
+      );
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(fallbackSvg);
+      return;
+    }
+
+    const activeVariant =
+      variantId && Array.isArray(product.variants)
+        ? product.variants.find((v) => v.id === variantId)
+        : undefined;
+
+    // 1. If product has an inline data:image URI, serve decoded binary bytes cleanly
+    const inlineImage = extractInlineProductDataImage(product, activeVariant);
+    if (inlineImage) {
+      res.setHeader('Content-Type', inlineImage.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(inlineImage.buffer);
+      return;
+    }
+
+    // 2. If product already has a non-data image path/URL, serve local media file or redirect cleanly
+    const origin = resolvePublicOrigin(req);
+    const resolvedImages = collectProductSchemaImages(product, origin);
+    const firstNonData =
+      (activeVariant?.image && !activeVariant.image.startsWith('data:')
+        ? activeVariant.image
+        : undefined) || resolvedImages[0];
+
+    if (firstNonData && firstNonData.includes('/api/catalog/media/')) {
+      const mediaFile = firstNonData.split('/api/catalog/media/').pop()?.split('?')[0] || '';
+      const resolved = resolveExistingCatalogMediaPath(CATALOG_MEDIA_DIR, mediaFile);
+      if (resolved && fs.existsSync(resolved.filePath)) {
+        res.setHeader('Content-Type', resolved.mimeType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.sendFile(resolved.filePath);
+        return;
+      }
+    }
+
+    if (firstNonData && /^https?:\/\//i.test(firstNonData) && !firstNonData.includes('/api/seo/og-image/')) {
+      res.redirect(302, firstNonData);
+      return;
+    }
+
+    // 3. Otherwise generate a high-contrast 1200x630 branded SVG social card for this product
+    const svgCard = generateProductOgSvgCard(
+      product,
+      INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE',
+      lang,
+      activeVariant
+    );
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(svgCard);
+  });
+
+  app.get('/api/seo/product-meta/:id', async (req: Request, res: Response) => {
+    const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const product = await findCatalogProductForSeo(rawId);
+    if (!product) {
+      res.status(404).json({ success: false, error: 'Product not found for SEO generation.' });
+      return;
+    }
+
+    const variantId = typeof req.query.variant === 'string' ? req.query.variant.trim() : null;
+    const color = typeof req.query.color === 'string' ? req.query.color.trim() : null;
+    const lang: Language = req.query.lang === 'ar' ? 'ar' : 'en';
+
+    const bundle = buildServerProductSeoBundle(req, product, { variantId, color, lang });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      product: {
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        brand: product.brand,
+        category: product.category,
+        price: product.price,
+      },
+      seo: bundle.seo,
+      schema: bundle.schema,
     });
   });
 
   // Health and System Status Endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
-    let activeDbId = 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
-    try {
-      const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
-      const cfg = JSON.parse(cfgRaw);
-      if (typeof cfg?.firestoreDatabaseId === 'string' && cfg.firestoreDatabaseId.trim()) {
-        activeDbId = cfg.firestoreDatabaseId.trim();
-      }
-    } catch {
-      // Fallback to default database id
-    }
     res.json({
       status: 'healthy',
       store: 'ON ALAA STORE',
@@ -2563,7 +3031,7 @@ async function startServer() {
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       environment: process.env.NODE_ENV || 'development',
-      database: activeDbId,
+      database: resolveFirebaseDatabaseId(),
       instagramHandle: '@onalaastore.lb',
     });
   });
@@ -2572,6 +3040,95 @@ async function startServer() {
   app.all('/api/*', (_req: Request, res: Response) => {
     res.status(404).json({ success: false, error: 'API route not found' });
   });
+
+  const renderDynamicSeoHtmlForRequest = async (req: Request, rawHtml: string): Promise<string> => {
+    const searchIndex = req.originalUrl.indexOf('?');
+    const searchStr = searchIndex >= 0 ? req.originalUrl.slice(searchIndex) : '';
+    const parsedRoute = parseDynamicNavigationLocation({
+      pathname: req.path,
+      search: searchStr,
+    });
+    const deepLink = parseProductDeepLink({
+      pathname: req.path,
+      search: searchStr,
+    });
+
+    if (deepLink.productId || parsedRoute.view === 'product-detail') {
+      const targetId = deepLink.productId || parsedRoute.productId;
+      if (!targetId) return rawHtml;
+      const product = await findCatalogProductForSeo(targetId);
+      if (!product) {
+        return rawHtml;
+      }
+      const bundle = buildServerProductSeoBundle(req, product, {
+        variantId: deepLink.variantId || parsedRoute.variantId,
+        color: deepLink.color || parsedRoute.color,
+        lang: deepLink.lang || parsedRoute.lang,
+      });
+      return injectRouteSeoIntoHtml(
+        rawHtml,
+        bundle.seo,
+        bundle.schema,
+        bundle.storeName,
+        bundle.lang
+      );
+    }
+
+    const isDynamicNonRoot =
+      parsedRoute.view !== 'home' ||
+      Boolean(parsedRoute.categorySlug) ||
+      Boolean(parsedRoute.brandName) ||
+      Boolean(parsedRoute.searchQuery) ||
+      parsedRoute.collectionPreset !== 'all' ||
+      parsedRoute.lang === 'ar';
+
+    if (!isDynamicNonRoot) {
+      return rawHtml;
+    }
+
+    const origin = resolvePublicOrigin(req);
+    const lang: Language = parsedRoute.lang === 'ar' ? 'ar' : 'en';
+    const storeName = INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE';
+    const logoUrl = INITIAL_STORE_SETTINGS.logoUrl || '/on-alaa-store-profile.png';
+    const allProducts = buildServerCatalogSnapshot();
+    const activeCategory = parsedRoute.categorySlug
+      ? INITIAL_CATEGORIES.find(
+          (c) => c.slug.toLowerCase() === parsedRoute.categorySlug!.trim().toLowerCase()
+        )
+      : undefined;
+
+    const seo = buildRouteSeoMetadata({
+      currentView: parsedRoute.view,
+      activeCategory,
+      selectedCategorySlug: parsedRoute.categorySlug,
+      selectedBrandName: parsedRoute.brandName,
+      productCollectionPreset: parsedRoute.collectionPreset,
+      searchQuery: parsedRoute.searchQuery,
+      products: allProducts,
+      categories: INITIAL_CATEGORIES,
+      brands: INITIAL_BRANDS,
+      lang,
+      storeName,
+      logoUrl,
+      origin,
+      pathname: req.path,
+    });
+
+    const schema = buildStructuredDataGraph({
+      currentView: parsedRoute.view,
+      products: allProducts,
+      activeCategory,
+      selectedBrandName: parsedRoute.brandName,
+      lang,
+      storeSettings: INITIAL_STORE_SETTINGS,
+      origin,
+      metaDescription: seo.metaDescription,
+      canonicalUrl: seo.canonicalUrl,
+      logoUrl,
+    });
+
+    return injectRouteSeoIntoHtml(rawHtml, seo, schema, storeName, lang);
+  };
 
   const httpServer = http.createServer(app);
 
@@ -2608,6 +3165,62 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // Inject route-specific SEO meta, canonical URL, OG tags, and JSON-LD for crawler/direct navigation requests in dev mode
+    app.get(
+      [
+        '/product/:id',
+        '/category/:slug',
+        '/brand/:name',
+        '/products',
+        '/categories',
+        '/brands',
+        '/offers',
+        '/videos',
+        '/services',
+        '/track-order',
+        '/contact',
+        '/wishlist',
+        '/cart',
+        '/checkout',
+        '/order-confirmation',
+        '/admin',
+        '/policy-terms',
+        '/policy-privacy',
+        '/policy-returns',
+        '/policy-delivery',
+        '/',
+      ],
+      async (req: Request, res: Response, next: NextFunction) => {
+        if (
+          req.path === '/' &&
+          typeof req.query.product !== 'string' &&
+          typeof req.query.category !== 'string' &&
+          typeof req.query.brand !== 'string' &&
+          typeof req.query.q !== 'string' &&
+          typeof req.query.collection !== 'string' &&
+          req.query.lang !== 'ar'
+        ) {
+          next();
+          return;
+        }
+        if (!req.accepts('html')) {
+          next();
+          return;
+        }
+        try {
+          const indexPath = path.resolve(__dirname, 'index.html');
+          const template = fs.readFileSync(indexPath, 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+          const seoHtml = await renderDynamicSeoHtmlForRequest(req, transformed);
+          res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' }).end(seoHtml);
+        } catch (err) {
+          vite.ssrFixStacktrace(err as Error);
+          next(err);
+        }
+      }
+    );
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -2634,13 +3247,16 @@ async function startServer() {
       })
     );
 
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', async (req: Request, res: Response) => {
       if (!fs.existsSync(distIndexPath)) {
         res.status(503).send('Production build unavailable. Please run npm run build.');
         return;
       }
+      const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
+      const seoHtml = await renderDynamicSeoHtmlForRequest(req, rawHtml);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(distIndexPath);
+      res.send(seoHtml);
     });
   }
 

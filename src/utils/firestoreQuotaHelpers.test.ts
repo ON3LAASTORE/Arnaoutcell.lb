@@ -92,3 +92,21 @@ test('quota cooldown lifecycle tracks active cooldown and clears cleanly', () =>
   assert.equal(isFirestoreInQuotaCooldown({ nowMs: t0 + 10_000, storage: mockStorage }), false);
   assert.equal(mockStorage.getItem(FIRESTORE_QUOTA_COOLDOWN_KEY), null);
 });
+
+test('shouldLogFirestoreQuotaWarning emits at most once per cooldown window per scope', async () => {
+  const { shouldLogFirestoreQuotaWarning, resetFirestoreQuotaWarningLogs } = await import(
+    './firestoreQuotaHelpers'
+  );
+  const mockStorage = createMemoryStorage();
+  clearFirestoreQuotaCooldown(mockStorage);
+  resetFirestoreQuotaWarningLogs();
+
+  markFirestoreQuotaExceeded({ nowMs: 1_700_000_000_000, cooldownMs: 60_000, storage: mockStorage });
+  assert.equal(shouldLogFirestoreQuotaWarning('categories', mockStorage), true);
+  assert.equal(shouldLogFirestoreQuotaWarning('categories', mockStorage), false);
+  assert.equal(shouldLogFirestoreQuotaWarning('products', mockStorage), true);
+  assert.equal(shouldLogFirestoreQuotaWarning('products', mockStorage), false);
+
+  clearFirestoreQuotaCooldown(mockStorage);
+  resetFirestoreQuotaWarningLogs();
+});

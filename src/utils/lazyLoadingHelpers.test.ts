@@ -8,6 +8,8 @@ import {
   isAboveTheFold,
   resolveImageSource,
   getRecommendedRootMargin,
+  isInlineMediaUrl,
+  resolveLazyImageSyncDecision,
 } from './lazyLoadingHelpers';
 
 test('strict viewport constants default to 0px rootMargin and 0.01 threshold', () => {
@@ -152,3 +154,61 @@ test('observeElementInViewport invokes callback immediately when IntersectionObs
   assert.equal(calls, 1);
   assert.doesNotThrow(() => cleanup());
 });
+
+test('resolveLazyImageSyncDecision preserves loaded/fallback state when primary URL is unchanged and resets only on real src change', () => {
+  assert.equal(isInlineMediaUrl('data:image/jpeg;base64,/9j/4AAQ'), true);
+  assert.equal(isInlineMediaUrl('/images/phone.jpg'), false);
+
+  // Unchanged primary candidate keeps already-loaded image visible and retains fallback candidateIndex
+  const unchangedCached = resolveLazyImageSyncDecision({
+    currentSrc: '/images/phone.jpg',
+    nextPrimaryCandidate: '/images/phone.jpg',
+    lastPrimaryCandidate: '/images/phone.jpg',
+    isDomImageLoaded: true,
+    candidateIndex: 0,
+    currentIsLoaded: true,
+  });
+  assert.equal(unchangedCached.shouldResetQueue, false);
+  assert.equal(unchangedCached.nextIsLoaded, true);
+
+  const unchangedFallback = resolveLazyImageSyncDecision({
+    currentSrc: '/assets/fallback-phone.jpg',
+    nextPrimaryCandidate: 'https://cdn.example.com/missing.jpg',
+    lastPrimaryCandidate: 'https://cdn.example.com/missing.jpg',
+    isDomImageLoaded: true,
+    candidateIndex: 1,
+    currentIsLoaded: true,
+  });
+  assert.equal(unchangedFallback.shouldResetQueue, false);
+  assert.equal(unchangedFallback.nextSrc, '/assets/fallback-phone.jpg');
+  assert.equal(unchangedFallback.nextCandidateIndex, 1);
+  assert.equal(unchangedFallback.nextIsLoaded, true);
+
+  // Changing primary src resets queue and marks data/blob immediately loaded
+  const swappedToDataUri = resolveLazyImageSyncDecision({
+    currentSrc: '/images/old.jpg',
+    nextPrimaryCandidate: 'data:image/png;base64,iVBORw0',
+    lastPrimaryCandidate: '/images/old.jpg',
+    isDomImageLoaded: true,
+    candidateIndex: 0,
+    currentIsLoaded: true,
+  });
+  assert.equal(swappedToDataUri.shouldResetQueue, true);
+  assert.equal(swappedToDataUri.nextCandidateIndex, 0);
+  assert.equal(swappedToDataUri.nextIsLoaded, true);
+
+  // Changing primary src to a brand-new remote URL prepares loading state
+  const swappedToRemote = resolveLazyImageSyncDecision({
+    currentSrc: '/images/old.jpg',
+    nextPrimaryCandidate: '/images/new.jpg',
+    lastPrimaryCandidate: '/images/old.jpg',
+    isDomImageLoaded: true,
+    candidateIndex: 1,
+    currentIsLoaded: true,
+  });
+  assert.equal(swappedToRemote.shouldResetQueue, true);
+  assert.equal(swappedToRemote.nextSrc, '/images/new.jpg');
+  assert.equal(swappedToRemote.nextCandidateIndex, 0);
+  assert.equal(swappedToRemote.nextIsLoaded, false);
+});
+

@@ -89,7 +89,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     lowStockThreshold: 3,
     images: [
       'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
-      'https://images.unsplash.com/photo-1511707171634-5f897ff02597',
+      'https://images.unsplash.com/photo-1580910051074-3eb694886505',
       'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
     ],
     videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -107,7 +107,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     colors: ['Desert Titanium', 'Natural Titanium', 'White Titanium', 'Black Titanium'],
     colorImages: {
       'Desert Titanium': 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
-      'Natural Titanium': 'https://images.unsplash.com/photo-1511707171634-5f897ff02597',
+      'Natural Titanium': 'https://images.unsplash.com/photo-1580910051074-3eb694886505',
       'White Titanium': 'https://images.unsplash.com/photo-1591337676887-a217a6970a8a',
       'Black Titanium': 'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
     },
@@ -231,7 +231,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     colorImages: {
       'Titanium Gray': 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf',
       'Titanium Black': 'https://images.unsplash.com/photo-1580910051074-3eb694886505',
-      'Titanium Silver': 'https://images.unsplash.com/photo-1511707171634-5f897ff02597',
+      'Titanium Silver': 'https://images.unsplash.com/photo-1565849904461-04a58ad377e0',
     },
     warrantyMonths: 12,
     warrantyTerms: '1-Year Samsung Middle East Official Warranty.',
@@ -959,7 +959,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     colorImages: {
       'Cyberpunk Gold': 'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
       'Mineral Silver': 'https://images.unsplash.com/photo-1580910051074-3eb694886505',
-      'Volcano Black': 'https://images.unsplash.com/photo-1511707171634-5f897ff02597',
+      'Volcano Black': 'https://images.unsplash.com/photo-1567581935884-3349723552ca',
     },
     warrantyMonths: 12,
     warrantyTerms: '12 Months official DOOGEE warranty supported by ON ALAA STORE.',

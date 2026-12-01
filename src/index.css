@@ -1405,6 +1405,33 @@
     transform: scale(1.04);
   }
 
+  /* When Framer Motion spring mode is active on BrandsPage, let motion/react own transforms cleanly */
+  .oaa-brand-banner--spring {
+    transition:
+      box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.25s ease;
+    will-change: transform;
+  }
+
+  .oaa-brand-banner--spring:hover {
+    transform: none;
+  }
+
+  .oaa-brand-banner--spring .oaa-brand-arrow,
+  .oaa-brand-banner--spring .oaa-brand-product-slot {
+    transition: box-shadow 0.25s ease, color 0.2s ease;
+    will-change: transform;
+  }
+
+  .oaa-brand-banner--spring:hover .oaa-brand-arrow,
+  [dir="rtl"] .oaa-brand-banner--spring:hover .oaa-brand-arrow,
+  .rtl .oaa-brand-banner--spring:hover .oaa-brand-arrow,
+  .oaa-brand-banner--spring:hover .oaa-brand-product-slot--1,
+  .oaa-brand-banner--spring:hover .oaa-brand-product-slot--2,
+  .oaa-brand-banner--spring:hover .oaa-brand-product-slot--3 {
+    transform: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .oaa-product-card,
     .oaa-card-img,

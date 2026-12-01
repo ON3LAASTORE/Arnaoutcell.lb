@@ -1,3 +1,5 @@
+import { normalizeLocalAssetPath } from './localAssetRecovery';
+
 export const FOUR_K_MAX_WIDTH = 3840;
 export const FOUR_K_MAX_HEIGHT = 2160;
 
@@ -26,24 +28,25 @@ const THUMBNAIL_DOWNSAMPLING_PARAMS = new Set([
 /**
  * Resolves an image source URL to its original full-resolution source file,
  * stripping thumbnail sizing and lossy compression parameters from CDN URLs
- * (such as Unsplash's ?w=800&auto=format&fit=crop&q=80) while leaving local
- * assets, data URLs, and blob URLs completely intact.
+ * (such as Unsplash's ?w=800&auto=format&fit=crop&q=80) while normalizing
+ * local asset paths and preserving data/blob URLs intact.
  */
 export function resolveFullResolutionImageUrl(src: string | undefined | null): string {
   if (typeof src !== 'string') return '';
   const trimmed = src.trim();
   if (!trimmed) return '';
 
-  if (
-    trimmed.startsWith('data:') ||
-    trimmed.startsWith('blob:') ||
-    trimmed.startsWith('/')
-  ) {
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
     return trimmed;
   }
 
+  const localNormalized = normalizeLocalAssetPath(trimmed);
+  if (localNormalized.startsWith('/')) {
+    return localNormalized;
+  }
+
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(localNormalized);
     const hostname = parsed.hostname.toLowerCase();
 
     if (hostname === 'images.unsplash.com' || hostname.endsWith('.unsplash.com')) {
@@ -59,9 +62,9 @@ export function resolveFullResolutionImageUrl(src: string | undefined | null): s
       return parsed.toString();
     }
 
-    return trimmed;
+    return localNormalized;
   } catch {
-    return trimmed;
+    return localNormalized;
   }
 }
 

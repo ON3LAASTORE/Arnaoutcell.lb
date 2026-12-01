@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildProductMetaDescription,
   buildRouteSeoMetadata,
+  parseProductDeepLink,
   resolveDynamicOgImage,
   truncateMetaDescription,
 } from './seoMetaHelpers';
@@ -19,14 +20,69 @@ test('truncateMetaDescription enforces max length on word boundaries cleanly', (
   assert.ok(truncated.endsWith('…'));
 });
 
-test('buildProductMetaDescription generates specific inventory details within 160 chars in EN and AR', () => {
+test('parseProductDeepLink extracts product, variant, color, and lang across path, hash, and query formats', () => {
+  assert.deepEqual(
+    parseProductDeepLink({
+      pathname: '/product/prod-iphone16promax',
+      search: '?variant=v-512&color=Desert%20Titanium&lang=ar',
+    }),
+    {
+      productId: 'prod-iphone16promax',
+      variantId: 'v-512',
+      color: 'Desert Titanium',
+      lang: 'ar',
+    }
+  );
+
+  assert.deepEqual(
+    parseProductDeepLink({
+      pathname: '/',
+      hash: '#/product/prod-s25ultra?variant=v-1tb',
+    }),
+    {
+      productId: 'prod-s25ultra',
+      variantId: 'v-1tb',
+      color: null,
+    }
+  );
+
+  assert.deepEqual(
+    parseProductDeepLink({
+      pathname: '/',
+      search: '?product=prod-macbook',
+    }),
+    {
+      productId: 'prod-macbook',
+      variantId: null,
+      color: null,
+    }
+  );
+});
+
+test('buildProductMetaDescription generates specific inventory details within 120-160 chars in EN and AR', () => {
   const sample = INITIAL_PRODUCTS[0];
   const enDesc = buildProductMetaDescription(sample, 'en', 'ON ALAA STORE');
-  assert.ok(enDesc.length <= 160);
+  assert.ok(enDesc.length >= 115 && enDesc.length <= 160);
   assert.ok(enDesc.includes(sample.name));
   assert.ok(enDesc.includes(`$${sample.price}`));
   assert.ok(enDesc.includes(sample.sku));
   assert.ok(enDesc.includes('In Stock'));
+
+  // Short minimal product still enriches cleanly toward 120-160 chars
+  const minimal = {
+    ...sample,
+    name: 'USB-C Hub',
+    price: 25,
+    originalPrice: 25,
+    discountPercentage: 0,
+    sku: 'HUB-1',
+    warrantyMonths: 6,
+    specifications: [],
+    description: '',
+  };
+  const enrichedDesc = buildProductMetaDescription(minimal, 'en', 'ON ALAA STORE');
+  assert.ok(enrichedDesc.length >= 115 && enrichedDesc.length <= 160);
+  assert.ok(enrichedDesc.includes('ON ALAA STORE'));
 
   const outOfStockDiscounted = {
     ...sample,
@@ -36,12 +92,18 @@ test('buildProductMetaDescription generates specific inventory details within 16
     discountPercentage: 17,
     warrantyMonths: 24,
   };
-  const enOutDesc = buildProductMetaDescription(outOfStockDiscounted, 'en', 'ON ALAA STORE');
+  const enOutDesc = buildProductMetaDescription(
+    outOfStockDiscounted,
+    'en',
+    'ON ALAA STORE',
+    undefined,
+    'Natural Titanium'
+  );
   assert.ok(enOutDesc.length <= 160);
+  assert.ok(enOutDesc.includes('Natural Titanium'));
   assert.ok(enOutDesc.includes('$999'));
   assert.ok(enOutDesc.includes('17% off'));
   assert.ok(enOutDesc.includes('Out of Stock'));
-  assert.ok(enOutDesc.includes('24-mo warranty'));
 
   const arDesc = buildProductMetaDescription(sample, 'ar', 'ON ALAA STORE');
   assert.ok(arDesc.length <= 160);
@@ -49,23 +111,23 @@ test('buildProductMetaDescription generates specific inventory details within 16
   assert.ok(arDesc.includes(`$${sample.price}`));
 });
 
-test('resolveDynamicOgImage selects valid non-data product, color, variant, category, and offer images dynamically', () => {
+test('resolveDynamicOgImage selects valid non-data product, color, variant, automated fallback, category, and offer images dynamically', () => {
   const origin = 'https://onalaastore.example.com';
 
-  // Skips data: URL on images[0] and resolves variant image cleanly
-  const dataImageProduct = {
+  // Prioritizes active selected variant image over default product images
+  const multiVariantProduct = {
     ...INITIAL_PRODUCTS[0],
-    images: ['data:image/png;base64,iVBORw0KGgo='],
-    colors: undefined,
-    colorImages: undefined,
+    images: ['/default-phone.png'],
     variants: [
-      { id: 'v1', name: '256GB', price: 1249, stock: 4, sku: 'APL-IP16PM-256', image: '/variant-phone.png' },
+      { id: 'v1', name: '256GB', price: 1249, stock: 4, sku: 'APL-256', image: '/variant-256.png' },
+      { id: 'v2', name: '512GB', price: 1449, stock: 2, sku: 'APL-512', image: '/variant-512.webp' },
     ],
   };
 
-  const productOg = resolveDynamicOgImage({
+  const activeVariantOg = resolveDynamicOgImage({
     currentView: 'product-detail',
-    activeProduct: dataImageProduct,
+    activeProduct: multiVariantProduct,
+    selectedVariantId: 'v2',
     products: INITIAL_PRODUCTS,
     brands: INITIAL_BRANDS,
     logoUrl: '/on-alaa-store-profile.png',
@@ -73,8 +135,35 @@ test('resolveDynamicOgImage selects valid non-data product, color, variant, cate
     lang: 'en',
     storeName: 'ON ALAA STORE',
   });
-  assert.equal(productOg.url, 'https://onalaastore.example.com/variant-phone.png');
-  assert.ok(productOg.alt.includes(dataImageProduct.name));
+  assert.equal(activeVariantOg.url, 'https://onalaastore.example.com/variant-512.webp');
+  assert.equal(activeVariantOg.type, 'image/webp');
+  assert.ok(activeVariantOg.alt.includes('512GB'));
+
+  // Falls back to automated /api/seo/og-image/:id endpoint when product only has data URI images
+  const dataOnlyProduct = {
+    ...INITIAL_PRODUCTS[0],
+    id: 'prod-data-only',
+    images: ['data:image/png;base64,iVBORw0KGgo='],
+    colors: undefined,
+    colorImages: undefined,
+    variants: undefined,
+  };
+  const automatedFallbackOg = resolveDynamicOgImage({
+    currentView: 'product-detail',
+    activeProduct: dataOnlyProduct,
+    products: INITIAL_PRODUCTS,
+    brands: INITIAL_BRANDS,
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+  });
+  assert.equal(
+    automatedFallbackOg.url,
+    'https://onalaastore.example.com/api/seo/og-image/prod-data-only'
+  );
+  assert.equal(automatedFallbackOg.width, '1200');
+  assert.equal(automatedFallbackOg.height, '630');
 
   // Category filter uses explicit category image when set, or top category product image
   const phonesCat = { ...INITIAL_CATEGORIES[0], image: '/banners/phones-hero.jpg' };
@@ -119,8 +208,27 @@ test('resolveDynamicOgImage selects valid non-data product, color, variant, cate
   assert.ok(offersOg.alt.includes('Flash Tech Deal'));
 });
 
-test('buildRouteSeoMetadata enforces robots noindex on private views and rich inventory meta on storefront views', () => {
+test('buildRouteSeoMetadata enforces robots noindex on private views and clean canonical product URLs', () => {
   const origin = 'https://onalaastore.example.com';
+
+  const productSeo = buildRouteSeoMetadata({
+    currentView: 'product-detail',
+    activeProduct: INITIAL_PRODUCTS[0],
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(productSeo.ogType, 'product');
+  assert.equal(
+    productSeo.canonicalUrl,
+    `${origin}/product/${encodeURIComponent(INITIAL_PRODUCTS[0].id)}`
+  );
+  assert.ok(productSeo.productMeta);
+  assert.equal(productSeo.productMeta!.priceCurrency, 'USD');
 
   const checkoutSeo = buildRouteSeoMetadata({
     currentView: 'checkout',

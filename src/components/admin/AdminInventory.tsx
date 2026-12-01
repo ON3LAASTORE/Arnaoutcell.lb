@@ -44,6 +44,7 @@ export const AdminInventory: React.FC = () => {
   const [photoModalProduct, setPhotoModalProduct] = useState<Product | null>(null);
   const [photoModalImages, setPhotoModalImages] = useState<string[]>([]);
   const [photoModalNewUrl, setPhotoModalNewUrl] = useState('');
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSavingPhotos, setIsSavingPhotos] = useState(false);
   const [photoModalError, setPhotoModalError] = useState('');
 
@@ -181,7 +182,7 @@ export const AdminInventory: React.FC = () => {
   };
 
   const handleSavePhotoModal = async () => {
-    if (!photoModalProduct || isSavingPhotos) return;
+    if (!photoModalProduct || isSavingPhotos || isUploadingPhoto) return;
     setIsSavingPhotos(true);
     setPhotoModalError('');
     try {
@@ -767,10 +768,18 @@ export const AdminInventory: React.FC = () => {
             )}
 
             <ProductImageUploader
-              title={lang === 'ar' ? 'رفع صورة جديدة' : 'Upload Photo (Base64)'}
+              title={
+                lang === 'ar'
+                  ? 'رفع صورة جديدة (JPG, PNG, WebP)'
+                  : 'Upload Photo (JPG, PNG, WebP)'
+              }
+              uploadMode="server"
               resetAfterUpload={true}
-              onImageConverted={(base64) =>
-                setPhotoModalImages((prev) => [...prev, base64])
+              onUploadingChange={setIsUploadingPhoto}
+              onImageConverted={(uploadedUrl) =>
+                setPhotoModalImages((prev) =>
+                  prev.includes(uploadedUrl) ? prev : [...prev, uploadedUrl]
+                )
               }
             />
 
@@ -808,13 +817,23 @@ export const AdminInventory: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={isSavingPhotos}
+                disabled={isSavingPhotos || isUploadingPhoto}
                 data-testid="inventory-save-photos-btn"
                 onClick={handleSavePhotoModal}
                 className="px-5 py-2 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
-                {isSavingPhotos && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{lang === 'ar' ? 'حفظ التغييرات' : 'Save Photo Changes'}</span>
+                {(isSavingPhotos || isUploadingPhoto) && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>
+                  {isUploadingPhoto
+                    ? lang === 'ar'
+                      ? 'جارٍ رفع الصورة...'
+                      : 'Uploading...'
+                    : lang === 'ar'
+                    ? 'حفظ التغييرات'
+                    : 'Save Photo Changes'}
+                </span>
               </button>
             </div>
           </div>

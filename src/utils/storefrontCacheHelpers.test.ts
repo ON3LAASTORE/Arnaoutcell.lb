@@ -298,4 +298,17 @@ test('admin cache mutations immediately update products, offers, categories, and
   cache.setBrands(brands, 'mutation');
   assert.ok(storage.getItem(STOREFRONT_CACHE_STORAGE_KEYS.brands));
   assert.equal(deriveSpecialOfferProducts([makeProduct({ isSpecialOffer: true, isPublished: false })]).length, 0);
+
+  // Derived offers are not duplicated in localStorage, yet cold reload derives them from cached products
+  cache.setProducts([makeProduct({ id: 'offer-1', isSpecialOffer: true })], 'firestore');
+  assert.equal(storage.getItem(STOREFRONT_CACHE_STORAGE_KEYS.offers), null);
+  const coldReloaded = createStorefrontCacheManager({
+    ttlMs: 5 * 60 * 1000,
+    storage,
+    now: () => nowMs,
+    isQuotaLimited: () => false,
+  });
+  const derivedOffersOnReload = coldReloaded.readEntry<Product[]>('offers');
+  assert.equal(derivedOffersOnReload?.data.length, 1);
+  assert.equal(derivedOffersOnReload?.data[0].id, 'offer-1');
 });

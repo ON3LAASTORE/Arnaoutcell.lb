@@ -9,6 +9,10 @@ import {
   hashPasswordWithBcrypt,
   verifyPasswordWithBcrypt,
   purgeLegacyAdminAuthStorage,
+  restoreAdminApiSession,
+  registerFirebaseIdTokenProvider,
+  clearAdminApiToken,
+  getAdminApiToken,
 } from './authService';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
@@ -113,6 +117,36 @@ test('purgeLegacyAdminAuthStorage clears stale password/credential/token keys an
   assert.equal('password' in migratedUser, false);
   assert.equal('passwordHash' in migratedUser, false);
   assert.equal('token' in migratedUser, false);
+});
+
+test('restoreAdminApiSession falls back to Firebase ID token exchange when session cookie is missing', async () => {
+  const origFetch = globalThis.fetch;
+  clearAdminApiToken();
+  registerFirebaseIdTokenProvider(async () => 'mock-firebase-id-token');
+
+  try {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/admin/auth/session')) {
+        return new Response(JSON.stringify({ authenticated: false }), { status: 200 });
+      }
+      if (url.includes('/api/admin/auth/firebase-session')) {
+        return new Response(JSON.stringify({ success: true, token: 'restored-bearer-jwt' }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const result = await restoreAdminApiSession();
+    assert.equal(result.authenticated, true);
+    assert.equal(result.token, 'restored-bearer-jwt');
+    assert.equal(getAdminApiToken(), 'restored-bearer-jwt');
+  } finally {
+    globalThis.fetch = origFetch;
+    registerFirebaseIdTokenProvider(null);
+    clearAdminApiToken();
+  }
 });
 
 test('authService.ts contains no hardcoded plaintext administrator passwords', () => {

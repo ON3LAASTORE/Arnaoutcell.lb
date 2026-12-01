@@ -6,7 +6,7 @@ export type StorefrontCollectionKey = 'products' | 'categories' | 'brands' | 'of
 
 export type StorefrontCacheSource = 'firestore' | 'local' | 'mutation';
 
-export const DEFAULT_STOREFRONT_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes active browsing TTL
+export const DEFAULT_STOREFRONT_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes active browsing TTL
 
 export const STOREFRONT_CACHE_STORAGE_KEYS: Record<StorefrontCollectionKey, string> = {
   products: 'arnaout_storefront_cache_v1_products',
@@ -141,14 +141,34 @@ export function createStorefrontCacheManager(
     try {
       const storageKey = STOREFRONT_CACHE_STORAGE_KEYS[key];
       const envelope = parseEnvelope<T>(storage.getItem(storageKey));
-      if (!envelope) return null;
+      if (envelope) {
+        // Hydrate memory cache cleanly for subsequent reads in the session
+        memoryCache.set(key, envelope as StorefrontCacheEntry<unknown>);
+        return {
+          ...envelope,
+          isFresh: isEntryFresh(envelope, nowMs),
+        };
+      }
 
-      // Hydrate memory cache cleanly for subsequent reads in the session
-      memoryCache.set(key, envelope as StorefrontCacheEntry<unknown>);
-      return {
-        ...envelope,
-        isFresh: isEntryFresh(envelope, nowMs),
-      };
+      if (key === 'offers') {
+        const productsEnvelope = parseEnvelope<Product[]>(
+          storage.getItem(STOREFRONT_CACHE_STORAGE_KEYS.products)
+        );
+        if (productsEnvelope && Array.isArray(productsEnvelope.data)) {
+          const derivedOffers: StorefrontCacheEntry<Product[]> = {
+            data: deriveSpecialOfferProducts(productsEnvelope.data),
+            fetchedAt: productsEnvelope.fetchedAt,
+            source: productsEnvelope.source,
+          };
+          memoryCache.set('offers', derivedOffers as StorefrontCacheEntry<unknown>);
+          return {
+            ...(derivedOffers as unknown as StorefrontCacheEntry<T>),
+            isFresh: isEntryFresh(derivedOffers as StorefrontCacheEntry<unknown>, nowMs),
+          };
+        }
+      }
+
+      return null;
     } catch {
       return null;
     }
@@ -169,9 +189,20 @@ export function createStorefrontCacheManager(
     const storage = getStorage();
     if (storage) {
       const storageKey = STOREFRONT_CACHE_STORAGE_KEYS[key];
+      // Offers are strictly derived from `products`; avoid duplicating ~1.6MB of base64
+      // product images in localStorage which starves `arnaout_cell_products_v2` quota.
+      if (key === 'offers') {
+        try {
+          storage.removeItem(storageKey);
+        } catch {
+          // ignore
+        }
+        return entry;
+      }
       safeStorageSetItem(storage, storageKey, JSON.stringify(entry), {
+        evictableKeys: ['arnaout_storefront_cache_v1_offers'],
         onQuotaRecovery: () => {
-          if ((key === 'products' || key === 'offers') && Array.isArray(data)) {
+          if (key === 'products' && Array.isArray(data)) {
             const list = data as unknown as Product[];
             return [120_000, 24_000, 0].map((maxChars) =>
               JSON.stringify({

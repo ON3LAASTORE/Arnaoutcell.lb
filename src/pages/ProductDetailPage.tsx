@@ -5,9 +5,13 @@ import { openExternalUrl } from '../utils/navigation';
 import { addProductReview } from '../services/storageService';
 import { fetchProductByIdCachedOrCloud } from '../services/productFirestoreService';
 import { RecentlyViewedCarousel } from '../components/RecentlyViewedCarousel';
-import { ProductLuxuryShowcase } from '../components/ProductLuxuryShowcase';
+import { ProductLuxuryShowcase, ProductShareTriggerContext } from '../components/ProductLuxuryShowcase';
 import { ProductDetailTabs } from '../components/ProductDetailTabs';
+import { ProductFaqAccordion } from '../components/ProductFaqAccordion';
 import { Product, ProductVariant } from '../types';
+import { injectProductJsonLdSchema } from '../utils/productJsonLdInjector';
+import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
+import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 
 export const ProductDetailPage: React.FC = () => {
   const {
@@ -17,6 +21,10 @@ export const ProductDetailPage: React.FC = () => {
     categories,
     selectedProductId,
     selectedVariantId,
+    selectedProductColor,
+    setSelectedVariantId,
+    setSelectedProductColor,
+    setActiveDetailProductOverride,
     addToCart,
     toggleWishlist,
     isInWishlist,
@@ -32,12 +40,25 @@ export const ProductDetailPage: React.FC = () => {
   } = useShop();
 
   const [cloudResolvedProduct, setCloudResolvedProduct] = useState<Product | null>(null);
+  const [settledProductId, setSettledProductId] = useState<string | null>(null);
   const cachedMatch = selectedProductId
     ? products.find((p) => p.id === selectedProductId)
     : undefined;
-  const product = cachedMatch || cloudResolvedProduct || products[0];
+  const activeCloudMatch =
+    cloudResolvedProduct && cloudResolvedProduct.id === selectedProductId
+      ? cloudResolvedProduct
+      : null;
+  const isResolvingCloud = Boolean(
+    selectedProductId &&
+      !cachedMatch &&
+      !activeCloudMatch &&
+      settledProductId !== selectedProductId
+  );
+  const product = cachedMatch || activeCloudMatch || (isResolvingCloud ? undefined : products[0]);
 
   const [copiedShare, setCopiedShare] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'copied'>('idle');
+  const shareTimerRef = useRef<number | null>(null);
 
   // Review submission form state
   const [newReviewName, setNewReviewName] = useState('');
@@ -53,37 +74,85 @@ export const ProductDetailPage: React.FC = () => {
     const targetId = selectedProductId?.trim();
     if (!targetId) {
       setCloudResolvedProduct(null);
+      setSettledProductId(null);
+      setActiveDetailProductOverride(null);
       return;
     }
 
     const inCache = productsRef.current.find((p) => p.id === targetId);
     if (inCache) {
       setCloudResolvedProduct(null);
+      setSettledProductId(targetId);
+      setActiveDetailProductOverride(null);
       return;
     }
 
     fetchProductByIdCachedOrCloud(targetId, productsRef.current)
       .then((found) => {
-        if (!active || !found) return;
-        setCloudResolvedProduct(found);
+        if (!active) return;
+        setSettledProductId(targetId);
+        if (found) {
+          setCloudResolvedProduct(found);
+          setActiveDetailProductOverride(found);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setSettledProductId(targetId);
+        }
+      });
 
     return () => {
       active = false;
     };
-  }, [selectedProductId]);
+  }, [selectedProductId, setActiveDetailProductOverride]);
 
   useEffect(() => {
     setCopiedShare(false);
+    setShareStatus('idle');
     setReviewSubmitted(false);
     if (product?.id) {
       recordProductView(product.id);
     }
+    return () => {
+      if (shareTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(shareTimerRef.current);
+        shareTimerRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.id]);
 
-  if (!product) return null;
+  // Dynamically inject Schema.org Product JSON-LD markup for Google Search Rich Results
+  useEffect(() => {
+    if (!product?.id || typeof window === 'undefined') return undefined;
+    return injectProductJsonLdSchema(product, {
+      origin: window.location.origin,
+      storeName: storeSettings.storeName || 'ON ALAA STORE',
+      lang,
+      fallbackImage: resolveStoreLogoUrl(storeSettings.logoUrl),
+      selectedVariantId,
+      selectedColor: selectedProductColor,
+    });
+  }, [
+    product,
+    storeSettings.storeName,
+    storeSettings.logoUrl,
+    lang,
+    selectedVariantId,
+    selectedProductColor,
+  ]);
+
+  if (!product) {
+    if (isResolvingCloud) {
+      return (
+        <div className="min-h-[60vh] flex items-center justify-center px-4" data-testid="pdp-loading-state">
+          <div className="w-8 h-8 border-2 border-[#C82328] border-t-transparent rounded-full animate-spin" />
+        </div>
+      );
+    }
+    return null;
+  }
 
   const handleAddToCart = (
     prod: Product,
@@ -125,18 +194,46 @@ export const ProductDetailPage: React.FC = () => {
     openExternalUrl(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`);
   };
 
-  const handleShare = () => {
-    if (navigator.share) {
-      navigator
-        .share({
-          title: lang === 'ar' ? product.nameAr || product.name : product.name,
-          url: window.location.href,
-        })
-        .catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+  const handleShare = async (ctx: ProductShareTriggerContext) => {
+    if (typeof window === 'undefined') return;
+    setShareStatus('sharing');
+
+    const outcome = await shareProductWithWebShareApi(
+      product,
+      {
+        origin: window.location.origin,
+        lang,
+        storeName: storeSettings.storeName || 'ON ALAA STORE',
+        activePrice: ctx.activePrice,
+        selectedVariant: ctx.selectedVariant,
+        selectedColor: ctx.selectedColor,
+        selectedCapacity: ctx.activeCapacityLabel,
+        activeImageUrl: ctx.activeHeroImageUrl,
+      },
+      {
+        preloadedImageFile: ctx.preloadedImageFile,
+      }
+    );
+
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
+    }
+
+    if (outcome.status === 'shared-with-image' || outcome.status === 'shared-link') {
+      setCopiedShare(false);
+      setShareStatus('shared');
+      shareTimerRef.current = window.setTimeout(() => setShareStatus('idle'), 2200);
+    } else if (outcome.status === 'copied') {
       setCopiedShare(true);
-      window.setTimeout(() => setCopiedShare(false), 2000);
+      setShareStatus('copied');
+      shareTimerRef.current = window.setTimeout(() => {
+        setCopiedShare(false);
+        setShareStatus('idle');
+      }, 2200);
+    } else {
+      setCopiedShare(false);
+      setShareStatus('idle');
     }
   };
 
@@ -217,6 +314,7 @@ export const ProductDetailPage: React.FC = () => {
           lang={lang}
           mode="page"
           whatsappNumber={storeSettings.whatsapp}
+          storeName={storeSettings.storeName}
           isFavorited={isInWishlist(product.id)}
           isCompared={isInCompare(product.id)}
           onToggleWishlist={() => toggleWishlist(product.id)}
@@ -235,6 +333,11 @@ export const ProductDetailPage: React.FC = () => {
           onWhatsAppInquiry={handleWhatsAppInquiry}
           onShare={handleShare}
           shareCopied={copiedShare}
+          shareStatus={shareStatus}
+          onSelectionChange={({ variantId, color }) => {
+            setSelectedVariantId(variantId);
+            setSelectedProductColor(color);
+          }}
         />
 
         {/* Below-the-Fold Full-Width Tabbed Navigation (Description / Shipping & Exchange / Warranty) */}
@@ -253,6 +356,13 @@ export const ProductDetailPage: React.FC = () => {
           reviewSubmitted={reviewSubmitted}
           onResetReviewSubmitted={() => setReviewSubmitted(false)}
           onReviewSubmit={handleReviewSubmit}
+        />
+
+        {/* Collapsible Product FAQs (Firestore-backed with instant local fallback) */}
+        <ProductFaqAccordion
+          product={product}
+          lang={lang}
+          storeSettings={storeSettings}
         />
 
         <div className="mt-12 space-y-12">

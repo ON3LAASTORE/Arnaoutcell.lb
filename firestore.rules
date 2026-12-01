@@ -342,6 +342,51 @@ service cloud.firestore {
         && data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 64;
     }
 
+    function isValidProductFaq(data) {
+      return data.keys().hasAll(['id', 'questionEn', 'questionAr', 'answerEn', 'answerAr', 'topic', 'displayOrder', 'isPublished'])
+        && data.keys().hasOnly([
+          'id', 'questionEn', 'questionAr', 'answerEn', 'answerAr',
+          'topic', 'productId', 'category', 'displayOrder', 'isPublished', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.questionEn is string && data.questionEn.size() > 0 && data.questionEn.size() <= 300
+        && data.questionAr is string && data.questionAr.size() > 0 && data.questionAr.size() <= 300
+        && data.answerEn is string && data.answerEn.size() > 0 && data.answerEn.size() <= 2000
+        && data.answerAr is string && data.answerAr.size() > 0 && data.answerAr.size() <= 2000
+        && data.topic in ['product', 'warranty', 'shipping', 'payment', 'returns', 'authenticity']
+        && (!('productId' in data) || isValidId(data.productId))
+        && (!('category' in data) || (data.category is string && data.category.size() > 0 && data.category.size() <= 64))
+        && data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 10000
+        && data.isPublished is bool
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidPriceDropAlert(data) {
+      return data.keys().hasAll(['id', 'productId', 'productName', 'subscribedPrice', 'email', 'lang', 'status', 'source', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'productId', 'productName', 'productNameAr', 'productBrand', 'productSku',
+          'variantId', 'variantLabel', 'productImage', 'subscribedPrice',
+          'email', 'lang', 'status', 'source', 'createdAt', 'notifiedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() > 0 && data.productName.size() <= 255
+        && (!('productNameAr' in data) || (data.productNameAr is string && data.productNameAr.size() <= 255))
+        && (!('productBrand' in data) || (data.productBrand is string && data.productBrand.size() <= 64))
+        && (!('productSku' in data) || (data.productSku is string && data.productSku.size() <= 64))
+        && (!('variantId' in data) || isValidId(data.variantId))
+        && (!('variantLabel' in data) || (data.variantLabel is string && data.variantLabel.size() <= 128))
+        && (!('productImage' in data) || (data.productImage is string && data.productImage.size() <= 1024))
+        && data.subscribedPrice is number && data.subscribedPrice >= 0 && data.subscribedPrice <= 1000000
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.email.matches('^[a-zA-Z0-9.!#$%&\'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+$')
+        && data.lang in ['en', 'ar']
+        && data.status in ['pending', 'notified']
+        && data.source is string && data.source.size() > 0 && data.source.size() <= 64
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && (!('notifiedAt' in data) || (data.notifiedAt is string && data.notifiedAt.size() <= 64));
+    }
+
     // 4. Connection Test Document for getDocFromServer
     match /test/connection {
       allow get: if true;
@@ -569,6 +614,56 @@ service cloud.firestore {
         && incoming().id == logId;
 
       allow update, delete: if false;
+    }
+
+    // 14. Product FAQs Collection: Public published FAQs, admin-only authoring & moderation
+    match /product_faqs/{faqId} {
+      allow get: if isValidId(faqId) && (resource.data.isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(faqId)
+        && isValidProductFaq(incoming())
+        && incoming().id == faqId;
+
+      allow update: if isAdmin()
+        && isValidId(faqId)
+        && isValidProductFaq(incoming())
+        && incoming().id == existing().id;
+
+      allow delete: if isAdmin() && isValidId(faqId);
+    }
+
+    // 15. Price Drop Alerts Collection: PII-isolated price drop alert email subscriptions
+    match /price_drop_alerts/{alertId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidId(alertId)
+        && isValidPriceDropAlert(incoming())
+        && incoming().id == alertId
+        && incoming().status == 'pending'
+        && !('notifiedAt' in incoming());
+
+      allow update: if isValidId(alertId)
+        && isValidPriceDropAlert(incoming())
+        && (
+          isAdmin() ||
+          (
+            existing().status == 'pending'
+            && incoming().id == existing().id
+            && incoming().productId == existing().productId
+            && incoming().email == existing().email
+            && incoming().status == 'pending'
+            && !('notifiedAt' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'productName', 'productNameAr', 'productBrand', 'productSku',
+              'variantId', 'variantLabel', 'productImage', 'subscribedPrice',
+              'lang', 'source', 'createdAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(alertId);
     }
   }
 }

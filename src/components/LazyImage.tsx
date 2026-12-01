@@ -4,10 +4,13 @@ import {
   resolveFullResolutionImageUrl,
   stripRestrictiveImageAttributes,
 } from '../utils/imageResolutionHelpers';
+import { LOCAL_SAFE_FALLBACK_ASSET } from '../utils/localAssetRecovery';
 import {
   DEFAULT_INTERSECTION_THRESHOLD,
   DEFAULT_VIEWPORT_ROOT_MARGIN,
+  isInlineMediaUrl,
   observeElementInViewport,
+  resolveLazyImageSyncDecision,
 } from '../utils/lazyLoadingHelpers';
 import {
   buildImageSrcSetAttributes,
@@ -36,6 +39,10 @@ export interface LazyImageProps extends React.ImgHTMLAttributes<HTMLImageElement
    */
   fallbackSrc?: string;
   /**
+   * Ordered multi-stage fallback candidates tried before fallbackSrc / final local asset fallback.
+   */
+  fallbackCandidates?: string[];
+  /**
    * Responsive sizes descriptor used for AVIF/WebP srcSet candidate selection.
    */
   responsiveSizes?: string;
@@ -61,6 +68,7 @@ export const LazyImage: React.FC<LazyImageProps> = ({
   rootMargin = DEFAULT_VIEWPORT_ROOT_MARGIN,
   threshold = DEFAULT_INTERSECTION_THRESHOLD,
   fallbackSrc = DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  fallbackCandidates,
   responsiveSizes,
   fallbackWidth = 800,
   fallbackHeight = 800,
@@ -82,12 +90,49 @@ export const LazyImage: React.FC<LazyImageProps> = ({
     resolveFullResolutionImageUrl(fallbackSrc) || DEFAULT_FULL_RES_FALLBACK_IMAGE;
   const cleanRestProps = stripRestrictiveImageAttributes(rest);
 
+  const candidatesKey = useMemo(
+    () => (Array.isArray(fallbackCandidates) ? fallbackCandidates.join('|') : ''),
+    [fallbackCandidates]
+  );
+
+  const candidateQueue = useMemo(() => {
+    const queue: string[] = [];
+    const seen = new Set<string>();
+    const appendCandidate = (raw?: string | null) => {
+      if (typeof raw !== 'string') return;
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const resolved = resolveFullResolutionImageUrl(trimmed) || trimmed;
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        queue.push(resolved);
+      }
+    };
+
+    appendCandidate(resolvedSrc);
+    if (Array.isArray(fallbackCandidates)) {
+      for (const candidate of fallbackCandidates) {
+        appendCandidate(candidate);
+      }
+    }
+    appendCandidate(resolvedFallbackSrc);
+    appendCandidate(LOCAL_SAFE_FALLBACK_ASSET);
+    return queue;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedSrc, resolvedFallbackSrc, candidatesKey]);
+
+  const primaryCandidate = candidateQueue[0] || resolvedSrc;
+
   const [isInView, setIsInView] = useState<boolean>(priority);
-  const [isLoaded, setIsLoaded] = useState<boolean>(false);
-  const [currentSrc, setCurrentSrc] = useState<string>(priority ? resolvedSrc : '');
-  const [hasError, setHasError] = useState<boolean>(false);
+  const [isLoaded, setIsLoaded] = useState<boolean>(() =>
+    Boolean(priority && isInlineMediaUrl(primaryCandidate))
+  );
+  const [candidateIndex, setCandidateIndex] = useState<number>(0);
+  const [currentSrc, setCurrentSrc] = useState<string>(priority ? primaryCandidate : '');
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const lastPrimaryCandidateRef = useRef<string>(priority ? primaryCandidate : '');
+  const hasNotifiedLoadRef = useRef<boolean>(false);
 
   const explicitDimensions = useMemo(
     () => resolveExplicitImageDimensions(width, height, fallbackWidth, fallbackHeight),
@@ -97,11 +142,11 @@ export const LazyImage: React.FC<LazyImageProps> = ({
   const srcSetAttrs = useMemo(
     () =>
       buildImageSrcSetAttributes(
-        currentSrc || resolvedSrc,
+        currentSrc || primaryCandidate,
         responsiveSizes || rest.sizes,
         explicitDimensions.width
       ),
-    [currentSrc, resolvedSrc, responsiveSizes, rest.sizes, explicitDimensions.width]
+    [currentSrc, primaryCandidate, responsiveSizes, rest.sizes, explicitDimensions.width]
   );
 
   const loadingConfig = useMemo(
@@ -115,21 +160,50 @@ export const LazyImage: React.FC<LazyImageProps> = ({
     [priority, explicitLoading, explicitDecoding, explicitFetchPriority]
   );
 
-  // Synchronize src if it changes
+  // Sync active image source only when primaryCandidate actually changes or element enters view
   useEffect(() => {
-    setHasError(false);
-    if (priority || isInView) {
-      setCurrentSrc(resolvedSrc);
+    if (!priority && !isInView) {
+      return;
     }
-  }, [resolvedSrc, priority, isInView]);
 
-  // Handle instantaneously cached images
-  useEffect(() => {
-    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0 && !isLoaded) {
-      setIsLoaded(true);
-      if (onLoaded) {
-        onLoaded();
+    const isDomImageLoaded = Boolean(
+      imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0
+    );
+    const decision = resolveLazyImageSyncDecision({
+      currentSrc,
+      nextPrimaryCandidate: primaryCandidate,
+      lastPrimaryCandidate: lastPrimaryCandidateRef.current,
+      isDomImageLoaded,
+      candidateIndex,
+      currentIsLoaded: isLoaded,
+    });
+
+    if (decision.shouldResetQueue) {
+      lastPrimaryCandidateRef.current = primaryCandidate;
+      hasNotifiedLoadRef.current = false;
+      setCandidateIndex(decision.nextCandidateIndex);
+      if (currentSrc !== decision.nextSrc) {
+        setCurrentSrc(decision.nextSrc);
       }
+      if (isLoaded !== decision.nextIsLoaded) {
+        setIsLoaded(decision.nextIsLoaded);
+      }
+    } else if (decision.nextIsLoaded && !isLoaded) {
+      setIsLoaded(true);
+    }
+  }, [primaryCandidate, priority, isInView, currentSrc, candidateIndex, isLoaded]);
+
+  // Handle instantaneously cached images and fire onLoaded once per active src
+  useEffect(() => {
+    const isDomComplete = Boolean(
+      imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0
+    );
+    if (isDomComplete && !isLoaded) {
+      setIsLoaded(true);
+    }
+    if ((isLoaded || isDomComplete) && !hasNotifiedLoadRef.current && onLoaded) {
+      hasNotifiedLoadRef.current = true;
+      onLoaded();
     }
   }, [currentSrc, onLoaded, isLoaded]);
 
@@ -137,7 +211,7 @@ export const LazyImage: React.FC<LazyImageProps> = ({
   useEffect(() => {
     if (priority) {
       setIsInView(true);
-      setCurrentSrc(resolvedSrc);
+      setCurrentSrc((prev) => prev || primaryCandidate);
       return;
     }
 
@@ -153,22 +227,30 @@ export const LazyImage: React.FC<LazyImageProps> = ({
       { rootMargin, threshold },
       () => {
         setIsInView(true);
-        setCurrentSrc(resolvedSrc);
+        setCurrentSrc((prev) => prev || primaryCandidate);
       }
     );
-  }, [priority, isInView, rootMargin, threshold, resolvedSrc]);
+  }, [priority, isInView, rootMargin, threshold, primaryCandidate]);
 
   const handleImageLoad = (_e: React.SyntheticEvent<HTMLImageElement, Event>) => {
     setIsLoaded(true);
-    if (onLoaded) {
+    if (!hasNotifiedLoadRef.current && onLoaded) {
+      hasNotifiedLoadRef.current = true;
       onLoaded();
     }
   };
 
   const handleImageError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
-    if (!hasError && resolvedFallbackSrc && currentSrc !== resolvedFallbackSrc) {
-      setHasError(true);
-      setCurrentSrc(resolvedFallbackSrc);
+    const nextIdx = candidateIndex + 1;
+    if (nextIdx < candidateQueue.length) {
+      const nextFallbackSrc = candidateQueue[nextIdx];
+      hasNotifiedLoadRef.current = false;
+      setCandidateIndex(nextIdx);
+      setCurrentSrc(nextFallbackSrc);
+      if (isInlineMediaUrl(nextFallbackSrc)) {
+        setIsLoaded(true);
+      }
+      return;
     }
     if (onError) {
       onError(e);
@@ -215,15 +297,15 @@ export const LazyImage: React.FC<LazyImageProps> = ({
       className={`relative isolate overflow-hidden inline-flex items-center justify-center ${wrapperClassName}`}
       style={wrapperStyle}
     >
-      {/* Smooth Shimmer Skeleton Placeholder while element is outside viewport or loading */}
+      {/* Smooth Shimmer Skeleton Placeholder behind non-loaded images */}
       <div
         aria-hidden="true"
-        className={`product-card-skeleton absolute inset-0 pointer-events-none rounded-2xl transition-opacity duration-500 ease-out z-0 ${
+        className={`product-card-skeleton absolute inset-0 pointer-events-none rounded-2xl transition-opacity duration-300 ease-out z-0 ${
           isLoaded ? 'opacity-0' : 'opacity-100'
         }`}
       />
 
-      {/* Next-gen AVIF / WebP <picture> element mounts only when viewport intersection is triggered */}
+      {/* Next-gen AVIF / WebP <picture> element mounts when priority or intersecting viewport */}
       {isInView && currentSrc ? (
         <picture className="w-full h-full flex items-center justify-center relative z-[1]">
           {srcSetAttrs.avifSrcSet && (
@@ -255,8 +337,8 @@ export const LazyImage: React.FC<LazyImageProps> = ({
             onLoad={handleImageLoad}
             onError={handleImageError}
             style={imgStyle}
-            className={`${className} transition-opacity duration-500 ease-out ${
-              isLoaded ? 'opacity-100' : 'opacity-0'
+            className={`${className} transition-opacity duration-300 ease-out ${
+              priority || isLoaded ? 'opacity-100' : 'opacity-0'
             }`}
             {...cleanRestProps}
           />
@@ -265,3 +347,4 @@ export const LazyImage: React.FC<LazyImageProps> = ({
     </div>
   );
 };
+

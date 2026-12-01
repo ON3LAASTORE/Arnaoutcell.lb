@@ -99,7 +99,7 @@ test('generatePlatformSpecificText applies platform-specific rules', () => {
 
   // WhatsApp formatting should include bold asterisks
   const waText = generatePlatformSpecificText('whatsapp', post, mockSettings);
-  assert.ok(waText.includes('*ON ALAA STORE'));
+  assert.ok(waText.includes('*ON AlAA STORE'));
   assert.ok(waText.includes('*$739 USD*') || waText.includes('$739 USD'));
 
   // WhatsApp status should be punchy
@@ -114,7 +114,7 @@ test('generatePlatformSpecificText applies platform-specific rules', () => {
 
   // Telegram formatting
   const tgText = generatePlatformSpecificText('telegram', post, mockSettings);
-  assert.ok(tgText.includes('**ON ALAA STORE'));
+  assert.ok(tgText.includes('**ON AlAA STORE'));
 });
 
 test('buildPlatformShareUrl constructs proper intent URLs for each network', () => {

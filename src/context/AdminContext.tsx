@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { AdminPermission, AdminRole, AdminUser } from '../types';
 import {
+  ADMIN_SESSION_EXPIRED_EVENT,
   verifyAdminCredentials,
   changeAdminPassword,
   initializeAdminAuth,
@@ -16,6 +17,7 @@ import {
   clearAdminApiToken,
   exchangeFirebaseIdTokenForAdminSession,
   logoutAdminSession,
+  registerFirebaseIdTokenProvider,
   restoreAdminApiSession,
 } from '../services/authService';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
@@ -284,16 +286,55 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     userRef.current = user;
   }, [user]);
 
-  // Ensure security credentials system is initialized and restore server session bearer token if active
+  // Ensure security credentials system is initialized and verify server session bearer token if user was cached
   useEffect(() => {
-    initializeAdminAuth()
-      .then(() => {
+    let active = true;
+    registerFirebaseIdTokenProvider(() =>
+      auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null)
+    );
+
+    const bootstrapSession = async () => {
+      try {
+        await initializeAdminAuth();
+        if (!active) return;
+
         if (initialSnapshot.user) {
-          return restoreAdminApiSession();
+          // Wait briefly for Firebase Auth persistence hydration before validating server session
+          const authReady = (auth as unknown as { authStateReady?: () => Promise<void> }).authStateReady;
+          if (typeof authReady === 'function') {
+            await Promise.race([
+              authReady.call(auth).catch(() => {}),
+              new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+            ]);
+          }
+          if (!active) return;
+
+          const restored = await restoreAdminApiSession();
+          if (!active) return;
+
+          if (!restored.authenticated) {
+            firebaseBackedRef.current = false;
+            clearAdminApiToken();
+            setUser(null);
+            setShowTimeoutWarning(false);
+            setSessionRemainingMs(0);
+            setLogoutReason('session_expired');
+            if (typeof window !== 'undefined') {
+              try {
+                localStorage.removeItem('arnaout_admin_user');
+                localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
+              } catch {
+                // ignore
+              }
+            }
+          }
         }
-        return { authenticated: false };
-      })
-      .catch(console.error);
+      } catch (err) {
+        console.error('Admin session initialization error:', err);
+      }
+    };
+
+    void bootstrapSession();
 
     if (initialSnapshot.expiredUser) {
       const stale = initialSnapshot.expiredUser;
@@ -316,7 +357,12 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         source: 'client',
       }).catch(() => {});
     }
-  }, [initialSnapshot.expiredUser]);
+
+    return () => {
+      active = false;
+      registerFirebaseIdTokenProvider(null);
+    };
+  }, [initialSnapshot.expiredUser, initialSnapshot.user]);
 
   const stampActivity = useCallback((now: number = Date.now()) => {
     lastActivityRef.current = now;
@@ -390,7 +436,9 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setLoading(false);
     setShowTimeoutWarning(false);
     setSessionRemainingMs(0);
-    setLogoutReason(reason === 'inactivity' ? 'inactivity' : null);
+    setLogoutReason(
+      reason === 'inactivity' || reason === 'session_expired' ? reason : null
+    );
     logoutAdminSession().catch(() => {});
     fbSignOut(auth).catch(() => {});
     if (typeof window !== 'undefined') {
@@ -412,6 +460,19 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const dismissLogoutReason = useCallback(() => {
     setLogoutReason(null);
   }, []);
+
+  // Automatically clear stale UI session if backend API reports 401 session expiration
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleApiSessionExpired = () => {
+      if (!userRef.current) return;
+      logout('session_expired');
+    };
+    window.addEventListener(ADMIN_SESSION_EXPIRED_EVENT, handleApiSessionExpired);
+    return () => {
+      window.removeEventListener(ADMIN_SESSION_EXPIRED_EVENT, handleApiSessionExpired);
+    };
+  }, [logout]);
 
   // 15-minute inactivity session timer, activity listeners, visibility & cross-tab sync
   useEffect(() => {
@@ -729,11 +790,16 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         if (!parseStoredActivityTimestamp(localStorage.getItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY))) {
           stampActivity(Date.now());
         }
-        setUser(adminProfile);
         if (isSuperFirebaseEmail || adminProfile.role === 'super_admin') {
-          exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => {});
-          syncSignedInSuperAdminProfile(fbUser).catch(() => {});
+          await Promise.all([
+            exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => false),
+            syncSignedInSuperAdminProfile(fbUser).catch(() => false),
+          ]);
         }
+        if (isEffectCancelled || logoutGuardRef.current || authEpochRef.current !== eventEpoch) {
+          return;
+        }
+        setUser(adminProfile);
       } finally {
         if (!isEffectCancelled) {
           setLoading(false);

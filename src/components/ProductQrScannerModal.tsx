@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import jsQR from 'jsqr';
 import {
   QrCode,
@@ -23,6 +24,7 @@ import { LazyImage } from './LazyImage';
 import { CameraErrorFeedback, mapCameraErrorToMessage } from '../utils/qrPayloadParser';
 import { findProductByQrPayload, ProductQrLookupResult } from '../utils/productQrLookupHelpers';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import { buildProductImageCandidates } from '../utils/localAssetRecovery';
 import { getProductColorOptions } from '../utils/colorVariantHelpers';
 import { Product } from '../types';
 
@@ -52,6 +54,7 @@ export const ProductQrScannerModal: React.FC = () => {
 
   const isArabic = lang === 'ar';
   const ArrowIcon = isArabic ? ArrowLeft : ArrowRight;
+  const shouldReduceMotion = useReducedMotion();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -445,28 +448,55 @@ export const ProductQrScannerModal: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (!isQrScannerOpen || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   const matchedProduct = lookupResult?.matchedProduct ?? null;
   const resolvedCodeDisplay = lookupResult?.parsed?.lookupValue || scannedRawCode || '';
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs"
-      role="presentation"
-      data-testid="product-qr-scanner-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="product-qr-scanner-title"
-        data-testid="product-qr-scanner-modal"
-        dir={isArabic ? 'rtl' : 'ltr'}
-        className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0E1726] border border-[#DCE5F0] dark:border-[#1E293B] shadow-2xl overflow-hidden"
-      >
+    <AnimatePresence>
+      {isQrScannerOpen && (
+        <motion.div
+          key="product-qr-scanner-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs"
+          role="presentation"
+          data-testid="product-qr-scanner-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleClose();
+          }}
+        >
+          <motion.div
+            key="product-qr-scanner-dialog"
+            initial={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.95, y: 10 }
+            }
+            animate={
+              shouldReduceMotion
+                ? { opacity: 1 }
+                : { opacity: 1, scale: 1, y: 0 }
+            }
+            exit={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.97, y: 6 }
+            }
+            transition={{
+              duration: shouldReduceMotion ? 0 : 0.22,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="product-qr-scanner-title"
+            data-testid="product-qr-scanner-modal"
+            dir={isArabic ? 'rtl' : 'ltr'}
+            className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0E1726] border border-[#DCE5F0] dark:border-[#1E293B] shadow-2xl overflow-hidden"
+          >
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#DCE5F0] dark:border-[#1E293B] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -714,6 +744,11 @@ export const ProductQrScannerModal: React.FC = () => {
                     height={80}
                     responsiveSizes="80px"
                     src={resolveFullResolutionImageUrl(matchedProduct.images?.[0]) || DEFAULT_FULL_RES_FALLBACK_IMAGE}
+                    fallbackCandidates={buildProductImageCandidates(
+                      matchedProduct,
+                      matchedProduct.images?.[0],
+                      matchedProduct.category
+                    )}
                     alt={isArabic ? matchedProduct.nameAr || matchedProduct.name : matchedProduct.name}
                     wrapperClassName="w-full h-full flex items-center justify-center"
                     className="w-full h-full object-contain"
@@ -831,8 +866,10 @@ export const ProductQrScannerModal: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };

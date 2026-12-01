@@ -14,6 +14,21 @@ const LEGACY_SESSION_TOKEN_KEY = 'arnaout_admin_session_token';
 
 // Held strictly in JS module memory (never written to localStorage or sessionStorage)
 let activeAdminApiToken: string | null = null;
+let firebaseIdTokenProvider: (() => Promise<string | null>) | null = null;
+
+export const ADMIN_SESSION_EXPIRED_EVENT = 'onalaa:admin-session-expired';
+
+export function emitAdminSessionExpired(reason?: string): void {
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_SESSION_EXPIRED_EVENT, { detail: { reason } }));
+  }
+}
+
+export function registerFirebaseIdTokenProvider(
+  provider: (() => Promise<string | null>) | null
+): void {
+  firebaseIdTokenProvider = provider;
+}
 
 export function setAdminApiToken(token: string | null): void {
   activeAdminApiToken = typeof token === 'string' && token.trim() ? token.trim() : null;
@@ -394,20 +409,36 @@ export async function restoreAdminApiSession(): Promise<{
     const response = await fetch('/api/admin/auth/session', {
       method: 'GET',
       cache: 'no-store',
+      headers: getAdminApiHeaders(),
       credentials: 'same-origin',
     });
-    if (!response.ok) {
-      return { authenticated: false };
+    if (response.ok) {
+      const data = (await response.json()) as { authenticated?: boolean; token?: string };
+      if (data.authenticated && data.token) {
+        setAdminApiToken(data.token);
+        return { authenticated: true, token: data.token };
+      }
     }
-    const data = (await response.json()) as { authenticated?: boolean; token?: string };
-    if (data.authenticated && data.token) {
-      setAdminApiToken(data.token);
-      return { authenticated: true, token: data.token };
-    }
-    return { authenticated: false };
   } catch {
-    return { authenticated: false };
+    // Fall through to Firebase ID token exchange attempt if available
   }
+
+  if (firebaseIdTokenProvider) {
+    try {
+      const idToken = await firebaseIdTokenProvider();
+      if (idToken) {
+        const exchanged = await exchangeFirebaseIdTokenForAdminSession(async () => idToken);
+        if (exchanged && activeAdminApiToken) {
+          return { authenticated: true, token: activeAdminApiToken };
+        }
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  clearAdminApiToken();
+  return { authenticated: false };
 }
 
 export async function logoutAdminSession(): Promise<void> {

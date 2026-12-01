@@ -1,16 +1,26 @@
-import { Category, Language, Product, StoreSettings } from '../types';
-import { getProductColorNames, isStructuredColorOption } from './colorVariantHelpers';
+import { Category, Language, Product, ProductVariant, StoreSettings } from '../types';
+import {
+  calculateVariantUnitPrice,
+  getProductColorNames,
+  getProductColorOptions,
+  isStructuredColorOption,
+  resolveColorShowcaseImage,
+} from './colorVariantHelpers';
 
 export interface ProductSchemaBuildOptions {
   origin: string;
   storeName: string;
   lang: Language;
   fallbackImage?: string;
+  selectedVariantId?: string | null;
+  selectedColor?: string | null;
 }
 
 export interface StructuredDataGraphParams {
   currentView: string;
   activeProduct?: Product;
+  selectedVariantId?: string | null;
+  selectedColor?: string | null;
   products: Product[];
   activeCategory?: Category;
   selectedBrandName?: string | null;
@@ -37,7 +47,8 @@ export function resolveSchemaUrl(url: string | undefined, origin: string): strin
 export function collectProductSchemaImages(
   product: Product,
   origin: string,
-  fallbackImage?: string
+  fallbackImage?: string,
+  priorityImage?: string
 ): string[] {
   const seen = new Set<string>();
   const add = (candidate?: string) => {
@@ -47,6 +58,9 @@ export function collectProductSchemaImages(
     }
   };
 
+  if (priorityImage) {
+    add(priorityImage);
+  }
   if (Array.isArray(product.images)) {
     product.images.forEach(add);
   }
@@ -69,12 +83,65 @@ export function collectProductSchemaImages(
   return Array.from(seen);
 }
 
+function resolveProductOfferContext(
+  product: Product,
+  options: Pick<ProductSchemaBuildOptions, 'origin' | 'selectedVariantId' | 'selectedColor'>
+): {
+  activeVariant?: ProductVariant;
+  effectivePrice: number;
+  effectiveStock: number;
+  effectiveSku: string;
+  priorityImage?: string;
+} {
+  const activeVariant =
+    options.selectedVariantId && Array.isArray(product.variants)
+      ? product.variants.find((v) => v.id === options.selectedVariantId)
+      : undefined;
+
+  const colorOptions = getProductColorOptions(product);
+  const activeColorOption = options.selectedColor
+    ? colorOptions.find(
+        (opt) => opt.name.trim().toLowerCase() === options.selectedColor!.trim().toLowerCase()
+      )
+    : undefined;
+
+  const basePrice =
+    activeVariant && Number.isFinite(activeVariant.price) && activeVariant.price >= 0
+      ? activeVariant.price
+      : Number(product.price) || 0;
+  const isColorOnlyVariant = Boolean(activeVariant?.id?.startsWith('var-color-'));
+  const effectivePrice = calculateVariantUnitPrice(
+    basePrice,
+    isColorOnlyVariant ? undefined : activeColorOption
+  );
+
+  const effectiveStock =
+    activeVariant && typeof activeVariant.stock === 'number' && Number.isFinite(activeVariant.stock)
+      ? activeVariant.stock
+      : Number(product.stock) || 0;
+
+  const effectiveSku = (activeVariant?.sku || product.sku || product.id).trim();
+  const priorityImage =
+    activeVariant?.image ||
+    activeColorOption?.imageUrl ||
+    resolveColorShowcaseImage(product, options.selectedColor || undefined);
+
+  return {
+    activeVariant,
+    effectivePrice,
+    effectiveStock,
+    effectiveSku,
+    priorityImage,
+  };
+}
+
 export function buildProductOfferSchema(
   product: Product,
   options: ProductSchemaBuildOptions
 ): Record<string, unknown> {
   const cleanOrigin = options.origin.replace(/\/+$/, '');
-  const productUrl = `${cleanOrigin}/#/product/${product.id}`;
+  const productUrl = `${cleanOrigin}/product/${encodeURIComponent(product.id)}`;
+  const { effectivePrice, effectiveStock, effectiveSku } = resolveProductOfferContext(product, options);
   const priceValidUntil =
     product.offerExpiresAt && /^\d{4}-\d{2}-\d{2}/.test(product.offerExpiresAt)
       ? product.offerExpiresAt.slice(0, 10)
@@ -84,11 +151,12 @@ export function buildProductOfferSchema(
     '@type': 'Offer',
     url: productUrl,
     priceCurrency: 'USD',
-    price: Number(Number(product.price || 0).toFixed(2)),
+    price: Number(Number(effectivePrice || 0).toFixed(2)),
+    ...(effectiveSku ? { sku: effectiveSku } : {}),
     priceValidUntil,
     itemCondition: 'https://schema.org/NewCondition',
     availability:
-      product.stock > 0
+      effectiveStock > 0
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',
     seller: {
@@ -133,7 +201,7 @@ export function buildProductSchema(
   options: ProductSchemaBuildOptions
 ): Record<string, unknown> {
   const cleanOrigin = options.origin.replace(/\/+$/, '');
-  const productUrl = `${cleanOrigin}/#/product/${product.id}`;
+  const productUrl = `${cleanOrigin}/product/${encodeURIComponent(product.id)}`;
   const localizedName =
     options.lang === 'ar' ? product.nameAr || product.name : product.name;
   const localizedDescription =
@@ -141,7 +209,13 @@ export function buildProductSchema(
       ? product.descriptionAr || product.description
       : product.description;
 
-  const images = collectProductSchemaImages(product, cleanOrigin, options.fallbackImage);
+  const { effectiveSku, priorityImage } = resolveProductOfferContext(product, options);
+  const images = collectProductSchemaImages(
+    product,
+    cleanOrigin,
+    options.fallbackImage,
+    priorityImage
+  );
 
   const schema: Record<string, unknown> = {
     '@type': 'Product',
@@ -151,7 +225,7 @@ export function buildProductSchema(
     description:
       localizedDescription ||
       `${product.name} by ${product.brand} — Genuine electronics with official warranty from ${options.storeName}.`,
-    sku: product.sku,
+    sku: effectiveSku,
     mpn: product.id,
     category: product.subcategory
       ? `${product.category} > ${product.subcategory}`
@@ -172,7 +246,10 @@ export function buildProductSchema(
   }
 
   const colorNames = getProductColorNames(product);
-  if (colorNames.length > 0) {
+  const cleanSelectedColor = options.selectedColor?.trim();
+  if (cleanSelectedColor) {
+    schema.color = cleanSelectedColor;
+  } else if (colorNames.length > 0) {
     schema.color = colorNames.length === 1 ? colorNames[0] : colorNames;
   }
 
@@ -277,7 +354,7 @@ export function buildInventoryItemListSchema(
     itemListElement: products.map((product, index) => ({
       '@type': 'ListItem',
       position: index + 1,
-      url: `${cleanOrigin}/#/product/${product.id}`,
+      url: `${cleanOrigin}/product/${encodeURIComponent(product.id)}`,
       item: buildProductSchema(product, options),
     })),
   };
@@ -358,6 +435,8 @@ export function buildStructuredDataGraph(
     storeName,
     lang: params.lang,
     fallbackImage: resolvedLogo,
+    selectedVariantId: params.selectedVariantId ?? null,
+    selectedColor: params.selectedColor ?? null,
   };
 
   if (params.currentView === 'product-detail' && params.activeProduct) {

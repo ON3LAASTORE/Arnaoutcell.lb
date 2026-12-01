@@ -125,8 +125,12 @@ if (typeof window !== 'undefined') {
 /**
  * Proactively forces Firestore to reconnect to the cloud database.
  */
-export async function reconnectFirestore(): Promise<boolean> {
-  clearFirestoreQuotaCooldown();
+export async function reconnectFirestore(options?: {
+  clearQuotaCooldown?: boolean;
+}): Promise<boolean> {
+  if (options?.clearQuotaCooldown !== false) {
+    clearFirestoreQuotaCooldown();
+  }
   try {
     await enableNetwork(db);
     isOnlineState = true;

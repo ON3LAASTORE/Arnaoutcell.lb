@@ -6,6 +6,7 @@ import {
   buildCategoryBannerItems,
   CategoryBannerTheme,
 } from '../utils/categoryBannerHelpers';
+import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
 
 import phonesBannerImg from '../assets/images/cat_banner_phones_1794926015025.jpg';
 import laptopsBannerImg from '../assets/images/cat_banner_laptops_1794926015514.jpg';
@@ -58,7 +59,7 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
   const handleRetry = onRetry ?? refreshCategories;
 
   const [showAll, setShowAll] = useState(false);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [fallbackStages, setFallbackStages] = useState<Record<string, number>>({});
 
   const bannerItems = useMemo(
     () => buildCategoryBannerItems(categories, products, showAll),
@@ -175,8 +176,18 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
                     ? `${item.productCount} منتج متوفر`
                     : `${item.productCount} ${item.productCount === 1 ? 'item' : 'items'}`
                   : null;
-              const imageSrc = item.imageUrl || BANNER_IMAGES[item.theme];
-              const isFailed = Boolean(failedImages[item.category.id]);
+              const primaryUrl = item.imageUrl
+                ? resolveFullResolutionImageUrl(item.imageUrl) || item.imageUrl
+                : '';
+              const bundledBanner = BANNER_IMAGES[item.theme];
+              const stage = fallbackStages[item.category.id] ?? 0;
+              const imageSrc =
+                stage === 0
+                  ? primaryUrl || bundledBanner
+                  : stage === 1
+                  ? bundledBanner
+                  : '';
+              const isFailed = stage >= 2 || !imageSrc;
 
               return (
                 <article
@@ -197,10 +208,17 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
                       decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() =>
-                        setFailedImages((prev) => ({
-                          ...prev,
-                          [item.category.id]: true,
-                        }))
+                        setFallbackStages((prev) => {
+                          const current = prev[item.category.id] ?? 0;
+                          const nextStage =
+                            current === 0 && primaryUrl && primaryUrl !== bundledBanner
+                              ? 1
+                              : 2;
+                          return {
+                            ...prev,
+                            [item.category.id]: nextStage,
+                          };
+                        })
                       }
                       className="oaa-category-card-img"
                     />

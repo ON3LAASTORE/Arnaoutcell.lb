@@ -62,6 +62,11 @@ import {
   validateAndCalculatePromoDiscount,
 } from '../utils/checkoutHelpers';
 import type { SearchFilterMode } from '../utils/globalSearchHelpers';
+import {
+  parseDynamicNavigationLocation,
+  parseProductDeepLink,
+} from '../utils/seoMetaHelpers';
+import { syncDynamicNavigationHistory } from '../utils/seoMetaManager';
 
 export interface CatalogFilterOptions {
   categorySlug?: string | null;
@@ -140,6 +145,11 @@ interface ShopContextType {
   setCurrentView: (view: string) => void;
   selectedProductId: string | null;
   selectedVariantId: string | null;
+  setSelectedVariantId: (variantId: string | null) => void;
+  selectedProductColor: string | null;
+  setSelectedProductColor: (color: string | null) => void;
+  activeDetailProductOverride: Product | null;
+  setActiveDetailProductOverride: (product: Product | null) => void;
   viewProductDetail: (productId: string, openAsModal?: boolean, variantId?: string) => void;
   selectedCategorySlug: string | null;
   selectCategory: (slug: string | null) => void;
@@ -240,16 +250,61 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [storefrontStale, setStorefrontStale] = useState<boolean>(false);
   const [storefrontError, setStorefrontError] = useState<string | null>(null);
 
-  // Views & Routing state
-  const [currentView, setCurrentView] = useState<string>(() =>
-    extractResetTokenFromLocation() ? 'admin' : 'home'
+  // Views & Routing state (supports /product/:id, /category/:slug, /brand/:name, /offers, /categories, etc.)
+  const initialRoute =
+    typeof window !== 'undefined'
+      ? parseDynamicNavigationLocation(window.location)
+      : {
+          view: 'home',
+          productId: null,
+          variantId: null,
+          color: null,
+          categorySlug: null,
+          brandName: null,
+          searchQuery: '',
+          collectionPreset: 'all' as ProductCollectionPreset,
+        };
+
+  const [currentView, setCurrentViewState] = useState<string>(() => {
+    if (extractResetTokenFromLocation()) return 'admin';
+    return initialRoute.view || 'home';
+  });
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    () => initialRoute.productId
   );
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
-  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(null);
-  const [selectedBrandName, setSelectedBrandName] = useState<string | null>(null);
-  const [productCollectionPreset, setProductCollectionPreset] = useState<ProductCollectionPreset>('all');
-  const [searchQuery, setSearchQueryState] = useState<string>('');
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
+    () => initialRoute.variantId
+  );
+  const [selectedProductColor, setSelectedProductColor] = useState<string | null>(
+    () => initialRoute.color
+  );
+  const [activeDetailProductOverride, setActiveDetailProductOverride] = useState<Product | null>(
+    null
+  );
+
+  const isPopstateNavRef = useRef<boolean>(false);
+  const hasMountedRouteSyncRef = useRef<boolean>(false);
+  const lastBaseRouteKeyRef = useRef<string>('');
+
+  const setCurrentView = useCallback((view: string) => {
+    setCurrentViewState(view);
+    if (view !== 'product-detail') {
+      setSelectedProductColor(null);
+      setActiveDetailProductOverride(null);
+    }
+  }, []);
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(
+    () => initialRoute.categorySlug
+  );
+  const [selectedBrandName, setSelectedBrandName] = useState<string | null>(
+    () => initialRoute.brandName
+  );
+  const [productCollectionPreset, setProductCollectionPreset] = useState<ProductCollectionPreset>(
+    () => initialRoute.collectionPreset || 'all'
+  );
+  const [searchQuery, setSearchQueryState] = useState<string>(
+    () => initialRoute.searchQuery || ''
+  );
   const [searchFilterMode, setSearchFilterMode] = useState<SearchFilterMode>('all');
 
   const setSearchQuery = useCallback((query: string) => {
@@ -439,17 +494,54 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     initStorage();
     refreshData();
 
+    let cleanupLocationListeners: (() => void) | undefined;
     if (typeof window !== 'undefined') {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const deepLinkedProductId = params.get('product');
-        if (deepLinkedProductId && deepLinkedProductId.trim()) {
-          setSelectedProductId(deepLinkedProductId.trim());
-          setCurrentView('product-detail');
+      const syncFromLocation = (isBrowserPop = false) => {
+        if (extractResetTokenFromLocation()) {
+          setCurrentViewState('admin');
+          return;
         }
-      } catch {
-        // Ignore malformed URL query
-      }
+        const parsed = parseDynamicNavigationLocation(window.location);
+        const deepLink = parseProductDeepLink(window.location);
+
+        if (isBrowserPop) {
+          isPopstateNavRef.current = true;
+        }
+
+        if (deepLink.productId || parsed.view === 'product-detail') {
+          setSelectedProductId(parsed.productId);
+          setSelectedVariantId(parsed.variantId);
+          setSelectedProductColor(parsed.color);
+          setActiveDetailProductOverride(null);
+          setQuickViewProductState(null);
+          setCurrentViewState('product-detail');
+        } else {
+          setSelectedProductId(null);
+          setSelectedVariantId(null);
+          setSelectedProductColor(null);
+          setActiveDetailProductOverride(null);
+          setSelectedCategorySlug(parsed.categorySlug);
+          setSelectedBrandName(parsed.brandName);
+          setSearchQueryState(parsed.searchQuery || '');
+          setProductCollectionPreset(parsed.collectionPreset || 'all');
+          setCurrentViewState(parsed.view || 'home');
+        }
+
+        if (parsed.lang) {
+          const nextLang = parsed.lang;
+          setLangState((prev) => (nextLang !== prev ? nextLang : prev));
+        }
+      };
+
+      const handlePopOrHash = () => syncFromLocation(true);
+      syncFromLocation(false);
+      window.addEventListener('popstate', handlePopOrHash);
+      window.addEventListener('hashchange', handlePopOrHash);
+
+      cleanupLocationListeners = () => {
+        window.removeEventListener('popstate', handlePopOrHash);
+        window.removeEventListener('hashchange', handlePopOrHash);
+      };
     }
 
     let isMounted = true;
@@ -458,13 +550,15 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     // Coordinate server catalog overlay hydration BEFORE storefront init completes so
     // cold/refreshed browsers never flash or overwrite local/server additions with stale cache.
-    hydrateProductsWithServerOverlay(getProducts(), true)
+    const cachedBootProducts = storefrontCache.readEntry<Product[]>('products')?.data;
+    const bootProducts =
+      cachedBootProducts && cachedBootProducts.length > 0 ? cachedBootProducts : getProducts();
+    hydrateProductsWithServerOverlay(bootProducts, true, false)
       .then((hydrated) => {
         if (!isMounted) return;
         if (hydrated.changed) {
           setProducts(hydrated.products);
           setOffers(deriveSpecialOfferProducts(hydrated.products));
-          saveProducts(hydrated.products);
         }
         return initializeStorefrontData();
       })
@@ -473,7 +567,9 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (snapshot.products.length > 0) {
           setProducts(snapshot.products);
           setOffers(snapshot.offers);
-          saveProducts(snapshot.products);
+          if (!snapshot.fromCache) {
+            saveProducts(snapshot.products);
+          }
         }
         if (snapshot.categories.length > 0) {
           setCategories(snapshot.categories);
@@ -504,6 +600,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     return () => {
       isMounted = false;
+      cleanupLocationListeners?.();
     };
   }, [refreshData]);
 
@@ -771,18 +868,80 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const isInWishlist = (productId: string) => wishlist.includes(productId);
 
+  // Synchronize dynamic navigation state to clean crawler-indexable browser URLs
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const baseKey = `${currentView}::${selectedProductId || ''}::${selectedCategorySlug || ''}::${selectedBrandName || ''}::${productCollectionPreset}`;
+    if (!hasMountedRouteSyncRef.current) {
+      hasMountedRouteSyncRef.current = true;
+      lastBaseRouteKeyRef.current = baseKey;
+      // Upgrade legacy `#/...` URLs in-place without adding an extra history entry
+      if (window.location.hash && window.location.hash.startsWith('#/')) {
+        syncDynamicNavigationHistory(
+          {
+            currentView,
+            productId: selectedProductId,
+            variantId: selectedVariantId,
+            color: selectedProductColor,
+            categorySlug: selectedCategorySlug,
+            brandName: selectedBrandName,
+            searchQuery,
+            collectionPreset: productCollectionPreset,
+          },
+          { replace: true }
+        );
+      }
+      return;
+    }
+
+    if (isPopstateNavRef.current) {
+      isPopstateNavRef.current = false;
+      lastBaseRouteKeyRef.current = baseKey;
+      return;
+    }
+
+    const isSameBaseRoute = lastBaseRouteKeyRef.current === baseKey;
+    lastBaseRouteKeyRef.current = baseKey;
+
+    syncDynamicNavigationHistory(
+      {
+        currentView,
+        productId: selectedProductId,
+        variantId: selectedVariantId,
+        color: selectedProductColor,
+        categorySlug: selectedCategorySlug,
+        brandName: selectedBrandName,
+        searchQuery,
+        collectionPreset: productCollectionPreset,
+      },
+      { replace: isSameBaseRoute }
+    );
+  }, [
+    currentView,
+    selectedProductId,
+    selectedVariantId,
+    selectedProductColor,
+    selectedCategorySlug,
+    selectedBrandName,
+    searchQuery,
+    productCollectionPreset,
+  ]);
+
   const viewProductDetail = (productId: string, openAsModal = true, variantId?: string) => {
     if (productId) {
       recordProductView(productId);
     }
     setSelectedProductId(productId);
     setSelectedVariantId(variantId || null);
+    setSelectedProductColor(null);
+    setActiveDetailProductOverride(null);
     const p = products.find((item) => item.id === productId);
     if (openAsModal && p) {
       setQuickViewProductState(p);
     } else {
       setQuickViewProductState(null);
-      setCurrentView('product-detail');
+      setCurrentViewState('product-detail');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -959,6 +1118,11 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setCurrentView,
         selectedProductId,
         selectedVariantId,
+        setSelectedVariantId,
+        selectedProductColor,
+        setSelectedProductColor,
+        activeDetailProductOverride,
+        setActiveDetailProductOverride,
         viewProductDetail,
         selectedCategorySlug,
         selectCategory,

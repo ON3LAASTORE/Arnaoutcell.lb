@@ -97,6 +97,13 @@ const AppContent: React.FC = () => {
   const dirClass = lang === 'ar' ? 'rtl' : 'ltr';
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
   const [mountScrollLines, setMountScrollLines] = useState(false);
+  const [hasOpenedQrScanner, setHasOpenedQrScanner] = useState(false);
+
+  useEffect(() => {
+    if (isQrScannerOpen) {
+      setHasOpenedQrScanner(true);
+    }
+  }, [isQrScannerOpen]);
 
   // Instant scroll-to-top and record storefront traffic on page or view transition
   useEffect(() => {
@@ -225,7 +232,7 @@ const AppContent: React.FC = () => {
           {quickViewProduct && <ProductQuickViewModal />}
           {compareList.length > 0 && <CompareFloatingBar />}
           {isCompareModalOpen && <ProductCompareModal />}
-          {isQrScannerOpen && (
+          {(isQrScannerOpen || hasOpenedQrScanner) && (
             <ChunkErrorBoundary label="qr-scanner-modal">
               <ProductQrScannerModal />
             </ChunkErrorBoundary>

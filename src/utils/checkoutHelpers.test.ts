@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   validateAndCalculatePromoDiscount,
+  sanitizeFirestorePaymentMethod,
   calculateOrderGrandTotal,
   resolveCartItemImage,
   resolveCartItemUnitPrice,
@@ -61,7 +62,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
   };
 }
 
-test('validateAndCalculatePromoDiscount handles valid percentage, free ship, and invalid codes', () => {
+test('validateAndCalculatePromoDiscount handles valid percentage, free ship, subtotal cap, and invalid codes', () => {
   const tenPct = validateAndCalculatePromoDiscount(' onalaa10 ', 250);
   assert.equal(tenPct.isValid, true);
   assert.equal(tenPct.normalizedCode, 'ONALAA10');
@@ -79,6 +80,15 @@ test('validateAndCalculatePromoDiscount handles valid percentage, free ship, and
   assert.equal(freeshipCheckout.isValid, true);
   assert.equal(freeshipCheckout.discount, 5);
 
+  // When subtotal is less than deliveryFee, discount must remain <= subtotal to satisfy Firestore rules
+  const smallCartFreeship = validateAndCalculatePromoDiscount('FREESHIP', 2, 5);
+  assert.equal(smallCartFreeship.isValid, true);
+  assert.equal(smallCartFreeship.discount, 2);
+
+  const zeroCartFreeship = validateAndCalculatePromoDiscount('FREESHIP', 0, 5);
+  assert.equal(zeroCartFreeship.isValid, true);
+  assert.equal(zeroCartFreeship.discount, 0);
+
   const invalid = validateAndCalculatePromoDiscount('BOGUS', 120);
   assert.equal(invalid.isValid, false);
   assert.equal(invalid.discount, 0);
@@ -86,6 +96,14 @@ test('validateAndCalculatePromoDiscount handles valid percentage, free ship, and
   const empty = validateAndCalculatePromoDiscount('   ', 120);
   assert.equal(empty.isValid, false);
   assert.equal(empty.discount, 0);
+});
+
+test('sanitizeFirestorePaymentMethod preserves all 4 permitted payment methods and falls back safely', () => {
+  assert.equal(sanitizeFirestorePaymentMethod('cod'), 'cod');
+  assert.equal(sanitizeFirestorePaymentMethod('whish_money'), 'whish_money');
+  assert.equal(sanitizeFirestorePaymentMethod('store_pickup'), 'store_pickup');
+  assert.equal(sanitizeFirestorePaymentMethod('omt_western_union'), 'omt_western_union');
+  assert.equal(sanitizeFirestorePaymentMethod('unknown_method'), 'store_pickup');
 });
 
 test('calculateOrderGrandTotal subtracts discount and never drops below 0', () => {

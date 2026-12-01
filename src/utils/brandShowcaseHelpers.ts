@@ -252,3 +252,181 @@ export function buildBrandShowcaseBanners(
     };
   });
 }
+
+export interface BrandCardMotionVariantSet {
+  card: {
+    rest: { y: number; scale: number };
+    hover: { y: number; scale: number; transition?: Record<string, unknown> };
+    tap: { y: number; scale: number; transition?: Record<string, unknown> };
+  };
+  arrow: {
+    rest: { x: number; scale: number };
+    hover: { x: number; scale: number; transition?: Record<string, unknown> };
+    tap: { x: number; scale: number; transition?: Record<string, unknown> };
+  };
+  getSlotVariants: (slotIndex: number) => {
+    rest: { y: number; scale: number; rotate: number };
+    hover: {
+      y: number;
+      scale: number;
+      rotate: number;
+      transition?: Record<string, unknown>;
+    };
+    tap: { y: number; scale: number; rotate: number; transition?: Record<string, unknown> };
+  };
+}
+
+export const BRAND_SHOWCASE_SPRING = {
+  type: 'spring' as const,
+  stiffness: 360,
+  damping: 24,
+  mass: 0.7,
+};
+
+export const BRAND_SHOWCASE_TAP_SPRING = {
+  type: 'spring' as const,
+  stiffness: 480,
+  damping: 30,
+};
+
+/**
+ * Generates coordinated Framer Motion spring variants for brand showcase cards,
+ * navigation arrows (LTR/RTL aware), and staggered product thumbnail slots.
+ * Honors prefers-reduced-motion cleanly.
+ */
+export function buildBrandCardMotionVariants(options: {
+  lang?: Language;
+  reducedMotion?: boolean;
+  enableSpringHover?: boolean;
+} = {}): BrandCardMotionVariantSet {
+  const { lang = 'en', reducedMotion = false, enableSpringHover = true } = options;
+
+  if (reducedMotion || !enableSpringHover) {
+    return {
+      card: {
+        rest: { y: 0, scale: 1 },
+        hover: { y: 0, scale: 1 },
+        tap: { y: 0, scale: 1 },
+      },
+      arrow: {
+        rest: { x: 0, scale: 1 },
+        hover: { x: 0, scale: 1 },
+        tap: { x: 0, scale: 1 },
+      },
+      getSlotVariants: () => ({
+        rest: { y: 0, scale: 1, rotate: 0 },
+        hover: { y: 0, scale: 1, rotate: 0 },
+        tap: { y: 0, scale: 1, rotate: 0 },
+      }),
+    };
+  }
+
+  const arrowShift = lang === 'ar' ? -7 : 7;
+  const tapArrowShift = lang === 'ar' ? -4 : 4;
+
+  return {
+    card: {
+      rest: { y: 0, scale: 1 },
+      hover: {
+        y: -4,
+        scale: 1.012,
+        transition: BRAND_SHOWCASE_SPRING,
+      },
+      tap: {
+        y: -1,
+        scale: 0.992,
+        transition: BRAND_SHOWCASE_TAP_SPRING,
+      },
+    },
+    arrow: {
+      rest: { x: 0, scale: 1 },
+      hover: {
+        x: arrowShift,
+        scale: 1.08,
+        transition: {
+          type: 'spring',
+          stiffness: 420,
+          damping: 22,
+          mass: 0.65,
+        },
+      },
+      tap: {
+        x: tapArrowShift,
+        scale: 0.96,
+        transition: BRAND_SHOWCASE_TAP_SPRING,
+      },
+    },
+    getSlotVariants: (slotIndex: number) => {
+      const safeIndex = Math.max(0, Math.floor(slotIndex));
+      const isCenterSlot = safeIndex === 1;
+      const hoverY = isCenterSlot ? -7 : -5;
+      const hoverScale = isCenterSlot ? 1.06 : 1.04;
+      const hoverRotate = safeIndex === 0 ? -1.5 : safeIndex === 2 ? 1.5 : 0;
+
+      return {
+        rest: { y: 0, scale: 1, rotate: 0 },
+        hover: {
+          y: hoverY,
+          scale: hoverScale,
+          rotate: hoverRotate,
+          transition: {
+            ...BRAND_SHOWCASE_SPRING,
+            delay: Number((safeIndex * 0.025).toFixed(3)),
+          },
+        },
+        tap: {
+          y: -1,
+          scale: 0.985,
+          rotate: 0,
+          transition: BRAND_SHOWCASE_TAP_SPRING,
+        },
+      };
+    },
+  };
+}
+
+export interface BrandsEmptyStateCopy {
+  title: string;
+  description: string;
+  browseProductsLabel: string;
+  showClearSearch: boolean;
+  clearSearchLabel: string;
+}
+
+/**
+ * Generates localized friendly empty-state copy and CTA labels for BrandsPage,
+ * handling both an empty brands catalog and a search query with zero matches.
+ */
+export function buildBrandsEmptyStateCopy(options: {
+  lang?: Language;
+  searchQuery?: string;
+  totalBrandsCount: number;
+}): BrandsEmptyStateCopy {
+  const { lang = 'en', searchQuery = '', totalBrandsCount } = options;
+  const trimmedQuery = searchQuery.trim();
+  const hasActiveSearch = totalBrandsCount > 0 && trimmedQuery.length > 0;
+
+  if (lang === 'ar') {
+    return {
+      title: hasActiveSearch
+        ? 'لم يتم العثور على ماركات مطابقة'
+        : 'لا توجد ماركات متاحة حالياً',
+      description: hasActiveSearch
+        ? `لا توجد ماركات تطابق بحثك "${trimmedQuery}". يمكنك مسح البحث أو تصفح جميع المنتجات المتوفرة في المتجر.`
+        : 'لا تتوفر أي ماركات لعرضها في الوقت الحالي. يمكنك استكشاف كافة المنتجات الإلكترونية المتاحة في متجرنا.',
+      browseProductsLabel: 'تصفح جميع المنتجات',
+      showClearSearch: hasActiveSearch,
+      clearSearchLabel: 'عرض كل الماركات',
+    };
+  }
+
+  return {
+    title: hasActiveSearch ? 'No Matching Brands Found' : 'No Brands Currently Available',
+    description: hasActiveSearch
+      ? `We couldn't find any brand matching "${trimmedQuery}". Clear your search or explore our full electronics catalog instead.`
+      : 'There are no brands available to display right now. Browse our complete collection of authentic tech products in store.',
+    browseProductsLabel: 'Browse All Products',
+    showClearSearch: hasActiveSearch,
+    clearSearchLabel: 'Show All Brands',
+  };
+}

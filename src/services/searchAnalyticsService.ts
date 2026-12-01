@@ -4,7 +4,13 @@
  * Logs to console with structured intent analysis and persists records to local mock storage.
  */
 
-
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import {
+  isFirestoreInQuotaCooldown,
+  isFirestoreQuotaExceededError,
+  markFirestoreQuotaExceeded,
+} from '../utils/firestoreQuotaHelpers';
 
 export type SearchSource =
   | 'desktop_input_submit'
@@ -326,7 +332,7 @@ export async function trackSearchQuery(params: {
   saveSearchEvents(updated);
 
   // Sync to Firestore in background without undefined values
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !isFirestoreInQuotaCooldown()) {
     const firestorePayload: Record<string, unknown> = {
       id: event.id,
       term: event.term,
@@ -341,20 +347,11 @@ export async function trackSearchQuery(params: {
     if (event.selectedEntityTitle) {
       firestorePayload.selectedEntityTitle = event.selectedEntityTitle;
     }
-    Promise.all([
-      import('../firebase'),
-      import('firebase/firestore'),
-      import('../utils/firestoreQuotaHelpers'),
-    ])
-      .then(([{ db }, { doc, setDoc }, quota]) => {
-        if (quota.isFirestoreInQuotaCooldown()) return;
-        setDoc(doc(db, 'search_analytics', event.id), firestorePayload).catch((err) => {
-          if (quota.isFirestoreQuotaExceededError(err)) {
-            quota.markFirestoreQuotaExceeded();
-          }
-        });
-      })
-      .catch(() => {});
+    setDoc(doc(db, 'search_analytics', event.id), firestorePayload).catch((err) => {
+      if (isFirestoreQuotaExceededError(err)) {
+        markFirestoreQuotaExceeded();
+      }
+    });
   }
 
   // Simulate mock API resolution

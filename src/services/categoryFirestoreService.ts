@@ -4,7 +4,9 @@ import {
   setDoc,
   deleteDoc,
   getDocs,
+  limit,
   onSnapshot,
+  query,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { Category } from '../types';
@@ -25,6 +27,7 @@ import {
 
 const CATEGORIES_COLLECTION = 'categories';
 const LOCAL_CATEGORIES_KEY = 'arnaout_cell_categories_v2';
+const FIRESTORE_CATEGORIES_DOC_LIMIT = 100;
 
 let categorySeedingPromise: Promise<void> | null = null;
 
@@ -138,13 +141,16 @@ export async function fetchDynamicCategoriesWithMeta(options?: {
   const result = await storefrontCache.fetchWithCache<Category[]>(
     'categories',
     async () => {
+      if (isFirestoreInQuotaCooldown()) {
+        return fallbackCategories;
+      }
       try {
         const colRef = collection(db, CATEGORIES_COLLECTION);
-        const snapshot = await getDocs(colRef);
+        const snapshot = await getDocs(query(colRef, limit(FIRESTORE_CATEGORIES_DOC_LIMIT)));
 
         if (snapshot.empty) {
-          if (!snapshot.metadata.fromCache && !isFirestoreInQuotaCooldown()) {
-            seedInitialCategoriesToCloud().catch(() => {});
+          if (!snapshot.metadata.fromCache && !isFirestoreInQuotaCooldown() && auth.currentUser) {
+            seedInitialCategoriesToCloud({ skipEmptyCheck: true }).catch(() => {});
           }
           return fallbackCategories;
         }
@@ -212,12 +218,12 @@ export function subscribeToLiveCategories(
   }
 
   const colRef = collection(db, CATEGORIES_COLLECTION);
+  const categoriesQuery = query(colRef, limit(FIRESTORE_CATEGORIES_DOC_LIMIT));
   let isDisposed = false;
   let unsubscribeFn: (() => void) | null = null;
 
   unsubscribeFn = onSnapshot(
-    colRef,
-    { includeMetadataChanges: true },
+    categoriesQuery,
     (snapshot) => {
       if (isDisposed) return;
 
@@ -346,15 +352,19 @@ export async function removeCategoryFromCloud(categoryId: string): Promise<void>
   }
 }
 
-export async function seedInitialCategoriesToCloud(): Promise<void> {
-  if (isFirestoreInQuotaCooldown()) return;
+export async function seedInitialCategoriesToCloud(options?: {
+  skipEmptyCheck?: boolean;
+}): Promise<void> {
+  if (!auth.currentUser || isFirestoreInQuotaCooldown()) return;
   if (categorySeedingPromise) return categorySeedingPromise;
 
   categorySeedingPromise = (async () => {
     const colRef = collection(db, CATEGORIES_COLLECTION);
     try {
-      const existing = await getDocs(colRef);
-      if (!existing.empty) return;
+      if (!options?.skipEmptyCheck) {
+        const existing = await getDocs(query(colRef, limit(1)));
+        if (!existing.empty) return;
+      }
 
       for (const cat of INITIAL_CATEGORIES) {
         if (isFirestoreInQuotaCooldown()) break;

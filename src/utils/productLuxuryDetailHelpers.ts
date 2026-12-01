@@ -1,7 +1,11 @@
 import { Language, Product, ProductVariant } from '../types';
 import {
+  findVariantForColor,
   getProductColorNames,
+  getProductColorOptions,
+  isCapacityAvailableForColor,
   isStructuredColorOption,
+  resolveAllowedCapacityForColor,
   resolveColorShowcaseImage,
 } from './colorVariantHelpers';
 import {
@@ -392,6 +396,161 @@ export function buildQuickReadSummary(
   }
 
   return { headline, takeaways };
+}
+
+/**
+ * Generates a lightweight fingerprint covering product options (colors, colorImages, variants,
+ * images, price) so Showcase hooks detect asynchronous catalog updates for the same product ID.
+ */
+export function buildProductOptionsSignature(
+  product: Pick<Product, 'id' | 'price' | 'stock' | 'images' | 'colors' | 'colorImages' | 'variants'>
+): string {
+  const imagesPart = Array.isArray(product.images) ? product.images.join('|') : '';
+  const colorsPart = Array.isArray(product.colors)
+    ? product.colors
+        .map((c) =>
+          typeof c === 'string'
+            ? c
+            : `${c.id}:${c.name}:${c.imageUrl || ''}:${c.priceAdjustment ?? 0}:${(c.availableCapacities || []).join(',')}`
+        )
+        .join('|')
+    : '';
+  const colorImagesPart =
+    product.colorImages && typeof product.colorImages === 'object'
+      ? Object.entries(product.colorImages)
+          .map(([k, v]) => `${k}=${v}`)
+          .join('|')
+      : '';
+  const variantsPart = Array.isArray(product.variants)
+    ? product.variants
+        .map((v) => `${v.id}:${v.name}:${v.price}:${v.stock}:${v.color || ''}:${v.image || ''}`)
+        .join('|')
+    : '';
+
+  return `${product.id}::${product.price}::${product.stock}::${imagesPart}::${colorsPart}::${colorImagesPart}::${variantsPart}`;
+}
+
+export interface SyncedLuxurySelectionInput {
+  product: Product;
+  initialVariantId?: string;
+  currentColor?: string;
+  currentCapacityId?: string;
+  currentVariantId?: string;
+  currentCarouselIndex: number;
+  currentQuantity: number;
+}
+
+export interface SyncedLuxurySelectionResult {
+  selectedColor?: string;
+  selectedCapacityId?: string;
+  selectedVariant?: ProductVariant;
+  carouselIndex: number;
+  quantity: number;
+}
+
+/**
+ * Re-synchronizes Showcase color, capacity, variant, carousel index, and quantity when an already-mounted
+ * product hydrates asynchronously (e.g., Firestore/overlay arrives with updated colors, images, or prices),
+ * preserving active user selections whenever they remain valid on the updated product.
+ */
+export function resolveSyncedLuxurySelection(
+  input: SyncedLuxurySelectionInput
+): SyncedLuxurySelectionResult {
+  const { product, initialVariantId } = input;
+  const capacityOptions = buildCapacityOptions(product);
+  const colorOptions = getProductColorOptions(product);
+  const preselectedVariant = initialVariantId
+    ? product.variants?.find((v) => v.id === initialVariantId)
+    : undefined;
+  const nonColorVariants = (product.variants || []).filter(
+    (v) => !v.id.startsWith('var-color-') && !v.color
+  );
+
+  // Preserve current color if still present on updated product (case-insensitive), else re-resolve
+  const matchingCurrentColor = input.currentColor
+    ? colorOptions.find(
+        (opt) => opt.name.trim().toLowerCase() === input.currentColor!.trim().toLowerCase()
+      )
+    : undefined;
+
+  const matchedVariantColorOpt = preselectedVariant?.color
+    ? colorOptions.find(
+        (opt) => opt.name.trim().toLowerCase() === preselectedVariant.color!.trim().toLowerCase()
+      )
+    : undefined;
+
+  const resolvedColorOpt = matchingCurrentColor || matchedVariantColorOpt || colorOptions[0];
+  const resolvedColor = resolvedColorOpt?.name || colorOptions[0]?.name;
+
+  // Preserve current capacity or preselected variant if still allowed for resolvedColor
+  const preferredCapacityId =
+    input.currentCapacityId ||
+    capacityOptions.find((opt) => opt.variant?.id === input.currentVariantId)?.id ||
+    preselectedVariant?.id;
+
+  const allowedCap = resolveAllowedCapacityForColor(
+    capacityOptions,
+    preferredCapacityId,
+    resolvedColorOpt
+  );
+
+  let resolvedVariant: ProductVariant | undefined;
+  if (allowedCap?.variant) {
+    resolvedVariant = allowedCap.variant;
+  } else if (
+    input.currentVariantId &&
+    product.variants?.some((v) => v.id === input.currentVariantId)
+  ) {
+    const existingVar = product.variants.find((v) => v.id === input.currentVariantId);
+    if (
+      existingVar &&
+      (!resolvedColorOpt ||
+        existingVar.id.startsWith('var-color-') ||
+        Boolean(existingVar.color) ||
+        isCapacityAvailableForColor(existingVar.id, resolvedColorOpt))
+    ) {
+      resolvedVariant = existingVar;
+    }
+  }
+
+  if (!resolvedVariant && preselectedVariant) {
+    resolvedVariant = preselectedVariant;
+  }
+
+  if (!resolvedVariant && resolvedColor && nonColorVariants.length === 0) {
+    resolvedVariant = findVariantForColor(product, resolvedColor);
+  }
+
+  if (!resolvedVariant) {
+    resolvedVariant = nonColorVariants[0] || product.variants?.[0];
+  }
+
+  const colorShowcaseImg =
+    resolvedColorOpt?.imageUrl || resolveColorShowcaseImage(product, resolvedColor);
+  const nextImages = buildLuxuryCarouselImages(product, colorShowcaseImg, {
+    includeFallback: false,
+  });
+
+  const nextCarouselIndex = matchingCurrentColor
+    ? input.currentCarouselIndex >= 0 && input.currentCarouselIndex < nextImages.length
+      ? input.currentCarouselIndex
+      : findCarouselIndexForColor(product, nextImages, resolvedColor)
+    : findCarouselIndexForColor(product, nextImages, resolvedColor);
+
+  const liveStock =
+    typeof resolvedVariant?.stock === 'number' && Number.isFinite(resolvedVariant.stock)
+      ? resolvedVariant.stock
+      : Number(product.stock) || 0;
+  const safeQty = Math.max(1, Math.floor(input.currentQuantity || 1));
+  const clampedQty = liveStock > 0 ? Math.min(safeQty, liveStock) : safeQty;
+
+  return {
+    selectedColor: resolvedColor,
+    selectedCapacityId: allowedCap?.id,
+    selectedVariant: resolvedVariant,
+    carouselIndex: nextCarouselIndex,
+    quantity: clampedQty,
+  };
 }
 
 

@@ -259,7 +259,7 @@ export function compactProductsForStorage(
 }
 
 export function compactProductsProgressively(products: Product[]): string[] {
-  return [120_000, 24_000, 0].map((maxChars) =>
+  return [180_000, 90_000, 0].map((maxChars) =>
     JSON.stringify(compactProductsForStorage(products, maxChars))
   );
 }

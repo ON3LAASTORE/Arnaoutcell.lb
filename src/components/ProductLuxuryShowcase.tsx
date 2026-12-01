@@ -19,6 +19,7 @@ import {
 import { Language, Product, ProductColorOption, ProductVariant } from '../types';
 import { LazyImage } from './LazyImage';
 import { NotifyMeControl } from './NotifyMeControl';
+import { PriceDropAlertControl } from './PriceDropAlertControl';
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
 import {
   calculateVariantUnitPrice,
@@ -29,16 +30,33 @@ import {
   resolveColorShowcaseImage,
 } from '../utils/colorVariantHelpers';
 import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import { buildProductImageCandidates } from '../utils/localAssetRecovery';
 import {
   buildCapacityOptions,
   buildLuxuryCarouselImages,
+  buildProductOptionsSignature,
   computeLuxurySubtotal,
   findCarouselIndexForColor,
   findColorForCarouselImage,
   formatLuxuryUsdPrice,
   getSidekickQuickPrompts,
+  resolveSyncedLuxurySelection,
   stepCarouselIndex,
 } from '../utils/productLuxuryDetailHelpers';
+import {
+  fetchProductShareImageFile,
+  resolveProductShareImageUrl,
+} from '../utils/productShareHelpers';
+import { buildQuickOrderWhatsAppUrl } from '../utils/productWhatsappHelpers';
+
+export interface ProductShareTriggerContext {
+  activeHeroImageUrl?: string;
+  selectedColor?: string;
+  selectedVariant?: ProductVariant;
+  activePrice: number;
+  activeCapacityLabel?: string;
+  preloadedImageFile?: File | null;
+}
 
 interface ProductLuxuryShowcaseProps {
   product: Product;
@@ -46,6 +64,7 @@ interface ProductLuxuryShowcaseProps {
   lang: Language;
   mode: 'modal' | 'page';
   whatsappNumber?: string;
+  storeName?: string;
   isFavorited: boolean;
   isCompared: boolean;
   onToggleWishlist: () => void;
@@ -66,7 +85,7 @@ interface ProductLuxuryShowcaseProps {
     selectedColorImage?: string,
     colorPriceAdjustment?: number
   ) => void;
-  onWhatsAppInquiry: (context: {
+  onWhatsAppInquiry?: (context: {
     fullTitle: string;
     activePrice: number;
     activeSku: string;
@@ -74,8 +93,10 @@ interface ProductLuxuryShowcaseProps {
     selectedCapacity?: string;
   }) => void;
   onOpenFullPage?: () => void;
-  onShare?: () => void;
+  onShare?: (context: ProductShareTriggerContext) => void;
   shareCopied?: boolean;
+  shareStatus?: 'idle' | 'sharing' | 'shared' | 'copied';
+  onSelectionChange?: (selection: { variantId: string | null; color: string | null }) => void;
 }
 
 export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
@@ -83,15 +104,18 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   initialVariantId,
   lang,
   mode,
+  whatsappNumber,
+  storeName,
   isFavorited,
   isCompared,
   onToggleWishlist,
   onToggleCompare,
   onAddToCart,
-  onWhatsAppInquiry,
   onOpenFullPage,
   onShare,
   shareCopied = false,
+  shareStatus = 'idle',
+  onSelectionChange,
 }) => {
   const capacityOptions = buildCapacityOptions(product);
   const colorOptions = getProductColorOptions(product);
@@ -166,50 +190,115 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   const [sidekickError, setSidekickError] = useState<string | null>(null);
   const [sidekickLastQuestion, setSidekickLastQuestion] = useState<string | null>(null);
   const sidekickAbortRef = useRef<AbortController | null>(null);
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
+  const lastProductIdRef = useRef<string>(product.id);
+  const lastNotifiedVariantRef = useRef<string | null>(initialVariantId || null);
+  const optionsSignature = buildProductOptionsSignature(product);
+  const lastOptionsSignatureRef = useRef<string>(optionsSignature);
+  const selectionStateRef = useRef({
+    selectedColor,
+    selectedCapacityId,
+    selectedVariantId: selectedVariant?.id,
+    carouselIndex,
+    quantity,
+  });
+  selectionStateRef.current = {
+    selectedColor,
+    selectedCapacityId,
+    selectedVariantId: selectedVariant?.id,
+    carouselIndex,
+    quantity,
+  };
 
   useEffect(() => {
-    const nextCaps = buildCapacityOptions(product);
-    const nextColorOpts = getProductColorOptions(product);
-    const matchedVariant = initialVariantId
-      ? product.variants?.find((v) => v.id === initialVariantId)
-      : undefined;
-    const matchedColorOpt = matchedVariant?.color
-      ? nextColorOpts.find(
-          (opt) => opt.name.toLowerCase() === matchedVariant.color!.trim().toLowerCase()
-        )
-      : nextColorOpts[0];
-    const nextColor = matchedColorOpt?.name || nextColorOpts[0]?.name;
-    const nextColorImg =
-      matchedColorOpt?.imageUrl || resolveColorShowcaseImage(product, nextColor);
-    const nextImages = buildLuxuryCarouselImages(product, nextColorImg, {
-      includeFallback: false,
-    });
-    const nextColorVariant = nextColor ? findVariantForColor(product, nextColor) : undefined;
-    const allowedCap = resolveAllowedCapacityForColor(
-      nextCaps,
-      matchedVariant?.id || nextCaps[0]?.id,
-      matchedColorOpt
-    );
+    const productChanged = lastProductIdRef.current !== product.id;
+    const externalVariantChanged =
+      (initialVariantId || null) !== lastNotifiedVariantRef.current;
+    const optionsChanged = lastOptionsSignatureRef.current !== optionsSignature;
 
-    sidekickAbortRef.current?.abort();
-    setSidekickLoading(false);
-    setSelectedColor(nextColor);
-    setCarouselIndex(findCarouselIndexForColor(product, nextImages, nextColor));
-    setSelectedCapacityId(allowedCap?.id);
-    setSelectedVariant(
-      allowedCap?.variant || matchedVariant || nextColorVariant || product.variants?.[0]
-    );
-    setQuantity(1);
-    setJustAdded(false);
-    setIsSidekickOpen(false);
-    setSidekickInput('');
-    setSidekickAnswer(null);
-    setSidekickError(null);
-    setSidekickLastQuestion(null);
+    if (!productChanged && !externalVariantChanged && !optionsChanged) {
+      return;
+    }
+
+    lastOptionsSignatureRef.current = optionsSignature;
+
+    if (productChanged || externalVariantChanged) {
+      lastProductIdRef.current = product.id;
+
+      const nextCaps = buildCapacityOptions(product);
+      const nextColorOpts = getProductColorOptions(product);
+      const matchedVariant = initialVariantId
+        ? product.variants?.find((v) => v.id === initialVariantId)
+        : undefined;
+      const matchedColorOpt = matchedVariant?.color
+        ? nextColorOpts.find(
+            (opt) => opt.name.toLowerCase() === matchedVariant.color!.trim().toLowerCase()
+          )
+        : nextColorOpts[0];
+      const nextColor = matchedColorOpt?.name || nextColorOpts[0]?.name;
+      const nextColorImg =
+        matchedColorOpt?.imageUrl || resolveColorShowcaseImage(product, nextColor);
+      const nextImages = buildLuxuryCarouselImages(product, nextColorImg, {
+        includeFallback: false,
+      });
+      const nextColorVariant = nextColor ? findVariantForColor(product, nextColor) : undefined;
+      const allowedCap = resolveAllowedCapacityForColor(
+        nextCaps,
+        matchedVariant?.id || nextCaps[0]?.id,
+        matchedColorOpt
+      );
+
+      sidekickAbortRef.current?.abort();
+      setSidekickLoading(false);
+      setSelectedColor(nextColor);
+      setCarouselIndex(findCarouselIndexForColor(product, nextImages, nextColor));
+      setSelectedCapacityId(allowedCap?.id);
+      setSelectedVariant(
+        allowedCap?.variant || matchedVariant || nextColorVariant || product.variants?.[0]
+      );
+      setQuantity(1);
+      setJustAdded(false);
+      setIsSidekickOpen(false);
+      setSidekickInput('');
+      setSidekickAnswer(null);
+      setSidekickError(null);
+      setSidekickLastQuestion(null);
+      return;
+    }
+
+    // Same product hydrated/updated asynchronously: re-sync options while preserving valid user picks
+    const synced = resolveSyncedLuxurySelection({
+      product,
+      initialVariantId,
+      currentColor: selectionStateRef.current.selectedColor,
+      currentCapacityId: selectionStateRef.current.selectedCapacityId,
+      currentVariantId: selectionStateRef.current.selectedVariantId,
+      currentCarouselIndex: selectionStateRef.current.carouselIndex,
+      currentQuantity: selectionStateRef.current.quantity,
+    });
+    setSelectedColor(synced.selectedColor);
+    setSelectedCapacityId(synced.selectedCapacityId);
+    setSelectedVariant(synced.selectedVariant);
+    setCarouselIndex(synced.carouselIndex);
+    setQuantity(synced.quantity);
+  }, [product, optionsSignature, initialVariantId]);
+
+  useEffect(() => {
     return () => {
       sidekickAbortRef.current?.abort();
     };
-  }, [product.id, initialVariantId]);
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'page' || !onSelectionChangeRef.current) return;
+    const nextVarId = selectedVariant?.id || null;
+    lastNotifiedVariantRef.current = nextVarId;
+    onSelectionChangeRef.current({
+      variantId: nextVarId,
+      color: selectedColor || null,
+    });
+  }, [mode, product.id, selectedVariant?.id, selectedColor]);
 
   const activeColorOption = selectedColor
     ? colorOptions.find((opt) => opt.name === selectedColor)
@@ -256,6 +345,36 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   const subtotalAmount = computeLuxurySubtotal(activePrice, quantity);
 
   const rawTitle = lang === 'ar' ? product.nameAr || product.name : product.name;
+  const preparedShareFileRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    if (!onShare || typeof window === 'undefined') {
+      preparedShareFileRef.current = null;
+      return undefined;
+    }
+    let active = true;
+    const shareImgUrl = resolveProductShareImageUrl(product, {
+      origin: window.location.origin,
+      activeImageUrl: activeHeroImageUrl,
+      selectedVariant,
+      selectedColor,
+    });
+    fetchProductShareImageFile(shareImgUrl, rawTitle)
+      .then((file) => {
+        if (active) {
+          preparedShareFileRef.current = file;
+        }
+      })
+      .catch(() => {
+        if (active) {
+          preparedShareFileRef.current = null;
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [onShare, product, activeHeroImageUrl, selectedVariant, selectedColor, rawTitle]);
+
   const nonColorVariants = (product.variants || []).filter(
     (v) => !v.id.startsWith('var-color-') && !v.color
   );
@@ -427,6 +546,24 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     capacityOptions.length > 1 &&
     new Set(capacityOptions.map((c) => c.price)).size > 1;
 
+  const productUrl =
+    typeof window !== 'undefined' && mode === 'page'
+      ? `${window.location.origin}/product/${encodeURIComponent(product.id)}`
+      : undefined;
+
+  const quickOrderWhatsAppUrl = buildQuickOrderWhatsAppUrl({
+    productName: rawTitle,
+    currentPrice: activePrice,
+    quantity,
+    selectedColor,
+    selectedCapacity: activeCapacityOption?.label,
+    sku: activeSku,
+    productUrl,
+    storeWhatsapp: whatsappNumber,
+    storeName,
+    lang,
+  });
+
   return (
     <div
       className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start bg-white dark:bg-[#0B1120]"
@@ -455,6 +592,11 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
             {activeHeroImageUrl ? (
               <LazyImage
                 src={activeHeroImageUrl}
+                fallbackCandidates={buildProductImageCandidates(
+                  product,
+                  activeHeroImageUrl,
+                  product.category
+                )}
                 alt={`${rawTitle}${selectedColor ? ` - ${selectedColor}` : ''}`}
                 priority={true}
                 loading={mode === 'modal' ? 'lazy' : 'eager'}
@@ -545,12 +687,17 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                       {explicitThumb ? (
                         <LazyImage
                           src={explicitThumb}
+                          fallbackCandidates={buildProductImageCandidates(
+                            product,
+                            explicitThumb,
+                            product.category
+                          )}
                           alt={`${rawTitle} - ${colorOpt.name}`}
                           width={74}
                           height={74}
                           responsiveSizes="74px"
                           priority={true}
-                          loading="lazy"
+                          loading="eager"
                           wrapperClassName="w-full h-full flex items-center justify-center rounded-lg overflow-hidden"
                           className="w-full h-full object-contain rounded-lg"
                         />
@@ -565,12 +712,17 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                       ) : (
                         <LazyImage
                           src={fallbackThumb}
+                          fallbackCandidates={buildProductImageCandidates(
+                            product,
+                            fallbackThumb,
+                            product.category
+                          )}
                           alt={`${rawTitle} - ${colorOpt.name}`}
                           width={74}
                           height={74}
                           responsiveSizes="74px"
                           priority={true}
-                          loading="lazy"
+                          loading="eager"
                           wrapperClassName="w-full h-full flex items-center justify-center rounded-lg overflow-hidden"
                           className="w-full h-full object-contain rounded-lg"
                         />
@@ -895,8 +1047,8 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
           </div>
         )}
 
-        {/* 6. Large Solid Deep Navy ADD TO CART Button + Circular WhatsApp & Wishlist Actions */}
-        <div className="space-y-4 pt-1">
+        {/* 6. Large Solid Deep Navy ADD TO CART Button + Quick Order via WhatsApp + Secondary Utility Row */}
+        <div className="space-y-3 pt-1">
           <button
             type="button"
             onClick={handleAddClick}
@@ -923,28 +1075,29 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
             )}
           </button>
 
-          {/* Compact Circular WhatsApp & Heart Wishlist Icon Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                data-testid="pdp-whatsapp-btn"
-                aria-label={lang === 'ar' ? 'اطلب عبر واتساب' : 'Order or inquire on WhatsApp'}
-                title={lang === 'ar' ? 'واتساب 70773067' : 'WhatsApp 70773067'}
-                onClick={() =>
-                  onWhatsAppInquiry({
-                    fullTitle: selectedColor ? `${rawTitle} - ${selectedColor}` : rawTitle,
-                    activePrice,
-                    activeSku,
-                    selectedColor,
-                    selectedCapacity: activeCapacityOption?.label,
-                  })
-                }
-                className="w-11 h-11 rounded-full border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] hover:border-[#16A34A] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <WhatsApp3DIcon size={22} />
-              </button>
+          <a
+            href={quickOrderWhatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={
+              mode === 'modal'
+                ? 'quickview-quick-order-whatsapp-btn'
+                : 'pdp-quick-order-whatsapp-btn'
+            }
+            aria-label={
+              lang === 'ar'
+                ? `طلب سريع عبر واتساب: ${rawTitle} بسعر ${formatLuxuryUsdPrice(activePrice)}`
+                : `Quick Order via WhatsApp: ${rawTitle} for ${formatLuxuryUsdPrice(activePrice)}`
+            }
+            className="w-full h-12 px-6 rounded-xl border border-[#16A34A]/35 bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#14532D] dark:border-emerald-500/40 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/60 dark:text-emerald-200 text-xs sm:text-sm font-bold tracking-[0.02em] flex items-center justify-center gap-2.5 transition-colors cursor-pointer group"
+          >
+            <WhatsApp3DIcon size={20} />
+            <span>{lang === 'ar' ? 'طلب سريع عبر واتساب' : 'Quick Order via WhatsApp'}</span>
+          </a>
 
+          {/* Secondary Utility Row: Wishlist, Compare, Share */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={onToggleWishlist}
@@ -995,12 +1148,68 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
               {onShare && (
                 <button
                   type="button"
-                  onClick={onShare}
-                  aria-label={lang === 'ar' ? 'مشاركة المنتج' : 'Share product'}
-                  title={shareCopied ? (lang === 'ar' ? 'تم النسخ' : 'Link Copied') : (lang === 'ar' ? 'مشاركة' : 'Share')}
-                  className="w-11 h-11 rounded-full border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] hover:border-[#0A0F2C] text-[#64748B] hover:text-[#0A0F2C] dark:text-slate-400 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  onClick={() =>
+                    onShare({
+                      activeHeroImageUrl,
+                      selectedColor,
+                      selectedVariant,
+                      activePrice,
+                      activeCapacityLabel: activeCapacityOption?.label,
+                      preloadedImageFile: preparedShareFileRef.current,
+                    })
+                  }
+                  disabled={shareStatus === 'sharing'}
+                  data-testid={mode === 'modal' ? 'quickview-share-btn' : 'pdp-share-btn'}
+                  aria-label={
+                    shareStatus === 'shared'
+                      ? lang === 'ar'
+                        ? 'تمت مشاركة المنتج'
+                        : 'Product shared'
+                      : shareCopied || shareStatus === 'copied'
+                      ? lang === 'ar'
+                        ? 'تم نسخ رابط المنتج'
+                        : 'Product link copied'
+                      : lang === 'ar'
+                      ? 'مشاركة المنتج'
+                      : 'Share product'
+                  }
+                  title={
+                    shareStatus === 'shared'
+                      ? lang === 'ar'
+                        ? 'تمت المشاركة'
+                        : 'Shared'
+                      : shareCopied || shareStatus === 'copied'
+                      ? lang === 'ar'
+                        ? 'تم النسخ'
+                        : 'Link Copied'
+                      : lang === 'ar'
+                      ? 'مشاركة عبر التطبيقات'
+                      : 'Share via social apps'
+                  }
+                  className={`h-11 px-4 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                    shareStatus === 'shared' || shareCopied || shareStatus === 'copied'
+                      ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-800 text-[#16A34A] dark:text-emerald-300'
+                      : 'border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] hover:border-[#0A0F2C] text-[#0A0F2C] dark:text-slate-200'
+                  }`}
                 >
-                  {shareCopied ? <Check className="w-4 h-4 text-[#16A34A]" /> : <Share2 className="w-4 h-4" />}
+                  {shareStatus === 'shared' || shareCopied || shareStatus === 'copied' ? (
+                    <Check className="w-4 h-4 text-[#16A34A] dark:text-emerald-300 shrink-0" />
+                  ) : (
+                    <Share2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="whitespace-nowrap">
+                    {shareStatus === 'shared'
+                      ? lang === 'ar'
+                        ? 'تمت المشاركة'
+                        : 'Shared'
+                      : shareCopied || shareStatus === 'copied'
+                      ? lang === 'ar'
+                        ? 'تم النسخ'
+                        : 'Link Copied'
+                      : lang === 'ar'
+                      ? 'مشاركة'
+                      : 'Share'}
+                  </span>
                 </button>
               )}
             </div>
@@ -1016,6 +1225,23 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
               </button>
             )}
           </div>
+
+          {mode === 'page' && (
+            <div className="pt-1">
+              <PriceDropAlertControl
+                product={product}
+                activePrice={activePrice}
+                selectedVariantId={selectedVariant?.id}
+                selectedColor={selectedColor}
+                selectedCapacityLabel={activeCapacityOption?.label}
+                variantName={selectedVariant?.name}
+                activeSku={activeSku}
+                activeImageUrl={activeHeroImageUrl}
+                lang={lang}
+                source="product_page"
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

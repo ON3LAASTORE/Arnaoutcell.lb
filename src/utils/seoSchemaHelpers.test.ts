@@ -142,3 +142,52 @@ test('buildStructuredDataGraph outputs Product and BreadcrumbList on product-det
   assert.equal(productNode!.name, INITIAL_PRODUCTS[1].nameAr);
   assert.ok(graph.some((node) => node['@type'] === 'BreadcrumbList'));
 });
+
+test('buildStructuredDataGraph reflects selectedVariantId and selectedColor in Product offer and SKU', () => {
+  const variantProduct = {
+    ...INITIAL_PRODUCTS[0],
+    colors: [
+      {
+        id: 'color-graphite',
+        name: 'Graphite',
+        priceAdjustment: 30,
+        imageUrl: '/products/graphite.webp',
+      },
+    ],
+    variants: [
+      {
+        id: 'var-512',
+        name: '512GB',
+        sku: 'SKU-512-TEST',
+        price: 1500,
+        stock: 3,
+        image: '/products/512.webp',
+      },
+    ],
+  };
+
+  const detailGraphDoc = buildStructuredDataGraph({
+    currentView: 'product-detail',
+    activeProduct: variantProduct,
+    selectedVariantId: 'var-512',
+    selectedColor: 'Graphite',
+    products: [variantProduct],
+    lang: 'en',
+    storeSettings: INITIAL_STORE_SETTINGS,
+    origin: 'https://onalaastore.example.com',
+    metaDescription: 'Variant product detail',
+    canonicalUrl: `https://onalaastore.example.com/product/${variantProduct.id}`,
+    logoUrl: '/on-alaa-store-profile.png',
+  });
+
+  const graph = detailGraphDoc['@graph'] as Array<Record<string, unknown>>;
+  const productNode = graph.find((node) => node['@type'] === 'Product');
+  assert.ok(productNode);
+  assert.equal(productNode!.sku, 'SKU-512-TEST');
+  assert.equal(productNode!.color, 'Graphite');
+  const offers = productNode!.offers as Record<string, unknown>;
+  assert.equal(offers.price, 1530);
+  const images = productNode!.image as string[];
+  assert.equal(images[0], 'https://onalaastore.example.com/products/512.webp');
+  assert.ok(images.includes('https://onalaastore.example.com/products/graphite.webp'));
+});

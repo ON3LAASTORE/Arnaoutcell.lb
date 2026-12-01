@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBrandShowcaseBanners } from './brandShowcaseHelpers';
+import {
+  BRAND_SHOWCASE_SPRING,
+  buildBrandCardMotionVariants,
+  buildBrandShowcaseBanners,
+  buildBrandsEmptyStateCopy,
+} from './brandShowcaseHelpers';
 import { Brand, Product } from '../types';
 
 const BRANDS: Brand[] = [
@@ -120,4 +125,54 @@ test('buildBrandShowcaseBanners respects featuredOnly and limit options and Arab
   assert.ok(limited.every((item) => item.brand.featured));
   assert.ok(limited[0].ariaLabel.includes('Apple'));
   assert.ok(limited[0].ariaLabel.includes('منتج'));
+});
+
+test('buildBrandCardMotionVariants configures spring physics, LTR/RTL arrow offsets, and staggered slots', () => {
+  const enVariants = buildBrandCardMotionVariants({ lang: 'en', enableSpringHover: true });
+  assert.equal(enVariants.card.hover.y, -4);
+  assert.equal(enVariants.card.hover.scale, 1.012);
+  assert.equal(enVariants.card.hover.transition?.type, BRAND_SHOWCASE_SPRING.type);
+  assert.equal(enVariants.arrow.hover.x, 7);
+
+  const slot0 = enVariants.getSlotVariants(0);
+  const slot1 = enVariants.getSlotVariants(1);
+  const slot2 = enVariants.getSlotVariants(2);
+  assert.equal(slot0.hover.rotate, -1.5);
+  assert.equal(slot1.hover.y, -7);
+  assert.equal(slot1.hover.scale, 1.06);
+  assert.equal(slot2.hover.rotate, 1.5);
+  assert.equal(slot2.hover.transition?.delay, 0.05);
+
+  const arVariants = buildBrandCardMotionVariants({ lang: 'ar', enableSpringHover: true });
+  assert.equal(arVariants.arrow.hover.x, -7);
+});
+
+test('buildBrandCardMotionVariants disables transforms when reducedMotion is true or spring is off', () => {
+  const reduced = buildBrandCardMotionVariants({ reducedMotion: true, enableSpringHover: true });
+  assert.equal(reduced.card.hover.y, 0);
+  assert.equal(reduced.card.hover.scale, 1);
+  assert.equal(reduced.arrow.hover.x, 0);
+  assert.equal(reduced.getSlotVariants(1).hover.y, 0);
+
+  const disabled = buildBrandCardMotionVariants({ enableSpringHover: false });
+  assert.equal(disabled.card.hover.y, 0);
+  assert.equal(disabled.card.tap.scale, 1);
+  assert.equal(disabled.getSlotVariants(2).hover.rotate, 0);
+});
+
+test('buildBrandsEmptyStateCopy returns helpful copy and Browse All Products CTA for empty and search-miss states', () => {
+  const noBrandsEn = buildBrandsEmptyStateCopy({ lang: 'en', searchQuery: '', totalBrandsCount: 0 });
+  assert.equal(noBrandsEn.title, 'No Brands Currently Available');
+  assert.equal(noBrandsEn.browseProductsLabel, 'Browse All Products');
+  assert.equal(noBrandsEn.showClearSearch, false);
+
+  const noSearchMatchEn = buildBrandsEmptyStateCopy({ lang: 'en', searchQuery: '  Nokiatest  ', totalBrandsCount: 10 });
+  assert.equal(noSearchMatchEn.title, 'No Matching Brands Found');
+  assert.ok(noSearchMatchEn.description.includes('Nokiatest'));
+  assert.equal(noSearchMatchEn.browseProductsLabel, 'Browse All Products');
+  assert.equal(noSearchMatchEn.showClearSearch, true);
+
+  const noBrandsAr = buildBrandsEmptyStateCopy({ lang: 'ar', searchQuery: '', totalBrandsCount: 0 });
+  assert.equal(noBrandsAr.browseProductsLabel, 'تصفح جميع المنتجات');
+  assert.equal(noBrandsAr.showClearSearch, false);
 });

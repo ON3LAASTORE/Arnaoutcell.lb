@@ -17,7 +17,8 @@ export const NewsletterFooterSection: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<{
     success: boolean;
-    message: string;
+    messageEn: string;
+    messageAr: string;
     alreadySubscribed?: boolean;
     subscribedEmail?: string;
   } | null>(null);
@@ -32,9 +33,8 @@ export const NewsletterFooterSection: React.FC = () => {
     if (!validation.valid) {
       setResult({
         success: false,
-        message: isArabic
-          ? validation.errorAr || 'يرجى إدخال بريد إلكتروني صحيح.'
-          : validation.errorEn || 'Please enter a valid email address.',
+        messageEn: validation.errorEn || 'Please enter a valid email address.',
+        messageAr: validation.errorAr || 'يرجى إدخال بريد إلكتروني صحيح.',
       });
       inputRef.current?.focus();
       return;
@@ -51,7 +51,8 @@ export const NewsletterFooterSection: React.FC = () => {
 
       setResult({
         success: res.success,
-        message: isArabic ? res.messageAr : res.messageEn,
+        messageEn: res.messageEn,
+        messageAr: res.messageAr,
         alreadySubscribed: res.alreadySubscribed,
         subscribedEmail: res.email,
       });
@@ -62,9 +63,8 @@ export const NewsletterFooterSection: React.FC = () => {
     } catch {
       setResult({
         success: false,
-        message: isArabic
-          ? 'حدث خطأ أثناء الاشتراك. يرجى المحاولة مرة أخرى.'
-          : 'Unable to complete your subscription right now. Please try again.',
+        messageEn: 'Unable to complete your subscription right now. Please try again.',
+        messageAr: 'حدث خطأ أثناء الاشتراك. يرجى المحاولة مرة أخرى.',
       });
     } finally {
       setIsSubmitting(false);
@@ -120,13 +120,20 @@ export const NewsletterFooterSection: React.FC = () => {
                       ? 'تم تأكيد اشتراكك بنجاح'
                       : 'Subscription Confirmed'}
                   </h4>
-                  <p className="text-xs text-[#CBD5E1] leading-relaxed">{result.message}</p>
+                  <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                    {isArabic ? result.messageAr : result.messageEn}
+                  </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setResult(null)}
+                onClick={() => {
+                  setResult(null);
+                  if (typeof window !== 'undefined') {
+                    window.requestAnimationFrame(() => inputRef.current?.focus());
+                  }
+                }}
                 className="text-xs text-[#38BDF8] hover:text-white hover:underline font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2] rounded"
               >
                 {isArabic ? 'تسجيل بريد آخر' : 'Use another email'}
@@ -199,7 +206,7 @@ export const NewsletterFooterSection: React.FC = () => {
                   className="flex items-center gap-2 text-red-400 text-xs font-medium pt-0.5"
                 >
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{result.message}</span>
+                  <span>{isArabic ? result.messageAr : result.messageEn}</span>
                 </div>
               )}
             </form>

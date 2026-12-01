@@ -5,7 +5,7 @@
  */
 
 export const FIRESTORE_QUOTA_COOLDOWN_KEY = 'arnaout_firestore_quota_cooldown_until';
-export const DEFAULT_FIRESTORE_QUOTA_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
+export const DEFAULT_FIRESTORE_QUOTA_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
 export type FirestoreErrorCategory = 'quota' | 'permission' | 'network' | 'unknown';
 
@@ -84,15 +84,20 @@ export function classifyFirestoreError(error: unknown): FirestoreErrorCategory {
   return 'unknown';
 }
 
-function getDefaultStorage(): Storage | null {
+function getDefaultStorages(): Storage[] {
+  const stores: Storage[] = [];
+  if (typeof window === 'undefined') return stores;
   try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      return window.sessionStorage;
-    }
+    if (window.localStorage) stores.push(window.localStorage);
   } catch {
     // Restricted storage environment
   }
-  return null;
+  try {
+    if (window.sessionStorage) stores.push(window.sessionStorage);
+  } catch {
+    // Restricted storage environment
+  }
+  return stores;
 }
 
 export function markFirestoreQuotaExceeded(options?: {
@@ -105,8 +110,14 @@ export function markFirestoreQuotaExceeded(options?: {
   const until = nowMs + cooldownMs;
   memoryQuotaCooldownUntil = Math.max(memoryQuotaCooldownUntil, until);
 
-  const storage = options && 'storage' in options ? options.storage : getDefaultStorage();
-  if (storage) {
+  const targets: Storage[] =
+    options && 'storage' in options
+      ? options.storage
+        ? [options.storage]
+        : []
+      : getDefaultStorages();
+
+  for (const storage of targets) {
     try {
       storage.setItem(FIRESTORE_QUOTA_COOLDOWN_KEY, String(memoryQuotaCooldownUntil));
     } catch {
@@ -118,8 +129,10 @@ export function markFirestoreQuotaExceeded(options?: {
 
 export function getFirestoreQuotaCooldownUntil(storage?: Storage | null): number {
   let until = memoryQuotaCooldownUntil;
-  const resolvedStorage = storage !== undefined ? storage : getDefaultStorage();
-  if (resolvedStorage) {
+  const targets: Storage[] =
+    storage !== undefined ? (storage ? [storage] : []) : getDefaultStorages();
+
+  for (const resolvedStorage of targets) {
     try {
       const raw = resolvedStorage.getItem(FIRESTORE_QUOTA_COOLDOWN_KEY);
       if (raw) {
@@ -157,8 +170,10 @@ export function getFirestoreQuotaCooldownRemainingMs(options?: {
 export function clearFirestoreQuotaCooldown(storage?: Storage | null): void {
   memoryQuotaCooldownUntil = 0;
   lastLoggedCooldownByScope.clear();
-  const resolvedStorage = storage !== undefined ? storage : getDefaultStorage();
-  if (resolvedStorage) {
+  const targets: Storage[] =
+    storage !== undefined ? (storage ? [storage] : []) : getDefaultStorages();
+
+  for (const resolvedStorage of targets) {
     try {
       resolvedStorage.removeItem(FIRESTORE_QUOTA_COOLDOWN_KEY);
     } catch {

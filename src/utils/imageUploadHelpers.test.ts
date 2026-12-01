@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   validateImageFile,
   formatFileSize,
-} from './imageUploadHelpers.ts';
+  PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
+} from './imageUploadHelpers';
 
 test('validateImageFile accepts valid JPEG image under 2MB', () => {
   const file = { size: 1024 * 500, type: 'image/jpeg', name: 'product.jpg' };
@@ -20,7 +21,27 @@ test('validateImageFile accepts PNG and WebP images', () => {
   assert.equal(validateImageFile(webp).valid, true);
 });
 
-test('validateImageFile rejects files over 2MB limit', () => {
+test('validateImageFile accepts larger 5MB product photo when PRODUCT_UPLOAD_MAX_IMAGE_SIZE (10MB) is passed', () => {
+  const photo = { size: 5 * 1024 * 1024, type: 'image/jpeg', name: 'earbuds.jpg' };
+  assert.equal(validateImageFile(photo, PRODUCT_UPLOAD_MAX_IMAGE_SIZE).valid, true);
+});
+
+test('validateImageFile rejects zero-byte empty files and supports extension fallback for blank MIME type', () => {
+  assert.equal(
+    validateImageFile({ size: 0, type: 'image/png', name: 'empty.png' }, PRODUCT_UPLOAD_MAX_IMAGE_SIZE).valid,
+    false
+  );
+  assert.equal(
+    validateImageFile({ size: 2048, type: '', name: 'earbuds.webp' }, PRODUCT_UPLOAD_MAX_IMAGE_SIZE).valid,
+    true
+  );
+  assert.equal(
+    validateImageFile({ size: 2048, type: '', name: 'script.exe' }, PRODUCT_UPLOAD_MAX_IMAGE_SIZE).valid,
+    false
+  );
+});
+
+test('validateImageFile rejects files over 2MB default limit', () => {
   const largeFile = { size: 2.5 * 1024 * 1024, type: 'image/jpeg', name: 'large.jpg' };
   const result = validateImageFile(largeFile);
   assert.equal(result.valid, false);

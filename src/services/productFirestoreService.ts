@@ -6,12 +6,21 @@ import {
   deleteDoc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
+  query,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { FirestoreInventoryRecord, Product } from '../types';
 import { INITIAL_PRODUCTS } from '../data/initialData';
-import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from '../utils/imageResolutionHelpers';
+import {
+  normalizeLocalAssetPath,
+  recoverProductLocalImages,
+} from '../utils/localAssetRecovery';
 import {
   classifyFirestoreError,
   isFirestoreInQuotaCooldown,
@@ -41,6 +50,7 @@ import { sanitizeProductId } from '../utils/adminProductFormHelpers';
 
 const PRODUCTS_COLLECTION = 'products';
 const INVENTORY_COLLECTION = 'inventory';
+const FIRESTORE_PRODUCTS_DOC_LIMIT = 250;
 const LOCAL_PRODUCTS_STORAGE_KEY = 'arnaout_cell_products_v2';
 const LOCAL_DELETED_PRODUCTS_KEY = 'arnaout_cell_deleted_product_ids_v1';
 
@@ -241,12 +251,39 @@ export function mapFirestoreDocToProduct(
   docId: string,
   data: Record<string, unknown>
 ): Product {
-  const firestoreColorImages =
+  const rawColorImages =
     data.colorImages && typeof data.colorImages === 'object'
       ? sanitizeColorImagesForFirestore(data.colorImages).colorImages
       : {};
-  const firestoreColors = Array.isArray(data.colors)
+  const firestoreColorImages: Record<string, string> = {};
+  for (const [colorName, url] of Object.entries(rawColorImages)) {
+    firestoreColorImages[colorName] = resolveFullResolutionImageUrl(url) || url;
+  }
+
+  const rawColors = Array.isArray(data.colors)
     ? (sanitizeProductColorsForFirestore(data.colors).colors as Product['colors'])
+    : [];
+  const firestoreColors = Array.isArray(rawColors)
+    ? rawColors.map((c) => {
+        if (typeof c === 'string' || !c || typeof c !== 'object') return c;
+        return {
+          ...c,
+          ...(c.imageUrl
+            ? { imageUrl: resolveFullResolutionImageUrl(c.imageUrl) || c.imageUrl }
+            : {}),
+        };
+      })
+    : [];
+
+  const rawVariants = Array.isArray(data.variants)
+    ? (data.variants as Product['variants'])
+    : [];
+  const normalizedVariants = Array.isArray(rawVariants)
+    ? rawVariants.map((v) =>
+        v && typeof v === 'object' && v.image
+          ? { ...v, image: resolveFullResolutionImageUrl(v.image) || v.image }
+          : v
+      )
     : [];
 
   return {
@@ -270,7 +307,10 @@ export function mapFirestoreDocToProduct(
           .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
           .map((img: string) => resolveFullResolutionImageUrl(img.trim()) || img.trim())
       : [],
-    videoUrl: typeof data.videoUrl === 'string' && data.videoUrl ? data.videoUrl : undefined,
+    videoUrl:
+      typeof data.videoUrl === 'string' && data.videoUrl
+        ? normalizeLocalAssetPath(data.videoUrl) || data.videoUrl
+        : undefined,
     description: typeof data.description === 'string' ? data.description : '',
     descriptionAr: typeof data.descriptionAr === 'string' ? data.descriptionAr : '',
     specifications: Array.isArray(data.specifications)
@@ -278,7 +318,7 @@ export function mapFirestoreDocToProduct(
       : [],
     colors: firestoreColors,
     colorImages: firestoreColorImages,
-    variants: Array.isArray(data.variants) ? (data.variants as Product['variants']) : [],
+    variants: normalizedVariants,
     warrantyMonths:
       Number.isFinite(Number(data.warrantyMonths)) && Number(data.warrantyMonths) >= 0
         ? Number(data.warrantyMonths)
@@ -318,13 +358,22 @@ function mergeCloudWithInitialProducts(
   const mergedDeletedIds = Array.from(
     new Set([...(overlay.deletedIds || []), ...readPersistedLocalDeletedIds()])
   );
-  return mergeCatalogProducts({
+  const merged = mergeCatalogProducts({
     cloudProducts,
     serverRecords: overlay.records,
     localProducts,
     initialProducts: baseSeed,
     deletedIds: mergedDeletedIds,
   });
+  const seedById = new Map(baseSeed.map((p) => [p.id, p]));
+  return merged.map(
+    (item) =>
+      recoverProductLocalImages(
+        item,
+        seedById.get(item.id),
+        DEFAULT_FULL_RES_FALLBACK_IMAGE
+      ).product
+  );
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -456,7 +505,8 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
 
 export async function hydrateProductsWithServerOverlay(
   baseProducts: Product[],
-  forceOverlayFetch: boolean = false
+  forceOverlayFetch: boolean = false,
+  updateCache: boolean = true
 ): Promise<{ products: Product[]; changed: boolean }> {
   const overlay = await fetchServerCatalogOverlay(forceOverlayFetch);
   const localDeletedIds = readPersistedLocalDeletedIds();
@@ -479,7 +529,7 @@ export async function hydrateProductsWithServerOverlay(
       const prev = baseProducts[i];
       return !prev || p.id !== prev.id || p.price !== prev.price || p.stock !== prev.stock || p.name !== prev.name;
     });
-  if (changed) {
+  if (changed && updateCache) {
     storefrontCache.setProducts(merged, 'local');
   }
   return { products: merged, changed };
@@ -520,15 +570,19 @@ export async function fetchStorefrontProducts(options?: {
       }
 
       try {
+        const productsQuery = query(
+          collection(db, PRODUCTS_COLLECTION),
+          limit(FIRESTORE_PRODUCTS_DOC_LIMIT)
+        );
         const [snapshot, overlay] = await Promise.all([
-          getDocs(collection(db, PRODUCTS_COLLECTION)),
+          getDocs(productsQuery),
           overlayPromise,
         ]);
         const isFromCache = snapshot.metadata.fromCache;
 
         if (snapshot.empty) {
           if (!isFromCache && !isFirestoreInQuotaCooldown() && auth.currentUser) {
-            seedInitialProductsToCloud().catch(() => {});
+            seedInitialProductsToCloud({ skipEmptyCheck: true }).catch(() => {});
           }
           updateSyncMeta({
             fromCache: overlay.records.length === 0,
@@ -1031,11 +1085,11 @@ export function subscribeToLiveProducts(
   }
 
   const colRef = collection(db, PRODUCTS_COLLECTION);
+  const productsQuery = query(colRef, limit(FIRESTORE_PRODUCTS_DOC_LIMIT));
   updateSyncMeta({ isConnecting: true, hasServerError: false });
 
   unsubscribeFn = onSnapshot(
-    colRef,
-    { includeMetadataChanges: true },
+    productsQuery,
     async (snapshot) => {
       if (isDisposed) return;
       const currentSeq = ++snapshotSeq;
@@ -1183,8 +1237,10 @@ export function subscribeToLiveProducts(
 /**
  * Seeds the cloud database with initial catalog products if empty.
  */
-export async function seedInitialProductsToCloud(): Promise<void> {
-  if (isFirestoreInQuotaCooldown()) {
+export async function seedInitialProductsToCloud(options?: {
+  skipEmptyCheck?: boolean;
+}): Promise<void> {
+  if (!auth.currentUser || isFirestoreInQuotaCooldown()) {
     return;
   }
   if (seedingPromise) {
@@ -1194,8 +1250,10 @@ export async function seedInitialProductsToCloud(): Promise<void> {
   seedingPromise = (async () => {
     const colRef = collection(db, PRODUCTS_COLLECTION);
     try {
-      const existing = await getDocs(colRef);
-      if (!existing.empty) return;
+      if (!options?.skipEmptyCheck) {
+        const existing = await getDocs(query(colRef, limit(1)));
+        if (!existing.empty) return;
+      }
 
       for (const prod of INITIAL_PRODUCTS) {
         if (isFirestoreInQuotaCooldown()) break;

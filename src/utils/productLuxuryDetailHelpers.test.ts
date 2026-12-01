@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCapacityOptions,
   buildLuxuryCarouselImages,
+  buildProductOptionsSignature,
   buildQuickReadSummary,
   computeLuxurySubtotal,
   extractOverviewHighlights,
@@ -11,6 +12,7 @@ import {
   formatLuxuryUsdPrice,
   getSidekickQuickPrompts,
   resolveAvailableAccordionSections,
+  resolveSyncedLuxurySelection,
   splitDescriptionParagraphs,
   stepCarouselIndex,
   toggleAccordionSection,
@@ -192,5 +194,74 @@ test('buildQuickReadSummary distills lead sentence, top specs, and warranty into
   assert.equal(summary.takeaways[0], 'Display: 6.78-inch 120Hz');
   assert.equal(summary.takeaways[3].includes('12-Month Official Agent Warranty'), true);
 });
+
+test('resolveSyncedLuxurySelection updates stale colors and rebinds updated variant prices while preserving valid user picks', () => {
+  const hydratedProduct = {
+    id: 'prod-iphone16promax',
+    name: 'Apple iPhone 18 Pro Max',
+    brand: 'Apple',
+    category: 'Phones',
+    sku: 'APL-18PM',
+    originalPrice: 1790,
+    price: 1690,
+    stock: 4,
+    images: ['https://example.com/glacier.jpg', 'https://example.com/obsidian.jpg'],
+    description: 'Updated flagship',
+    specifications: [],
+    warrantyMonths: 12,
+    isPublished: true,
+    rating: 5,
+    reviewCount: 0,
+    colors: ['Glacier', 'Obsidian'],
+    colorImages: {
+      Glacier: 'https://example.com/glacier.jpg',
+      Obsidian: 'https://example.com/obsidian.jpg',
+    },
+    variants: [
+      { id: 'v-256', name: '256GB', price: 1690, stock: 2, sku: '18PM-256' },
+      { id: 'v-512', name: '512GB', price: 1890, stock: 3, sku: '18PM-512' },
+    ],
+    createdAt: '2026-01-01',
+  };
+
+  // Stale color "Desert Titanium" from initial seed must be replaced with valid "Glacier"
+  const syncedStale = resolveSyncedLuxurySelection({
+    product: hydratedProduct,
+    currentColor: 'Desert Titanium',
+    currentCapacityId: undefined,
+    currentVariantId: undefined,
+    currentCarouselIndex: 3,
+    currentQuantity: 2,
+  });
+  assert.equal(syncedStale.selectedColor, 'Glacier');
+  assert.equal(syncedStale.selectedCapacityId, 'v-256');
+  assert.equal(syncedStale.selectedVariant?.price, 1690);
+  assert.equal(syncedStale.carouselIndex, 0);
+  assert.equal(syncedStale.quantity, 2);
+
+  // Valid user pick ("Obsidian", "512GB") is preserved and rebound cleanly while clamping qty to live stock (3)
+  const preservedPick = resolveSyncedLuxurySelection({
+    product: hydratedProduct,
+    currentColor: 'obsidian',
+    currentCapacityId: 'v-512',
+    currentVariantId: 'v-512',
+    currentCarouselIndex: 1,
+    currentQuantity: 5,
+  });
+  assert.equal(preservedPick.selectedColor, 'Obsidian');
+  assert.equal(preservedPick.selectedCapacityId, 'v-512');
+  assert.equal(preservedPick.selectedVariant?.price, 1890);
+  assert.equal(preservedPick.carouselIndex, 1);
+  assert.equal(preservedPick.quantity, 3);
+
+  const sigBefore = buildProductOptionsSignature(hydratedProduct);
+  const sigAfter = buildProductOptionsSignature({
+    ...hydratedProduct,
+    colors: ['Silver'],
+  });
+  assert.notEqual(sigBefore, sigAfter);
+});
+
+
 
 

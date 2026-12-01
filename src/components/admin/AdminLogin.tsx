@@ -270,7 +270,7 @@ export const AdminLogin: React.FC = () => {
             </p>
           </div>
 
-          {logoutReason === 'inactivity' && mode === 'login' && (
+          {(logoutReason === 'inactivity' || logoutReason === 'session_expired') && mode === 'login' && (
             <div
               role="status"
               data-testid="session-timeout-notice"
@@ -279,7 +279,11 @@ export const AdminLogin: React.FC = () => {
               <div className="flex items-start gap-2">
                 <Clock className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
                 <span>
-                  {isAr
+                  {logoutReason === 'session_expired'
+                    ? isAr
+                      ? 'انتهت صلاحية جلسة المدير الآمنة. يرجى تسجيل الدخول مجدداً لحفظ تعديلات المنتجات.'
+                      : 'Your administrator API session has expired or needs re-verification. Please sign in again to continue.'
+                    : isAr
                     ? 'تم تسجيل خروجك تلقائياً بعد 15 دقيقة من عدم النشاط لحماية حساب المدير. يرجى تسجيل الدخول للمتابعة.'
                     : 'Your administrator session timed out after 15 minutes of inactivity. Please sign in again to continue.'}
                 </span>

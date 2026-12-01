@@ -777,6 +777,177 @@
         }
       },
       "required": ["id", "action", "titleEn", "category", "severity", "actor", "timestamp"]
+    },
+    "ProductFaq": {
+      "title": "ProductFaq",
+      "description": "Frequently asked questions for product detail pages (global, category-scoped, or product-specific)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique FAQ identifier",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "questionEn": {
+          "type": "string",
+          "description": "English FAQ question text",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "questionAr": {
+          "type": "string",
+          "description": "Arabic FAQ question text",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "answerEn": {
+          "type": "string",
+          "description": "English FAQ answer text (supports dynamic product placeholders)",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "answerAr": {
+          "type": "string",
+          "description": "Arabic FAQ answer text (supports dynamic product placeholders)",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "topic": {
+          "type": "string",
+          "description": "FAQ topic category",
+          "enum": ["product", "warranty", "shipping", "payment", "returns", "authenticity"]
+        },
+        "productId": {
+          "type": "string",
+          "description": "Optional specific product ID scope",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional product category scope",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "displayOrder": {
+          "type": "number",
+          "description": "Sort priority order on product detail pages",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether this FAQ is visible on storefront product pages"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 last update timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "questionEn", "questionAr", "answerEn", "answerAr", "topic", "displayOrder", "isPublished"]
+    },
+    "PriceDropAlert": {
+      "title": "PriceDropAlert",
+      "description": "Customer email subscription requesting an automated alert when a product's price drops below the subscribed price",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Sanitized deterministic alert ID combining productId and email",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productId": {
+          "type": "string",
+          "description": "Target product identifier",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productName": {
+          "type": "string",
+          "description": "English product name at subscription time",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "productNameAr": {
+          "type": "string",
+          "description": "Arabic product name at subscription time",
+          "maxLength": 255
+        },
+        "productBrand": {
+          "type": "string",
+          "description": "Product brand name",
+          "maxLength": 64
+        },
+        "productSku": {
+          "type": "string",
+          "description": "Active SKU at subscription time",
+          "maxLength": 64
+        },
+        "variantId": {
+          "type": "string",
+          "description": "Optional selected variant identifier",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "variantLabel": {
+          "type": "string",
+          "description": "Optional selected color/capacity summary",
+          "maxLength": 128
+        },
+        "productImage": {
+          "type": "string",
+          "description": "Primary product image URL (omits oversized inline data URIs)",
+          "maxLength": 1024
+        },
+        "subscribedPrice": {
+          "type": "number",
+          "description": "Active USD price observed when customer subscribed",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "email": {
+          "type": "string",
+          "description": "Customer email address for future automated price alert emails",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "lang": {
+          "type": "string",
+          "description": "Preferred notification language (en or ar)",
+          "enum": ["en", "ar"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Alert dispatch lifecycle status",
+          "enum": ["pending", "notified"]
+        },
+        "source": {
+          "type": "string",
+          "description": "UI entry point where alert was requested",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when price drop alert was saved",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "notifiedAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when price drop email alert was dispatched",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "productId", "productName", "subscribedPrice", "email", "lang", "status", "source", "createdAt"]
     }
   },
   "firestore": {
@@ -851,6 +1022,18 @@
         "$ref": "AdminActivityLog"
       },
       "description": "Immutable admin security and sensitive change audit trail restricted to verified administrators"
+    },
+    "/product_faqs/{faqId}": {
+      "schema": {
+        "$ref": "ProductFaq"
+      },
+      "description": "Published product detail page FAQs synced across storefronts with local fallback configuration"
+    },
+    "/price_drop_alerts/{alertId}": {
+      "schema": {
+        "$ref": "PriceDropAlert"
+      },
+      "description": "Customer price-drop email alert subscriptions for future automated price notifications"
     }
   }
 }

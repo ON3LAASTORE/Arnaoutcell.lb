@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Product } from '../types';
 import { useShop } from '../context/ShopContext';
@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import { LazyImage } from './LazyImage';
-import { openExternalUrl } from '../utils/navigation';
 import { ReactBitsPicture } from './animations/ReactBitsPicture';
 import {
   buildOfferBannerLabel,
@@ -24,6 +23,8 @@ import {
 import { getWishlistButtonCopy } from '../utils/wishlistHelpers';
 import { resolveDefaultCartSelection } from '../utils/checkoutHelpers';
 import { NotifyMeControl } from './NotifyMeControl';
+import { buildProductImageCandidates } from '../utils/localAssetRecovery';
+import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 
 interface ProductCardProps {
   product: Product;
@@ -60,9 +61,29 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [isImageLoaded, setIsImageLoaded] = useState(false);
   const [hasImageError, setHasImageError] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'copied'>('idle');
+  const shareTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shareTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(shareTimerRef.current);
+        shareTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const vm = buildProductCardViewModel(product, lang, storeSettings.whatsapp);
   const offerBannerLabel = buildOfferBannerLabel(product, showOfferDetails, lang);
+  const imageCandidates = buildProductImageCandidates(
+    product,
+    product.images?.[0],
+    product.category
+  );
+  const primaryCardImage =
+    buildProductImageCandidates(product, product.images?.[0], product.category, {
+      includeCategoryFallback: false,
+    })[0] || product.images?.[0];
 
   const handleOpenQuickModal = () => {
     setQuickViewProduct(product);
@@ -126,15 +147,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             showSpotlight={false}
             className="w-full h-full flex items-center justify-center relative z-[1]"
           >
-            {!hasImageError && product.images?.[0] ? (
+            {!hasImageError && primaryCardImage ? (
               <LazyImage
-                src={product.images[0]}
+                src={primaryCardImage}
+                fallbackCandidates={imageCandidates}
                 alt={`${vm.displayTitle} - ${product.brand} authentic tech in Lebanon`}
                 width={800}
                 height={800}
                 responsiveSizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                 priority={priority}
-                loading="lazy"
+                loading={priority ? 'eager' : 'lazy'}
                 rootMargin="0px"
                 onLoaded={() => setIsImageLoaded(true)}
                 onError={() => {
@@ -253,26 +275,75 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
             <button
               type="button"
-              onClick={(e) => {
+              data-testid={`product-share-btn-${product.id}`}
+              disabled={shareStatus === 'sharing'}
+              onClick={async (e) => {
                 e.stopPropagation();
-                if (navigator.share) {
-                  navigator
-                    .share({
-                      title: vm.displayTitle,
-                      text: `${vm.displayTitle} at ON ALAA STORE - ${vm.pricing.formattedSalePrice} USD`,
-                      url: `${window.location.origin}?product=${product.id}`,
-                    })
-                    .catch(() => {});
+                if (typeof window === 'undefined') return;
+                setShareStatus('sharing');
+                const defaults = resolveDefaultCartSelection(product);
+                const outcome = await shareProductWithWebShareApi(product, {
+                  origin: window.location.origin,
+                  lang,
+                  storeName: storeSettings.storeName || 'ON ALAA STORE',
+                  activePrice: vm.pricing.salePrice,
+                  selectedVariant: defaults.selectedVariant,
+                  selectedColor: defaults.selectedColor,
+                  activeImageUrl: defaults.selectedColorImage || primaryCardImage,
+                });
+
+                if (shareTimerRef.current !== null) {
+                  window.clearTimeout(shareTimerRef.current);
+                  shareTimerRef.current = null;
+                }
+
+                if (outcome.status === 'shared-with-image' || outcome.status === 'shared-link') {
+                  setShareStatus('shared');
+                  shareTimerRef.current = window.setTimeout(() => setShareStatus('idle'), 2000);
+                } else if (outcome.status === 'copied') {
+                  setShareStatus('copied');
+                  shareTimerRef.current = window.setTimeout(() => setShareStatus('idle'), 2000);
                 } else {
-                  const shareText = `Check out ${vm.displayTitle} (${vm.pricing.formattedSalePrice} USD) at ON ALAA STORE (Chouf • All Lebanon Delivery): ${window.location.origin}?product=${product.id}`;
-                  openExternalUrl(`https://wa.me/?text=${encodeURIComponent(shareText)}`);
+                  setShareStatus('idle');
                 }
               }}
-              className="oaa-action-btn"
-              title={lang === 'ar' ? 'مشاركة المنتج' : 'Share Product'}
-              aria-label={lang === 'ar' ? 'مشاركة المنتج' : 'Share Product'}
+              className={`oaa-action-btn ${
+                shareStatus === 'shared' || shareStatus === 'copied'
+                  ? '!bg-emerald-50 !border-emerald-300 !text-emerald-600 dark:!bg-emerald-950/60 dark:!border-emerald-700 dark:!text-emerald-300'
+                  : ''
+              }`}
+              title={
+                shareStatus === 'copied'
+                  ? lang === 'ar'
+                    ? 'تم نسخ الرابط'
+                    : 'Link Copied'
+                  : shareStatus === 'shared'
+                  ? lang === 'ar'
+                    ? 'تمت المشاركة'
+                    : 'Shared'
+                  : lang === 'ar'
+                  ? 'مشاركة المنتج'
+                  : 'Share Product'
+              }
+              aria-label={
+                shareStatus === 'copied'
+                  ? lang === 'ar'
+                    ? 'تم نسخ رابط المنتج'
+                    : 'Product link copied'
+                  : shareStatus === 'shared'
+                  ? lang === 'ar'
+                    ? 'تمت مشاركة المنتج'
+                    : 'Product shared'
+                  : lang === 'ar'
+                  ? 'مشاركة المنتج'
+                  : 'Share Product'
+              }
             >
-              <Share2 className="w-3.5 h-3.5" />
+              {shareStatus === 'shared' || shareStatus === 'copied' ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
             </button>
           </div>
 
@@ -306,7 +377,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {/* 1. Product Title & Brand (Clean 2-line sans-serif) */}
         <h3 className="oaa-title">
           <a
-            href={`#/product/${product.id}`}
+            href={`/product/${encodeURIComponent(product.id)}`}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();

@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { Product, ProductVariant } from '../types';
 import { openExternalUrl } from '../utils/navigation';
-import { ProductLuxuryShowcase } from './ProductLuxuryShowcase';
+import { ProductLuxuryShowcase, ProductShareTriggerContext } from './ProductLuxuryShowcase';
+import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 
 export const ProductQuickViewModal: React.FC = () => {
   const {
@@ -25,6 +26,7 @@ export const ProductQuickViewModal: React.FC = () => {
   } = useShop();
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'copied'>('idle');
 
   // Close modal seamlessly on Escape
   useEffect(() => {
@@ -39,6 +41,7 @@ export const ProductQuickViewModal: React.FC = () => {
 
   useEffect(() => {
     setCopiedLink(false);
+    setShareStatus('idle');
   }, [quickViewProduct?.id]);
 
   if (!quickViewProduct) return null;
@@ -89,11 +92,40 @@ export const ProductQuickViewModal: React.FC = () => {
     openExternalUrl(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`);
   };
 
-  const handleShare = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+  const handleShare = async (ctx: ProductShareTriggerContext) => {
+    if (typeof window === 'undefined') return;
+    setShareStatus('sharing');
+    const outcome = await shareProductWithWebShareApi(
+      product,
+      {
+        origin: window.location.origin,
+        lang,
+        storeName: storeSettings.storeName || 'ON ALAA STORE',
+        activePrice: ctx.activePrice,
+        selectedVariant: ctx.selectedVariant,
+        selectedColor: ctx.selectedColor,
+        selectedCapacity: ctx.activeCapacityLabel,
+        activeImageUrl: ctx.activeHeroImageUrl,
+      },
+      {
+        preloadedImageFile: ctx.preloadedImageFile,
+      }
+    );
+
+    if (outcome.status === 'shared-with-image' || outcome.status === 'shared-link') {
+      setCopiedLink(false);
+      setShareStatus('shared');
+      window.setTimeout(() => setShareStatus('idle'), 2200);
+    } else if (outcome.status === 'copied') {
       setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2000);
+      setShareStatus('copied');
+      window.setTimeout(() => {
+        setCopiedLink(false);
+        setShareStatus('idle');
+      }, 2200);
+    } else {
+      setCopiedLink(false);
+      setShareStatus('idle');
     }
   };
 
@@ -145,6 +177,7 @@ export const ProductQuickViewModal: React.FC = () => {
             lang={lang}
             mode="modal"
             whatsappNumber={storeSettings.whatsapp}
+            storeName={storeSettings.storeName}
             isFavorited={isInWishlist(product.id)}
             isCompared={isInCompare(product.id)}
             onToggleWishlist={() => toggleWishlist(product.id)}
@@ -168,6 +201,7 @@ export const ProductQuickViewModal: React.FC = () => {
             }}
             onShare={handleShare}
             shareCopied={copiedLink}
+            shareStatus={shareStatus}
           />
         </motion.div>
       </div>

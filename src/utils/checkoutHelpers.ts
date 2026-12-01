@@ -1,4 +1,4 @@
-import { CartItem, OrderItem, Product, ProductVariant, Review } from '../types';
+import { CartItem, OrderItem, PaymentMethod, Product, ProductVariant, Review } from '../types';
 import {
   calculateVariantUnitPrice,
   findVariantForColor,
@@ -20,10 +20,30 @@ export interface PromoValidationResult {
 }
 
 const TEN_PERCENT_CODES = new Set(['ONALAA10', 'CHOUF10', 'WELCOME10']);
+const ALLOWED_FIRESTORE_PAYMENT_METHODS = new Set<PaymentMethod>([
+  'cod',
+  'whish_money',
+  'store_pickup',
+  'omt_western_union',
+]);
+
+/**
+ * Normalizes paymentMethod to one of the four methods permitted by firestore.rules.
+ */
+export function sanitizeFirestorePaymentMethod(method: unknown): PaymentMethod {
+  if (
+    typeof method === 'string' &&
+    ALLOWED_FIRESTORE_PAYMENT_METHODS.has(method as PaymentMethod)
+  ) {
+    return method as PaymentMethod;
+  }
+  return 'store_pickup';
+}
 
 /**
  * Validates a promo code and calculates the USD discount based on current cart subtotal
- * and optional delivery fee.
+ * and optional delivery fee. Always maintains 0 <= discount <= subtotal so orders satisfy
+ * Firestore security rules cleanly.
  * - `ONALAA10` / `CHOUF10` / `WELCOME10`: 10% off subtotal
  * - `FREESHIP`: waives delivery fee (up to deliveryFee, or $3 estimate on Cart before zone selection)
  */
@@ -61,7 +81,7 @@ export function validateAndCalculatePromoDiscount(
       typeof deliveryFee === 'number' && Number.isFinite(deliveryFee) && deliveryFee >= 0
         ? deliveryFee
         : 3;
-    const discount = Math.min(safeSubtotal > 0 ? safeSubtotal + effectiveFee : effectiveFee, effectiveFee);
+    const discount = Math.min(safeSubtotal, effectiveFee);
     return {
       isValid: true,
       normalizedCode: code,

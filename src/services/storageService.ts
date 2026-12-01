@@ -16,8 +16,25 @@ import {
   upsertLocalServerOverlayRecord,
 } from './productFirestoreService';
 import { invalidateProductAutocompleteCache } from './productAutocompleteService';
-import { getAdminApiHeaders, restoreAdminApiSession } from './authService';
+import {
+  emitAdminSessionExpired,
+  getAdminApiHeaders,
+  getAdminApiToken,
+  restoreAdminApiSession,
+} from './authService';
 import { sanitizeProductId } from '../utils/adminProductFormHelpers';
+import {
+  PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
+  validateImageFile,
+} from '../utils/imageUploadHelpers';
+import {
+  executeProductImageUploadTransport,
+  UploadTransportResult,
+} from '../utils/productImageUploadTransport';
+import {
+  executeCatalogProductDeleteTransport,
+  executeCatalogProductSaveTransport,
+} from '../utils/catalogProductTransport';
 import {
   persistCategoryToCloud,
   removeCategoryFromCloud,
@@ -34,7 +51,14 @@ import {
   SafeStorageSetResult,
 } from '../utils/storageQuotaHelpers';
 import { optimizeUploadedImage } from '../utils/imageCompression';
-import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from '../utils/imageResolutionHelpers';
+import {
+  normalizeLocalAssetPath,
+  recoverProductLocalImages,
+} from '../utils/localAssetRecovery';
 import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
@@ -44,6 +68,7 @@ import { recordAdminActivity } from './activityLogService';
 import {
   addProductReviewPure,
   applyOrderStockDelta,
+  sanitizeFirestorePaymentMethod,
   stripUndefinedDeep,
 } from '../utils/checkoutHelpers';
 import { storefrontCache } from '../utils/storefrontCacheHelpers';
@@ -68,13 +93,17 @@ function getStorageItem(key: string): string | null {
 function setStorageItem(
   key: string,
   value: string,
-  onQuotaRecovery?: () => string | null
+  onQuotaRecovery?: () => string | string[] | null,
+  evictableKeys?: string[]
 ): SafeStorageSetResult {
   memoryStorageFallback.set(key, value);
   if (typeof window === 'undefined') {
     return { ok: true, recovered: false, persistedValue: value };
   }
-  const result = safeStorageSetItem(window.localStorage, key, value, { onQuotaRecovery });
+  const result = safeStorageSetItem(window.localStorage, key, value, {
+    ...(evictableKeys ? { evictableKeys } : {}),
+    onQuotaRecovery,
+  });
   if (result.ok) {
     quotaFallbackKeys.delete(key);
   } else {
@@ -214,28 +243,46 @@ export function getProducts(): Product[] {
     const parsed: Product[] = JSON.parse(raw);
     const existingIds = new Set(parsed.map((p) => p.id));
     const seedById = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
+    const cachedProducts = storefrontCache.readEntry<Product[]>('products')?.data;
+    const cachedById = new Map(
+      Array.isArray(cachedProducts) ? cachedProducts.map((p) => [p.id, p]) : []
+    );
     let changed = false;
     const merged = parsed.map((p) => {
       let nextProd = p;
-      if (Array.isArray(p.images)) {
-        const upgraded = p.images.map((img) => resolveFullResolutionImageUrl(img) || img);
-        if (upgraded.some((img, idx) => img !== p.images[idx])) {
+      const cachedMatch = cachedById.get(p.id);
+      if (
+        cachedMatch &&
+        Array.isArray(cachedMatch.images) &&
+        cachedMatch.images.length > 0 &&
+        (!Array.isArray(p.images) ||
+          p.images.length === 0 ||
+          p.images.every((img) => img === DEFAULT_FULL_RES_FALLBACK_IMAGE)) &&
+        cachedMatch.images.some((img) => img !== DEFAULT_FULL_RES_FALLBACK_IMAGE)
+      ) {
+        nextProd = {
+          ...nextProd,
+          images: cachedMatch.images,
+          ...(cachedMatch.colorImages && Object.keys(cachedMatch.colorImages).length > 0
+            ? { colorImages: cachedMatch.colorImages }
+            : {}),
+        };
+      }
+      if (Array.isArray(nextProd.images)) {
+        const upgraded = nextProd.images.map((img) => resolveFullResolutionImageUrl(img) || img);
+        if (upgraded.some((img, idx) => img !== nextProd.images[idx])) {
           changed = true;
           nextProd = { ...nextProd, images: upgraded };
         }
       }
-      const seedMatch = seedById.get(p.id);
-      const matchesSeedMedia =
-        seedMatch &&
-        resolveFullResolutionImageUrl(nextProd.images?.[0] || '') ===
-          resolveFullResolutionImageUrl(seedMatch.images?.[0] || '');
-      if (
-        matchesSeedMedia &&
-        seedMatch?.colorImages &&
-        (!nextProd.colorImages || Object.keys(nextProd.colorImages).length === 0)
-      ) {
+      const recovered = recoverProductLocalImages(
+        nextProd,
+        seedById.get(p.id),
+        DEFAULT_FULL_RES_FALLBACK_IMAGE
+      );
+      if (recovered.changed) {
         changed = true;
-        nextProd = { ...nextProd, colorImages: seedMatch.colorImages };
+        nextProd = recovered.product;
       }
       return nextProd;
     });
@@ -252,7 +299,12 @@ export function getProducts(): Product[] {
       }
     }
     if (changed) {
-      saveProducts(filteredMerged);
+      setStorageItem(
+        KEYS.PRODUCTS,
+        JSON.stringify(filteredMerged),
+        () => compactProductsProgressively(filteredMerged),
+        [...LEGACY_EVICTABLE_KEYS, 'arnaout_storefront_cache_v1_offers']
+      );
     }
     return filteredMerged;
   } catch {
@@ -264,7 +316,8 @@ export function saveProducts(products: Product[]): void {
   setStorageItem(
     KEYS.PRODUCTS,
     JSON.stringify(products),
-    () => compactProductsProgressively(products)
+    () => compactProductsProgressively(products),
+    [...LEGACY_EVICTABLE_KEYS, 'arnaout_storefront_cache_v1_offers']
   );
   // Also evict derived offers key before failing if primary products key is under pressure
   if (quotaFallbackKeys.has(KEYS.PRODUCTS) && typeof window !== 'undefined') {
@@ -304,39 +357,114 @@ async function persistProductToServer(
   if (typeof fetch === 'undefined' || typeof window === 'undefined') {
     return { ok: false, errorMessage: 'Browser environment unavailable.' };
   }
-  const sendRequest = () =>
-    fetch(`/api/catalog/products/${encodeURIComponent(product.id)}`, {
-      method: 'PUT',
-      headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
-      body: JSON.stringify({ product, syncedToFirestore }),
-    });
+  return executeCatalogProductSaveTransport({
+    product,
+    syncedToFirestore,
+    hasAdminToken: () => Boolean(getAdminApiToken()),
+    ensureAdminSession: restoreAdminApiSession,
+    onSessionExpired: () => emitAdminSessionExpired('server_401'),
+    getHeaders: getAdminApiHeaders,
+  });
+}
 
+export type UploadedCatalogImageResult = UploadTransportResult;
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
   try {
-    let response = await sendRequest();
-    if (response.status === 401) {
-      const restored = await restoreAdminApiSession();
-      if (restored.authenticated) {
-        response = await sendRequest();
-      }
+    const mime = match[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
     }
-    const payload = (await response.json().catch(() => ({}))) as {
-      success?: boolean;
-      error?: string;
-    };
-    if (!response.ok || payload.success !== true) {
-      return {
-        ok: false,
-        errorMessage: payload.error || `Server returned status ${response.status}`,
-      };
-    }
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      errorMessage: err instanceof Error ? err.message : 'Network error saving catalog product.',
-    };
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
   }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to encode image file as Data URL.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read image bytes.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function uploadProductImageFile(
+  file: File
+): Promise<UploadedCatalogImageResult> {
+  const validation = validateImageFile(file, PRODUCT_UPLOAD_MAX_IMAGE_SIZE);
+  if (!validation.valid) {
+    throw new Error(validation.error || 'Invalid product image file.');
+  }
+
+  let uploadBlob: Blob = file;
+  let uploadFileName = file.name || 'product-image.jpg';
+
+  // Downscale images larger than 800KB client-side cleanly for fast, proxy-resilient uploads
+  if (file.size > 800 * 1024 && typeof document !== 'undefined') {
+    try {
+      const optimizedDataUrl = await optimizeUploadedImage(file, {
+        maxDimension: 1800,
+        maxDataUrlLength: 900_000,
+        initialQuality: 0.88,
+        preserveOriginal: false,
+      });
+      const converted = dataUrlToBlob(optimizedDataUrl);
+      if (converted && converted.size > 0 && converted.size < file.size) {
+        uploadBlob = converted;
+        if (
+          converted.type === 'image/jpeg' &&
+          !uploadFileName.toLowerCase().endsWith('.jpg') &&
+          !uploadFileName.toLowerCase().endsWith('.jpeg')
+        ) {
+          uploadFileName = uploadFileName.replace(/\.[^.]+$/, '') + '.jpg';
+        }
+      }
+    } catch {
+      // Fall back to uploading original File bytes directly
+    }
+  }
+
+  return executeProductImageUploadTransport({
+    uploadBlob,
+    uploadFileName,
+    hasAdminToken: () => Boolean(getAdminApiToken()),
+    ensureAdminSession: restoreAdminApiSession,
+    onSessionExpired: () => emitAdminSessionExpired('server_401'),
+    getHeaders: getAdminApiHeaders,
+    blobToDataUrl,
+    buildOfflineInlineFallback: async () => {
+      const compactDataUrl = await optimizeUploadedImage(file, {
+        maxDimension: 1200,
+        maxDataUrlLength: 160_000,
+        initialQuality: 0.82,
+        preserveOriginal: false,
+      });
+      const mimeMatch = compactDataUrl.match(/^data:([^;]+);base64,/);
+      const mimeType = mimeMatch?.[1] || 'image/jpeg';
+      console.warn(
+        'Server media upload unreachable; using compacted Firestore-safe inline image fallback.'
+      );
+      return {
+        url: compactDataUrl,
+        fileName: uploadFileName,
+        mimeType,
+        sizeBytes: compactDataUrl.length,
+        storageMode: 'inline_fallback',
+      };
+    },
+  });
 }
 
 async function deleteProductFromServer(
@@ -345,38 +473,13 @@ async function deleteProductFromServer(
   if (typeof fetch === 'undefined' || typeof window === 'undefined') {
     return { ok: false, errorMessage: 'Browser environment unavailable.' };
   }
-  const sendRequest = () =>
-    fetch(`/api/catalog/products/${encodeURIComponent(productId)}`, {
-      method: 'DELETE',
-      headers: getAdminApiHeaders(),
-      credentials: 'same-origin',
-    });
-
-  try {
-    let response = await sendRequest();
-    if (response.status === 401) {
-      const restored = await restoreAdminApiSession();
-      if (restored.authenticated) {
-        response = await sendRequest();
-      }
-    }
-    const payload = (await response.json().catch(() => ({}))) as {
-      success?: boolean;
-      error?: string;
-    };
-    if (!response.ok || payload.success !== true) {
-      return {
-        ok: false,
-        errorMessage: payload.error || `Server returned status ${response.status}`,
-      };
-    }
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      errorMessage: err instanceof Error ? err.message : 'Network error deleting catalog product.',
-    };
-  }
+  return executeCatalogProductDeleteTransport({
+    productId,
+    hasAdminToken: () => Boolean(getAdminApiToken()),
+    ensureAdminSession: restoreAdminApiSession,
+    onSessionExpired: () => emitAdminSessionExpired('server_401'),
+    getHeaders: getAdminApiHeaders,
+  });
 }
 
 function applyLocalProductSave(product: Product): { normalized: Product; existing?: Product } {
@@ -751,6 +854,7 @@ export function getMarketingVideos(): MarketingVideo[] {
     const parsed: MarketingVideo[] = JSON.parse(raw);
     return parsed.map((v) => ({
       ...v,
+      videoUrl: normalizeLocalAssetPath(v.videoUrl) || v.videoUrl,
       thumbnail: resolveFullResolutionImageUrl(v.thumbnail) || v.thumbnail,
     }));
   } catch {
@@ -828,12 +932,7 @@ export function createOrder(orderData: Omit<Order, 'id' | 'orderDate' | 'statusH
         deliveryFee: newOrder.deliveryFee,
         total: newOrder.total,
         currency: newOrder.currency,
-        paymentMethod:
-          newOrder.paymentMethod === 'cod'
-            ? 'cod'
-            : newOrder.paymentMethod === 'whish_money'
-            ? 'whish_money'
-            : 'store_pickup',
+        paymentMethod: sanitizeFirestorePaymentMethod(newOrder.paymentMethod),
         paymentStatus: newOrder.paymentStatus,
         status: newOrder.status,
         orderDate: newOrder.orderDate,

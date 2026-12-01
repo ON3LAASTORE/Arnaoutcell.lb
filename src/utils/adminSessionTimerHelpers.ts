@@ -3,7 +3,7 @@ export const ADMIN_SESSION_WARNING_MS = 2 * 60 * 1000; // Warn during final 2 mi
 export const ADMIN_ACTIVITY_THROTTLE_MS = 1000;
 export const ADMIN_LAST_ACTIVITY_STORAGE_KEY = 'arnaout_admin_last_activity';
 
-export type AdminLogoutReason = 'manual' | 'inactivity';
+export type AdminLogoutReason = 'manual' | 'inactivity' | 'session_expired';
 
 export interface AdminSessionTimerInput {
   lastActivityAt: number;

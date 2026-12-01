@@ -40,7 +40,10 @@ export const CartPage: React.FC = () => {
     }
   };
 
-  const finalTotal = Math.max(0, cartSubtotal - cartDiscount);
+  const normalizedPromo = promoCode ? promoCode.trim().toUpperCase() : '';
+  const isFreeShippingPromo = normalizedPromo === 'FREESHIP';
+  const effectiveMerchDiscount = isFreeShippingPromo ? 0 : cartDiscount;
+  const finalTotal = Math.max(0, cartSubtotal - effectiveMerchDiscount);
 
   if (cart.length === 0) {
     return (
@@ -107,7 +110,7 @@ export const CartPage: React.FC = () => {
                           height={80}
                           responsiveSizes="80px"
                           priority={idx < 2}
-                          loading="lazy"
+                          loading={idx < 2 ? 'eager' : 'lazy'}
                           wrapperClassName="w-20 h-20 rounded-2xl overflow-hidden bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] flex-shrink-0"
                           className="w-full h-full object-cover"
                         />
@@ -256,21 +259,27 @@ export const CartPage: React.FC = () => {
                   <span className="font-bold">${cartSubtotal} USD</span>
                 </div>
 
-                {cartDiscount > 0 && (
+                {effectiveMerchDiscount > 0 && (
                   <div className="flex justify-between text-[#16A34A] dark:text-emerald-400 font-bold">
                     <span>
                       {lang === 'ar' ? 'قيمة الخصم' : 'Discount Applied'}
                       {promoCode ? ` (${promoCode})` : ''}:
                     </span>
-                    <span>-${cartDiscount} USD</span>
+                    <span>-${effectiveMerchDiscount} USD</span>
                   </div>
                 )}
 
                 <div className="flex justify-between text-[#64748B] dark:text-slate-400">
                   <span>{t.deliveryFee}</span>
-                  <span className="text-[11px] font-semibold text-[#007AFF] dark:text-[#38BDF8]">
-                    {lang === 'ar' ? 'يُحسب عند اختيار المنطقة' : 'Calculated at Checkout'}
-                  </span>
+                  {isFreeShippingPromo ? (
+                    <span className="text-[11px] font-bold text-[#16A34A] dark:text-emerald-400">
+                      {lang === 'ar' ? 'مجاني عند التثبيت (FREESHIP)' : 'FREE at Checkout (FREESHIP)'}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[#007AFF] dark:text-[#38BDF8]">
+                      {lang === 'ar' ? 'يُحسب عند اختيار المنطقة' : 'Calculated at Checkout'}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -291,7 +300,7 @@ export const CartPage: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    const url = generateWhatsAppOrderUrl({ items: cart, discount: cartDiscount, total: finalTotal });
+                    const url = generateWhatsAppOrderUrl({ items: cart, discount: effectiveMerchDiscount, total: finalTotal });
                     openExternalUrl(url);
                   }}
                   className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-50 via-green-50 to-emerald-100 hover:from-emerald-100 hover:to-green-100 dark:from-emerald-950/40 dark:via-emerald-900/40 dark:to-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-sm hover:shadow-md hover:shadow-emerald-500/20 group active:scale-98"
