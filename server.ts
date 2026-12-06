@@ -82,6 +82,11 @@ import {
   validateUploadedImageBuffer,
 } from './src/utils/catalogMediaServerHelpers';
 import {
+  listCatalogMediaFiles,
+  reconcileCatalogStoreWithDiskMedia,
+  resolveCatalogProductAliasId,
+} from './src/utils/catalogRecoveryHelpers';
+import {
   buildRouteSeoMetadata,
   parseDynamicNavigationLocation,
   parseProductDeepLink,
@@ -453,11 +458,19 @@ function saveCatalogStore(state: CatalogStoreState): boolean {
 
 const catalogStore: CatalogStoreState = loadCatalogStore();
 const initialInlineRecovery = recoverCatalogStoreInlineMedia(catalogStore, CATALOG_MEDIA_DIR);
-if (initialInlineRecovery.recoveredCount > 0) {
+const diskMediaRecovery = reconcileCatalogStoreWithDiskMedia(catalogStore, CATALOG_MEDIA_DIR);
+if (initialInlineRecovery.recoveredCount > 0 || diskMediaRecovery.changed) {
   saveCatalogStore(catalogStore);
-  console.info(
-    `Recovered ${initialInlineRecovery.recoveredCount} inline product image(s) to .catalog_media for: ${initialInlineRecovery.updatedProductIds.join(', ')}`
-  );
+  if (initialInlineRecovery.recoveredCount > 0) {
+    console.info(
+      `Recovered ${initialInlineRecovery.recoveredCount} inline product image(s) to .catalog_media for: ${initialInlineRecovery.updatedProductIds.join(', ')}`
+    );
+  }
+  if (diskMediaRecovery.changed) {
+    console.info(
+      `Reconciled disk catalog media (.catalog_media): added=[${diskMediaRecovery.addedIds.join(', ')}], repaired=[${diskMediaRecovery.repairedIds.join(', ')}]`
+    );
+  }
 }
 
 async function startServer() {
@@ -2401,6 +2414,73 @@ async function startServer() {
   // =========================================================================
   // 3b. PERSISTENT CATALOG PRODUCTS & MEDIA UPLOAD API
   // =========================================================================
+  let cachedStorageAvailability: { bucket: string; available: boolean; checkedAt: number } | null = null;
+
+  app.get('/api/catalog/storage-status', requireAdminAuth, async (_req: Request, res: Response) => {
+    let bucket = process.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || '';
+    if (!bucket) {
+      try {
+        const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+        const cfg = JSON.parse(cfgRaw) as { storageBucket?: string };
+        if (typeof cfg?.storageBucket === 'string') {
+          bucket = cfg.storageBucket.trim();
+        }
+      } catch {
+        // Ignore config read errors
+      }
+    }
+
+    if (!bucket) {
+      res.json({ success: true, available: false, bucket: '' });
+      return;
+    }
+
+    const now = Date.now();
+    if (
+      cachedStorageAvailability &&
+      cachedStorageAvailability.bucket === bucket &&
+      now - cachedStorageAvailability.checkedAt < 60_000
+    ) {
+      res.json({
+        success: true,
+        available: cachedStorageAvailability.available,
+        bucket,
+      });
+      return;
+    }
+
+    let available = false;
+    try {
+      const probeRes = await fetch(
+        `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`,
+        { method: 'GET', signal: AbortSignal.timeout(2000) }
+      );
+      available = probeRes.status !== 404;
+    } catch {
+      available = false;
+    }
+
+    cachedStorageAvailability = { bucket, available, checkedAt: now };
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, available, bucket });
+  });
+
+  app.get('/api/catalog/media', requireAdminAuth, (req: Request, res: Response) => {
+    const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
+    if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
+      res.status(403).json({
+        success: false,
+        error: 'Insufficient permissions to browse uploaded catalog media.',
+      });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      files: listCatalogMediaFiles(CATALOG_MEDIA_DIR),
+    });
+  });
+
   app.get('/api/catalog/media/:filename', (req: Request, res: Response) => {
     const resolved = resolveExistingCatalogMediaPath(
       CATALOG_MEDIA_DIR,
@@ -2818,8 +2898,9 @@ async function startServer() {
   };
 
   const findCatalogProductForSeo = async (idOrSku: string): Promise<Product | undefined> => {
-    const clean = idOrSku.trim();
-    if (!clean) return undefined;
+    const rawClean = idOrSku.trim();
+    if (!rawClean) return undefined;
+    const clean = resolveCatalogProductAliasId(rawClean);
     const lower = clean.toLowerCase();
     const deletedSet = new Set(catalogStore.deletedIds);
 

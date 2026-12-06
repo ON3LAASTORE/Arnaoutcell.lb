@@ -12,6 +12,7 @@ import { Product, ProductVariant } from '../types';
 import { injectProductJsonLdSchema } from '../utils/productJsonLdInjector';
 import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
+import { resolveCatalogProductAliasId } from '../utils/catalogMergeHelpers';
 
 export const ProductDetailPage: React.FC = () => {
   const {
@@ -41,15 +42,19 @@ export const ProductDetailPage: React.FC = () => {
 
   const [cloudResolvedProduct, setCloudResolvedProduct] = useState<Product | null>(null);
   const [settledProductId, setSettledProductId] = useState<string | null>(null);
-  const cachedMatch = selectedProductId
-    ? products.find((p) => p.id === selectedProductId)
+  const canonicalSelectedId = selectedProductId
+    ? resolveCatalogProductAliasId(selectedProductId)
+    : undefined;
+  const cachedMatch = canonicalSelectedId
+    ? products.find((p) => p.id === canonicalSelectedId || p.id === selectedProductId)
     : undefined;
   const activeCloudMatch =
-    cloudResolvedProduct && cloudResolvedProduct.id === selectedProductId
+    cloudResolvedProduct &&
+    (cloudResolvedProduct.id === canonicalSelectedId || cloudResolvedProduct.id === selectedProductId)
       ? cloudResolvedProduct
       : null;
   const isResolvingCloud = Boolean(
-    selectedProductId &&
+    canonicalSelectedId &&
       !cachedMatch &&
       !activeCloudMatch &&
       settledProductId !== selectedProductId
@@ -72,6 +77,7 @@ export const ProductDetailPage: React.FC = () => {
   useEffect(() => {
     let active = true;
     const targetId = selectedProductId?.trim();
+    const resolvedTargetId = targetId ? resolveCatalogProductAliasId(targetId) : '';
     if (!targetId) {
       setCloudResolvedProduct(null);
       setSettledProductId(null);
@@ -79,7 +85,9 @@ export const ProductDetailPage: React.FC = () => {
       return;
     }
 
-    const inCache = productsRef.current.find((p) => p.id === targetId);
+    const inCache = productsRef.current.find(
+      (p) => p.id === resolvedTargetId || p.id === targetId
+    );
     if (inCache) {
       setCloudResolvedProduct(null);
       setSettledProductId(targetId);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { saveProductAsync, deleteProductAsync, getOrders } from '../../services/storageService';
@@ -22,6 +22,8 @@ import {
   setPrimaryGalleryImage,
 } from '../../utils/productMediaHelpers';
 import { cleanupRemovedProductMedia } from '../../services/productMediaService';
+import { mapUploadedImageUrlToProductDocument } from '../../services/productFirestoreService';
+import { mapUploadedImageUrlToProductImages } from '../../utils/firebaseStorageUploadHelpers';
 
 export const AdminInventory: React.FC = () => {
   const { lang, products, brands, refreshData } = useShop();
@@ -42,11 +44,25 @@ export const AdminInventory: React.FC = () => {
   const [subscriptions, setSubscriptions] = useState<StockNotificationRecord[]>([]);
   const [dispatchLogs, setDispatchLogs] = useState<RestockDispatchLogEntry[]>([]);
   const [photoModalProduct, setPhotoModalProduct] = useState<Product | null>(null);
+  const photoModalProductRef = useRef<Product | null>(null);
+  photoModalProductRef.current = photoModalProduct;
   const [photoModalImages, setPhotoModalImages] = useState<string[]>([]);
+  const photoModalImagesRef = useRef<string[]>([]);
+  photoModalImagesRef.current = photoModalImages;
   const [photoModalNewUrl, setPhotoModalNewUrl] = useState('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSavingPhotos, setIsSavingPhotos] = useState(false);
   const [photoModalError, setPhotoModalError] = useState('');
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadNotificationsOverview = useCallback(async () => {
     try {
@@ -105,7 +121,13 @@ export const AdminInventory: React.FC = () => {
       } else {
         setFeedback(`Updated stock for ${product.name} to ${newStock} units`);
       }
-      setTimeout(() => setFeedback(''), 5000);
+      if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedback('');
+        feedbackTimerRef.current = null;
+      }, 5000);
     } catch (err) {
       setInventoryError(
         err instanceof Error
@@ -155,7 +177,13 @@ export const AdminInventory: React.FC = () => {
         ? `تم حذف الصنف "${target.nameAr || target.name}" من المخزون وقاعدة البيانات.`
         : `Deleted inventory item "${target.name}" from stock & catalog.`
     );
-    setTimeout(() => setFeedback(''), 5000);
+    if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback('');
+      feedbackTimerRef.current = null;
+    }, 5000);
   };
 
   const openPhotoModal = (product: Product) => {
@@ -208,7 +236,13 @@ export const AdminInventory: React.FC = () => {
           ? `تم تحديث صور "${updatedProduct.nameAr || updatedProduct.name}" بنجاح.`
           : `Updated photos for "${updatedProduct.name}" permanently.`
       );
-      setTimeout(() => setFeedback(''), 5000);
+      if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedback('');
+        feedbackTimerRef.current = null;
+      }, 5000);
     } catch (err) {
       setPhotoModalError(
         err instanceof Error ? err.message : 'Unable to save product photos.'
@@ -250,7 +284,13 @@ export const AdminInventory: React.FC = () => {
         ? `تم تصدير تقرير المخزون (${filtered.length} منتج) إلى ${filename}.`
         : `Exported inventory CSV (${filtered.length} SKU row(s)) to ${filename}.`
     );
-    setTimeout(() => setFeedback(''), 5000);
+    if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback('');
+      feedbackTimerRef.current = null;
+    }, 5000);
   };
 
   return (
@@ -770,17 +810,37 @@ export const AdminInventory: React.FC = () => {
             <ProductImageUploader
               title={
                 lang === 'ar'
-                  ? 'رفع صورة جديدة (JPG, PNG, WebP)'
-                  : 'Upload Photo (JPG, PNG, WebP)'
+                  ? 'رفع صورة جديدة إلى Firebase Storage (JPG, PNG, WebP)'
+                  : 'Upload Photo to Firebase Storage (JPG, PNG, WebP)'
               }
-              uploadMode="server"
+              lang={lang === 'ar' ? 'ar' : 'en'}
+              uploadMode="firebase"
+              productId={photoModalProduct?.id}
               resetAfterUpload={true}
               onUploadingChange={setIsUploadingPhoto}
-              onImageConverted={(uploadedUrl) =>
-                setPhotoModalImages((prev) =>
-                  prev.includes(uploadedUrl) ? prev : [...prev, uploadedUrl]
-                )
-              }
+              onImageConverted={async (uploadedUrl, _fileName, meta) => {
+                const nextImages = mapUploadedImageUrlToProductImages(
+                  photoModalImagesRef.current,
+                  uploadedUrl,
+                  { setAsPrimary: meta?.setAsPrimary }
+                );
+                photoModalImagesRef.current = nextImages;
+                setPhotoModalImages(nextImages);
+
+                const activeModalProduct = photoModalProductRef.current;
+                if (activeModalProduct) {
+                  const mapped = await mapUploadedImageUrlToProductDocument(
+                    { ...activeModalProduct, images: nextImages },
+                    uploadedUrl,
+                    { setAsPrimary: meta?.setAsPrimary }
+                  );
+                  photoModalProductRef.current = mapped.product;
+                  photoModalImagesRef.current = mapped.product.images;
+                  setPhotoModalProduct(mapped.product);
+                  setPhotoModalImages(mapped.product.images);
+                  refreshData();
+                }
+              }}
             />
 
             <div className="flex gap-2">

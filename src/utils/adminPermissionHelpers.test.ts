@@ -15,6 +15,7 @@ import {
   resolveDefaultPermissionsForRole,
   resolvePortalDirectoryUser,
   resolvePortalUserEmailFromUsername,
+  shouldAttemptFirebaseEmailPasswordSignIn,
 } from './adminPermissionHelpers';
 
 test('resolvePortalDirectoryUser recognizes Alaa (case-insensitive) as Super Admin with full_stock', () => {
@@ -152,5 +153,13 @@ test('hasSuperAdminFullStockProfile enforces both role == super_admin and full_s
   assert.equal(upgradedStaleAdmin.role, 'super_admin');
   assert.equal(upgradedStaleAdmin.permissions?.includes('full_stock'), true);
   assert.equal(upgradedStaleAdmin.permissions?.includes('full_admin'), true);
+});
+
+test('shouldAttemptFirebaseEmailPasswordSignIn skips local portal usernames and allows explicit emails', () => {
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('admin'), false);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('Alaa'), false);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn(''), false);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('optimatech.lb@gmail.com'), true);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn(' admin@arnaoutcell.com '), true);
 });
 

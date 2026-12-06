@@ -80,7 +80,7 @@ export const CheckoutPage: React.FC = () => {
   if (cart.length === 0) {
     return (
       <div className="py-24 bg-[#F5F8FC] dark:bg-[#0A0F1D] text-center min-h-[60vh] flex flex-col items-center justify-center">
-        <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC] mb-2">{t.emptyCart}</h2>
+        <h1 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC] mb-2">{t.emptyCart}</h1>
         <button
           onClick={() => setCurrentView('products')}
           className="px-6 py-2.5 rounded-xl bg-[#007AFF] text-white font-bold text-xs hover:bg-[#0066D6] cursor-pointer"
@@ -150,7 +150,7 @@ export const CheckoutPage: React.FC = () => {
           fullName: fullName.trim(),
           phone: phone.trim(),
           ...(trimmedAlternate ? { alternatePhone: trimmedAlternate } : {}),
-          cityArea: lang === 'ar' ? selectedZone.nameAr : selectedZone.nameEn,
+          cityArea: lang === 'ar' ? selectedZone?.nameAr || '' : selectedZone?.nameEn || '',
           addressLine: addressLine.trim(),
           ...(trimmedNotes ? { notes: trimmedNotes } : {}),
         },
@@ -185,7 +185,7 @@ export const CheckoutPage: React.FC = () => {
       customer: {
         fullName,
         phone,
-        cityArea: lang === 'ar' ? selectedZone.nameAr : selectedZone.nameEn,
+        cityArea: lang === 'ar' ? selectedZone?.nameAr || '' : selectedZone?.nameEn || '',
         addressLine: addressLine || 'Delivery Across Lebanon',
       },
       items: cart,

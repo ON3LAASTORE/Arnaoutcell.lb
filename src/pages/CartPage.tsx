@@ -52,7 +52,7 @@ export const CartPage: React.FC = () => {
           <div className="w-20 h-20 rounded-full bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] flex items-center justify-center mx-auto text-[#64748B] dark:text-slate-400">
             <ShoppingBag className="w-10 h-10" />
           </div>
-          <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC]">{t.emptyCart}</h2>
+          <h1 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC]">{t.emptyCart}</h1>
           <p className="text-xs text-[#64748B] dark:text-slate-400">{t.emptyCartSub}</p>
           <button
             onClick={() => setCurrentView('products')}

@@ -1,5 +1,435 @@
 [
   {
+    "id": "audit-1796578670076-7jzlbc",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T17:37:50.075Z"
+  },
+  {
+    "id": "audit-1796578645607-2ggygx",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T17:37:25.607Z"
+  },
+  {
+    "id": "audit-1796578623410-kg5px6",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T17:37:03.410Z"
+  },
+  {
+    "id": "audit-1796572151801-1agbk0",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:49:11.801Z"
+  },
+  {
+    "id": "audit-1796570295310-84gjky",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Verification Upload Item",
+    "titleAr": "تم حذف المنتج: Verification Upload Item",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Verification Upload Item (prod-1796570293352)",
+    "details": "Removed Apple item ($89) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:18:15.310Z"
+  },
+  {
+    "id": "audit-1796570293586-5xrpm0",
+    "action": "product_created",
+    "titleEn": "Added new product: Verification Upload Item",
+    "titleAr": "تمت إضافة منتج جديد: Verification Upload Item",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Verification Upload Item (prod-1796570293352)",
+    "details": "Brand: Apple • Category: Phones • Price: $89 • Stock: 15",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:18:13.586Z"
+  },
+  {
+    "id": "audit-1796570261862-5sswqb",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:17:41.862Z"
+  },
+  {
+    "id": "audit-1796570210249-6b6xti",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:16:50.249Z"
+  },
+  {
+    "id": "audit-1796570156688-kpyn1p",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:15:56.688Z"
+  },
+  {
+    "id": "audit-1796570102222-4bfxlw",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:15:02.222Z"
+  },
+  {
+    "id": "audit-1796569940669-n8duea",
+    "action": "product_updated",
+    "titleEn": "Updated product: Samsung Galaxy S26 Ultra",
+    "titleAr": "تم تحديث المنتج: Samsung Galaxy S26 Ultra",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Samsung Galaxy S26 Ultra (prod-1795961457069)",
+    "details": "Modified specifications/media for Samsung item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:12:20.669Z"
+  },
+  {
+    "id": "audit-1796569645320-dl9pyf",
+    "action": "product_updated",
+    "titleEn": "Updated product: Yesido VC12 Tire Inflator Air Pump",
+    "titleAr": "تم تحديث المنتج: Yesido VC12 Tire Inflator Air Pump",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Yesido VC12 Tire Inflator Air Pump (prod-1796117547754)",
+    "details": "Modified specifications/media for YESIDO item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:07:25.320Z"
+  },
+  {
+    "id": "audit-1796569635949-1hq8pr",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:07:15.949Z"
+  },
+  {
+    "id": "audit-1796569576166-98w7ic",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-06T15:06:16.166Z"
+  },
+  {
+    "id": "audit-1796569495741-uan2ry",
+    "action": "product_updated",
+    "titleEn": "Updated product: TAB 7 (new)",
+    "titleAr": "تم تحديث المنتج: oteeto TAB 7 TABLET (new)",
+    "category": "catalog",
+    "severity": "info",
+    "target": "TAB 7 (new) (prod-1796368442358)",
+    "details": "Modified specifications/media for Oteeto item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:04:55.741Z"
+  },
+  {
+    "id": "audit-1796569298039-qonv1k",
+    "action": "product_updated",
+    "titleEn": "Updated product: K6 TABLET KIDS",
+    "titleAr": "تم تحديث المنتج: K6KIDS TABLET",
+    "category": "catalog",
+    "severity": "info",
+    "target": "K6 TABLET KIDS (prod-1796367842529)",
+    "details": "Modified specifications/media for Oteeto item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T15:01:38.039Z"
+  },
+  {
+    "id": "audit-1796569058718-mcnh7p",
+    "action": "product_updated",
+    "titleEn": "Updated product: Apple iPhone Duo",
+    "titleAr": "تم تحديث المنتج: Apple iPhone Duo",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Apple iPhone Duo (prod-1796124279103)",
+    "details": "Modified specifications/media for Apple item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T14:57:38.718Z"
+  },
+  {
+    "id": "audit-1796568772475-3j1bdf",
+    "action": "product_updated",
+    "titleEn": "Updated product: TAB 4",
+    "titleAr": "تم تحديث المنتج: TAB4 TABLET",
+    "category": "catalog",
+    "severity": "info",
+    "target": "TAB 4 (prod-1796372305016)",
+    "details": "Modified specifications/media for Oteeto item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-06T14:52:52.474Z"
+  },
+  {
+    "id": "audit-1796371702456-5t08g4",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-04T08:08:22.456Z"
+  },
+  {
+    "id": "audit-1796371612163-obv622",
+    "action": "product_updated",
+    "titleEn": "Updated product: 9 IN 1 HUB DOCKING STATION",
+    "titleAr": "تم تحديث المنتج: 9 IN 1 HUB DOCKING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "9 IN 1 HUB DOCKING STATION (prod-1796073864112)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-04T08:06:52.163Z"
+  },
+  {
+    "id": "audit-1796371607443-orh08y",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-04T08:06:47.443Z"
+  },
+  {
+    "id": "audit-1796371566230-bs3xrh",
+    "action": "product_updated",
+    "titleEn": "Updated product: Apple iPhone Duo",
+    "titleAr": "تم تحديث المنتج: Apple iPhone Duo",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Apple iPhone Duo (prod-1796124279103)",
+    "details": "Modified specifications/media for Apple item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-04T08:06:06.230Z"
+  },
+  {
+    "id": "audit-1796371386029-jn4cg2",
+    "action": "product_updated",
+    "titleEn": "Updated product: 9 IN 1 HUB DOCKING STATION",
+    "titleAr": "تم تحديث المنتج: 9 IN 1 HUB DOCKING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "9 IN 1 HUB DOCKING STATION (prod-1796073864112)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-04T08:03:06.029Z"
+  },
+  {
+    "id": "audit-1796371372467-dqebus",
+    "action": "product_updated",
+    "titleEn": "Updated product: 9 IN 1 HUB DOCKING STATION",
+    "titleAr": "تم تحديث المنتج: 9 IN 1 HUB DOCKING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "9 IN 1 HUB DOCKING STATION (prod-1796073864112)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-04T08:02:52.467Z"
+  },
+  {
     "id": "audit-1796116720474-32dspk",
     "action": "product_updated",
     "titleEn": "Updated product: Linz OWS Earbuds - Black",

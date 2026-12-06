@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDynamicNavigationPath,
   buildProductMetaDescription,
   buildRouteSeoMetadata,
+  parseDynamicNavigationLocation,
   parseProductDeepLink,
   resolveDynamicOgImage,
   truncateMetaDescription,
@@ -268,4 +270,39 @@ test('buildRouteSeoMetadata enforces robots noindex on private views and clean c
   assert.equal(categorySeo.robots, 'index, follow');
   assert.ok(categorySeo.metaDescription.length <= 160);
   assert.ok(categorySeo.metaDescription.includes(INITIAL_CATEGORIES[0].name));
+});
+
+test('parseDynamicNavigationLocation and buildRouteSeoMetadata resolve /policy-warranty cleanly in EN and AR', () => {
+  const parsed = parseDynamicNavigationLocation({ pathname: '/policy-warranty' });
+  assert.equal(parsed.view, 'policy-warranty');
+  assert.equal(buildDynamicNavigationPath({ currentView: 'policy-warranty' }), '/policy-warranty');
+
+  const origin = 'https://onalaastore.example.com';
+  const enSeo = buildRouteSeoMetadata({
+    currentView: 'policy-warranty',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(enSeo.pageTitle, 'Official Warranty Policy | ON ALAA STORE');
+  assert.equal(enSeo.canonicalUrl, `${origin}/policy-warranty`);
+
+  const arSeo = buildRouteSeoMetadata({
+    currentView: 'policy-warranty',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'ar',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(arSeo.pageTitle, 'سياسة الكفالة والضمان الرسمي | ON ALAA STORE');
+
+  const shippingParsed = parseDynamicNavigationLocation({ pathname: '/policy-shipping' });
+  assert.equal(shippingParsed.view, 'policy-delivery');
 });

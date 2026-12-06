@@ -6,6 +6,7 @@ import {
   resolveSchemaUrl,
   selectInventoryProductsForSchema,
 } from './seoSchemaHelpers';
+import { parseSharedWishlistLocation } from './wishlistHelpers';
 
 export interface RouteSeoMetadataParams {
   currentView: string;
@@ -36,6 +37,8 @@ export interface ParsedNavigationRoute {
   brandName: string | null;
   searchQuery: string;
   collectionPreset: ProductCollectionPreset;
+  sharedWishlistId?: string | null;
+  sharedWishlistItems?: string | null;
   lang?: Language;
 }
 
@@ -159,6 +162,7 @@ const KNOWN_POLICY_VIEWS = new Set([
   'policy-privacy',
   'policy-returns',
   'policy-delivery',
+  'policy-warranty',
 ]);
 
 const KNOWN_DIRECT_PATH_VIEWS = new Set([
@@ -190,6 +194,8 @@ export function buildDynamicNavigationPath(params: {
   brandName?: string | null;
   searchQuery?: string;
   collectionPreset?: ProductCollectionPreset;
+  sharedWishlistId?: string | null;
+  sharedWishlistItems?: string | null;
   includeDetailQueryParams?: boolean;
 }): string {
   const view = (params.currentView || 'home').trim();
@@ -225,6 +231,18 @@ export function buildDynamicNavigationPath(params: {
 
     const queryStr = qs.toString();
     return queryStr ? `${basePath}?${queryStr}` : basePath;
+  }
+
+  if (view === 'wishlist') {
+    const qs = new URLSearchParams();
+    if (params.sharedWishlistId?.trim()) {
+      qs.set('share', params.sharedWishlistId.trim());
+    }
+    if (params.sharedWishlistItems?.trim()) {
+      qs.set('items', params.sharedWishlistItems.trim());
+    }
+    const queryStr = qs.toString();
+    return queryStr ? `/wishlist?${queryStr}` : '/wishlist';
   }
 
   if (KNOWN_DIRECT_PATH_VIEWS.has(view) || KNOWN_POLICY_VIEWS.has(view)) {
@@ -340,7 +358,15 @@ export function parseDynamicNavigationLocation(locationLike: {
     };
   }
 
-  const singleSegment = normalizedPath.replace(/^\//, '').toLowerCase();
+  const sharedWishlist = parseSharedWishlistLocation({
+    search: rawSearch,
+    hash: rawHash,
+  });
+  const sharedItemsJoined =
+    sharedWishlist.fallbackItemIds.length > 0 ? sharedWishlist.fallbackItemIds.join(',') : null;
+
+  const rawSegment = normalizedPath.replace(/^\//, '').toLowerCase();
+  const singleSegment = rawSegment === 'policy-shipping' ? 'policy-delivery' : rawSegment;
   if (
     KNOWN_DIRECT_PATH_VIEWS.has(singleSegment) ||
     KNOWN_POLICY_VIEWS.has(singleSegment)
@@ -354,6 +380,28 @@ export function parseDynamicNavigationLocation(locationLike: {
       brandName: singleSegment === 'products' ? queryBrand : null,
       searchQuery: singleSegment === 'products' ? querySearch : '',
       collectionPreset: singleSegment === 'products' ? collectionPreset : 'all',
+      ...(singleSegment === 'wishlist' && (sharedWishlist.shareId || sharedItemsJoined)
+        ? {
+            sharedWishlistId: sharedWishlist.shareId,
+            sharedWishlistItems: sharedItemsJoined,
+          }
+        : {}),
+      ...(lang ? { lang } : {}),
+    };
+  }
+
+  if (normalizedPath === '/' && (sharedWishlist.shareId || sharedItemsJoined)) {
+    return {
+      view: 'wishlist',
+      productId: null,
+      variantId: null,
+      color: null,
+      categorySlug: null,
+      brandName: null,
+      searchQuery: '',
+      collectionPreset: 'all',
+      sharedWishlistId: sharedWishlist.shareId,
+      sharedWishlistItems: sharedItemsJoined,
       ...(lang ? { lang } : {}),
     };
   }
@@ -1076,7 +1124,8 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
     case 'policy-terms':
     case 'policy-privacy':
     case 'policy-returns':
-    case 'policy-delivery': {
+    case 'policy-delivery':
+    case 'policy-warranty': {
       const policyTitles: Record<string, { en: string; ar: string; desc: string }> = {
         'policy-terms': {
           en: `Terms & Conditions | ${storeName}`,
@@ -1097,6 +1146,11 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           en: `Lebanon Delivery & Shipping Policy | ${storeName}`,
           ar: `سياسة الشحن والتوصيل في لبنان | ${storeName}`,
           desc: `Fast same-day and next-day courier delivery across Chouf, Beirut, Mount Lebanon, and all governorates from ${storeName}.`,
+        },
+        'policy-warranty': {
+          en: `Official Warranty Policy | ${storeName}`,
+          ar: `سياسة الكفالة والضمان الرسمي | ${storeName}`,
+          desc: `Official 12 to 24-month brand warranty terms, coverage, and replacement support for authentic electronics at ${storeName} in Lebanon.`,
         },
       };
       const entry = policyTitles[params.currentView];

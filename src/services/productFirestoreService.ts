@@ -45,8 +45,13 @@ import {
 import {
   CatalogOverlayRecord,
   mergeCatalogProducts,
+  resolveCatalogProductAliasId,
 } from '../utils/catalogMergeHelpers';
 import { sanitizeProductId } from '../utils/adminProductFormHelpers';
+import {
+  buildFirestoreProductImagePatch,
+  ProductImageUploadMappingOptions,
+} from '../utils/firebaseStorageUploadHelpers';
 
 const PRODUCTS_COLLECTION = 'products';
 const INVENTORY_COLLECTION = 'inventory';
@@ -523,11 +528,32 @@ export async function hydrateProductsWithServerOverlay(
     initialProducts: baseProducts,
     deletedIds: mergedDeletedIds,
   });
+  const arraysEqual = (a?: string[], b?: string[]): boolean => {
+    const arrA = Array.isArray(a) ? a : [];
+    const arrB = Array.isArray(b) ? b : [];
+    return arrA.length === arrB.length && arrA.every((val, idx) => val === arrB[idx]);
+  };
+  const recordsEqual = (
+    a?: Record<string, string>,
+    b?: Record<string, string>
+  ): boolean => {
+    const keysA = a ? Object.keys(a) : [];
+    const keysB = b ? Object.keys(b) : [];
+    return keysA.length === keysB.length && keysA.every((k) => a?.[k] === b?.[k]);
+  };
   const changed =
     merged.length !== baseProducts.length ||
     merged.some((p, i) => {
       const prev = baseProducts[i];
-      return !prev || p.id !== prev.id || p.price !== prev.price || p.stock !== prev.stock || p.name !== prev.name;
+      return (
+        !prev ||
+        p.id !== prev.id ||
+        p.price !== prev.price ||
+        p.stock !== prev.stock ||
+        p.name !== prev.name ||
+        !arraysEqual(p.images, prev.images) ||
+        !recordsEqual(p.colorImages, prev.colorImages)
+      );
     });
   if (changed && updateCache) {
     storefrontCache.setProducts(merged, 'local');
@@ -704,16 +730,21 @@ export async function fetchProductByIdCachedOrCloud(
   productId: string,
   candidateProducts?: Product[]
 ): Promise<Product | null> {
-  const normalized = typeof productId === 'string' ? productId.trim() : '';
-  if (!normalized) return null;
+  const rawTrimmed = typeof productId === 'string' ? productId.trim() : '';
+  if (!rawTrimmed) return null;
+  const normalized = resolveCatalogProductAliasId(rawTrimmed);
 
-  const cachedMatch = storefrontCache.findProduct(normalized, candidateProducts);
+  const cachedMatch =
+    storefrontCache.findProduct(normalized, candidateProducts) ||
+    (normalized !== rawTrimmed
+      ? storefrontCache.findProduct(rawTrimmed, candidateProducts)
+      : undefined);
   if (cachedMatch) {
     return cachedMatch;
   }
 
   const overlay = await fetchServerCatalogOverlay();
-  if (overlay.deletedIds.includes(normalized)) {
+  if (overlay.deletedIds.includes(normalized) || overlay.deletedIds.includes(rawTrimmed)) {
     return null;
   }
   const serverMatch = overlay.records.find(
@@ -972,6 +1003,125 @@ export async function persistProductToCloud(product: Product): Promise<PersistPr
       OperationType.WRITE,
       `${PRODUCTS_COLLECTION}/${safeDocId}`
     );
+  }
+}
+
+export interface MapImageToProductDocResult {
+  mapped: boolean;
+  product: Product;
+  persistedToFirestore: boolean;
+  status: PersistProductResult['status'];
+  errorMessage?: string;
+}
+
+function isFirestoreDocNotFoundError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return code === 'not-found' || msg.includes('no document to update');
+}
+
+/**
+ * Maps an uploaded public image URL (e.g. Firebase Storage `https://firebasestorage.googleapis.com/...`)
+ * onto a product record and updates the `/products/{productId}` document in Firestore.
+ */
+export async function mapUploadedImageUrlToProductDocument(
+  product: Product,
+  uploadedUrl: string,
+  options?: ProductImageUploadMappingOptions
+): Promise<MapImageToProductDocResult> {
+  const safeDocId = sanitizeProductId(product.id);
+  const patchResult = buildFirestoreProductImagePatch(
+    { ...product, id: safeDocId },
+    uploadedUrl,
+    options
+  );
+
+  const updatedProduct: Product = {
+    ...product,
+    id: safeDocId,
+    images: patchResult.nextImages,
+    colorImages: patchResult.nextColorImages,
+    colors: patchResult.nextColors,
+    variants: patchResult.nextVariants,
+  };
+
+  storefrontCache.upsertProduct(updatedProduct, 'mutation');
+
+  if (!auth.currentUser) {
+    upsertLocalServerOverlayRecord(updatedProduct, false);
+    return {
+      mapped: true,
+      product: updatedProduct,
+      persistedToFirestore: false,
+      status: 'skipped_unauthenticated',
+    };
+  }
+
+  if (isFirestoreInQuotaCooldown()) {
+    upsertLocalServerOverlayRecord(updatedProduct, false);
+    return {
+      mapped: true,
+      product: updatedProduct,
+      persistedToFirestore: false,
+      status: 'skipped_quota',
+      errorMessage: 'Firestore daily write quota cooldown active.',
+    };
+  }
+
+  const docRef = doc(db, PRODUCTS_COLLECTION, safeDocId);
+
+  try {
+    await updateDoc(docRef, patchResult.firestorePatch);
+    upsertLocalServerOverlayRecord(updatedProduct, true);
+    return {
+      mapped: true,
+      product: updatedProduct,
+      persistedToFirestore: true,
+      status: 'saved',
+    };
+  } catch (error) {
+    if (isFirestoreDocNotFoundError(error)) {
+      const fullSave = await persistProductToCloud(updatedProduct);
+      upsertLocalServerOverlayRecord(updatedProduct, fullSave.persisted);
+      return {
+        mapped: true,
+        product: updatedProduct,
+        persistedToFirestore: fullSave.persisted,
+        status: fullSave.status,
+        ...(fullSave.errorMessage ? { errorMessage: fullSave.errorMessage } : {}),
+      };
+    }
+
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      updateSyncMeta({ fromCache: true, isQuotaLimited: true, hasServerError: false });
+      upsertLocalServerOverlayRecord(updatedProduct, false);
+      return {
+        mapped: true,
+        product: updatedProduct,
+        persistedToFirestore: false,
+        status: 'skipped_quota',
+        errorMessage: 'Firestore daily write quota exceeded.',
+      };
+    }
+
+    const failure = buildFirestoreWriteFailureResult(
+      error,
+      OperationType.UPDATE,
+      `${PRODUCTS_COLLECTION}/${safeDocId}`
+    );
+    upsertLocalServerOverlayRecord(updatedProduct, false);
+    return {
+      mapped: false,
+      product: updatedProduct,
+      persistedToFirestore: false,
+      status: failure.status,
+      ...(failure.errorMessage ? { errorMessage: failure.errorMessage } : {}),
+    };
   }
 }
 

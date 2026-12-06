@@ -50,6 +50,16 @@ test('resolveFullResolutionImageUrl preserves non-thumbnail params, data URLs, a
     resolveFullResolutionImageUrl('data:image/png;base64,abc123'),
     'data:image/png;base64,abc123'
   );
+  // Mislabelled AVIF payload (ftypavif) under image/png header gets normalized to image/avif
+  assert.equal(
+    resolveFullResolutionImageUrl('data:image/png;base64,AAAAGGZ0eXBhdmlmAAAAAGF2aWZtaWYx'),
+    'data:image/avif;base64,AAAAGGZ0eXBhdmlmAAAAAGF2aWZtaWYx'
+  );
+  // Mislabelled JPEG payload under image/png header gets normalized to image/jpeg
+  assert.equal(
+    resolveFullResolutionImageUrl('data:image/png;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/'),
+    'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/'
+  );
   assert.equal(
     resolveFullResolutionImageUrl('https://cdn.example.com/hero.png?version=2'),
     'https://cdn.example.com/hero.png?version=2'

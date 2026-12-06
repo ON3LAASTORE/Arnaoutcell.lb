@@ -5,8 +5,15 @@ import { Flame, Sparkles, Tag, Smartphone, Headphones, BatteryCharging, Gamepad2
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
 import { ReactBitsColumns } from './animations/ReactBitsColumns';
 
-export const SpecialOffersColumn: React.FC = () => {
+export interface SpecialOffersColumnProps {
+  isStandalonePage?: boolean;
+}
+
+export const SpecialOffersColumn: React.FC<SpecialOffersColumnProps> = ({
+  isStandalonePage = false,
+}) => {
   const { lang, offers, products, storeSettings } = useShop();
+  const HeadingTag = isStandalonePage ? 'h1' : 'h2';
 
   const [activeTab, setActiveTab] = useState<'all' | 'phones' | 'audio' | 'power' | 'rugged'>('all');
 
@@ -50,7 +57,7 @@ export const SpecialOffersColumn: React.FC = () => {
               <span>{lang === 'ar' ? 'العروض الحصرية بأسعار الجملة' : 'VERIFIED SPECIAL OFFERS'}</span>
             </div>
 
-            <h2 className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
+            <HeadingTag className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
               {lang === 'ar' ? (
                 <>
                   أقوى العروض المخفضة — <span className="text-[#007AFF]">{storeSettings.storeNameAr || 'ON ALAA STORE'}</span>
@@ -60,7 +67,7 @@ export const SpecialOffersColumn: React.FC = () => {
                   Official Special Offers — <span className="text-[#007AFF]">{storeSettings.storeName || 'ON ALAA STORE'}</span>
                 </>
               )}
-            </h2>
+            </HeadingTag>
             <p className="text-[#64748B] dark:text-slate-300 text-sm sm:text-base mt-1.5 max-w-2xl">
               {lang === 'ar'
                 ? 'تخفيضات أسبوعية حقيقية بكفالة معتمدة من ON ALAA STORE في الشوف، مع توصيل متاح لجميع مناطق لبنان أو الطلب عبر واتساب 70773067.'

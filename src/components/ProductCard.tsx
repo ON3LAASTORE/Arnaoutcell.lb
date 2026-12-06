@@ -63,12 +63,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'copied'>('idle');
   const shareTimerRef = useRef<number | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (shareTimerRef.current !== null && typeof window !== 'undefined') {
         window.clearTimeout(shareTimerRef.current);
         shareTimerRef.current = null;
+      }
+      if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(addedTimerRef.current);
+        addedTimerRef.current = null;
       }
     };
   }, []);
@@ -102,8 +107,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       defaults.colorPriceAdjustment
     );
     setJustAdded(true);
-    window.setTimeout(() => {
+    if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = window.setTimeout(() => {
       setJustAdded(false);
+      addedTimerRef.current = null;
     }, 1200);
   };
 

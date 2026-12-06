@@ -200,7 +200,7 @@ const AppContent: React.FC = () => {
               {currentView === 'brands' && <BrandsPage />}
               {currentView === 'offers' && (
                 <div className="py-8">
-                  <SpecialOffersColumn />
+                  <SpecialOffersColumn isStandalonePage />
                 </div>
               )}
               {currentView === 'videos' && <VideosPage />}

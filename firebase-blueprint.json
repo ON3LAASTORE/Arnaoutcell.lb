@@ -948,6 +948,49 @@
         }
       },
       "required": ["id", "productId", "productName", "subscribedPrice", "email", "lang", "status", "source", "createdAt"]
+    },
+    "SharedWishlist": {
+      "title": "Shared Wishlist Snapshot",
+      "description": "Publicly readable read-only snapshot of a customer's saved product IDs shared via unique URL",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique unguessable share identifier matching the document ID",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productIds": {
+          "type": "array",
+          "description": "Ordered list of saved product IDs included in the shared wishlist",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Number of products in the shared wishlist snapshot",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "lang": {
+          "type": "string",
+          "description": "Language of the storefront when shared",
+          "enum": ["en", "ar"]
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when the shared link was created",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "productIds", "itemCount", "lang", "createdAt"]
     }
   },
   "firestore": {
@@ -1034,6 +1077,12 @@
         "$ref": "PriceDropAlert"
       },
       "description": "Customer price-drop email alert subscriptions for future automated price notifications"
+    },
+    "/shared_wishlists/{shareId}": {
+      "schema": {
+        "$ref": "SharedWishlist"
+      },
+      "description": "Publicly accessible read-only wishlist share snapshots identified by unique unguessable shareId"
     }
   }
 }

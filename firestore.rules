@@ -387,6 +387,18 @@ service cloud.firestore {
         && (!('notifiedAt' in data) || (data.notifiedAt is string && data.notifiedAt.size() <= 64));
     }
 
+    function isValidSharedWishlist(data) {
+      return data.keys().hasAll(['id', 'productIds', 'itemCount', 'lang', 'createdAt'])
+        && data.keys().hasOnly(['id', 'productIds', 'itemCount', 'lang', 'createdAt'])
+        && isValidId(data.id)
+        && data.id.size() >= 8 && data.id.size() <= 64
+        && data.productIds is list && data.productIds.size() > 0 && data.productIds.size() <= 50
+        && data.productIds[0] is string && data.productIds[0].size() > 0 && data.productIds[0].size() <= 128
+        && data.itemCount is int && data.itemCount == data.productIds.size()
+        && data.lang in ['en', 'ar']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
     // 4. Connection Test Document for getDocFromServer
     match /test/connection {
       allow get: if true;
@@ -664,6 +676,18 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    // 16. Shared Wishlists Collection: Unguessable read-only share snapshots (list restricted to admin)
+    match /shared_wishlists/{shareId} {
+      allow get: if isValidId(shareId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(shareId)
+        && isValidSharedWishlist(incoming())
+        && incoming().id == shareId;
+
+      allow update, delete: if isAdmin() && isValidId(shareId);
     }
   }
 }

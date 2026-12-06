@@ -80,6 +80,8 @@ export interface SeoRouteUpdateInput {
   selectedBrandName?: string | null;
   productCollectionPreset?: ProductCollectionPreset;
   searchQuery?: string;
+  sharedWishlistId?: string | null;
+  sharedWishlistItems?: string | null;
   lang?: Language;
   storeSettings?: StoreSettings;
   storeName?: string;
@@ -257,6 +259,8 @@ export function syncDynamicNavigationHistory(
     brandName?: string | null;
     searchQuery?: string;
     collectionPreset?: ProductCollectionPreset;
+    sharedWishlistId?: string | null;
+    sharedWishlistItems?: string | null;
   },
   options?: {
     locationObj?: SeoLocationLike | null;
@@ -298,6 +302,8 @@ export function syncDynamicNavigationHistory(
     brandName: params.brandName,
     searchQuery: params.searchQuery,
     collectionPreset: params.collectionPreset,
+    sharedWishlistId: params.sharedWishlistId,
+    sharedWishlistItems: params.sharedWishlistItems,
     includeDetailQueryParams: params.currentView === 'product-detail',
   });
 
@@ -562,6 +568,8 @@ export class SeoMetaManager {
           brandName: input.selectedBrandName,
           searchQuery: input.searchQuery,
           collectionPreset: input.productCollectionPreset,
+          sharedWishlistId: input.sharedWishlistId,
+          sharedWishlistItems: input.sharedWishlistItems,
         }),
     });
 
@@ -613,6 +621,8 @@ export class SeoMetaManager {
         brandName: input.selectedBrandName,
         searchQuery: input.searchQuery,
         collectionPreset: input.productCollectionPreset,
+        sharedWishlistId: input.sharedWishlistId,
+        sharedWishlistItems: input.sharedWishlistItems,
       });
     }
 

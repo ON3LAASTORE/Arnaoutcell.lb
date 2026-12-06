@@ -148,20 +148,36 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({ initialTab = 'delive
               <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-xs uppercase tracking-wider pt-2">
                 {lang === 'ar' ? 'ما تشمله الكفالة:' : 'What is Covered:'}
               </h3>
-              <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
-                <li>عيوب المصنع في اللوحة الأم، المعالج والشاشات الأصلية.</li>
-                <li>خلل الشحن والبطارية غير الناتج عن سوء الاستخدام.</li>
-                <li>استبدال فوري للجهاز في حال ثبوت عيب مصنعي خلال أول 7 أيام من تاريخ الشراء.</li>
-              </ul>
+              {lang === 'ar' ? (
+                <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
+                  <li>عيوب المصنع في اللوحة الأم، المعالج والشاشات الأصلية.</li>
+                  <li>خلل الشحن والبطارية غير الناتج عن سوء الاستخدام.</li>
+                  <li>استبدال فوري للجهاز في حال ثبوت عيب مصنعي خلال أول 7 أيام من تاريخ الشراء.</li>
+                </ul>
+              ) : (
+                <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
+                  <li>Manufacturing defects affecting the motherboard, processor, or original display panel.</li>
+                  <li>Battery and charging circuit faults not caused by external power surges or misuse.</li>
+                  <li>Immediate unit replacement if a verified factory defect is confirmed within the first 7 days of purchase.</li>
+                </ul>
+              )}
 
               <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-xs uppercase tracking-wider pt-2">
                 {lang === 'ar' ? 'ما لا تشمله الكفالة:' : 'Exclusions:'}
               </h3>
-              <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
-                <li>الكسور الناتجة عن السقوط أو الصدمات الميكانيكية.</li>
-                <li>دخول السوائل أو الغرق للأجهزة غير المقاومة للماء.</li>
-                <li>محاولات الصيانة أو الفتح في ورش خارجية غير معتمدة.</li>
-              </ul>
+              {lang === 'ar' ? (
+                <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
+                  <li>الكسور الناتجة عن السقوط أو الصدمات الميكانيكية.</li>
+                  <li>دخول السوائل أو الغرق للأجهزة غير المقاومة للماء.</li>
+                  <li>محاولات الصيانة أو الفتح في ورش خارجية غير معتمدة.</li>
+                </ul>
+              ) : (
+                <ul className="list-disc list-inside space-y-1 text-[#64748B] dark:text-slate-300">
+                  <li>Physical cracks, bent frames, or impact damage caused by drops or pressure.</li>
+                  <li>Liquid damage or water submersion on devices without an official waterproof rating.</li>
+                  <li>Unauthorized repairs, modifications, or disassembly outside official service centers.</li>
+                </ul>
+              )}
             </div>
           )}
 

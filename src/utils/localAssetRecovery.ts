@@ -40,6 +40,8 @@ const CANONICAL_PUBLIC_ASSET_MAP: Record<string, string> = {
 const LEGACY_CATALOG_MEDIA_ALIASES: Record<string, string> = {
   'prod-img-1795961016432-c30e08d82b6f.webp':
     '/api/catalog/media/prod-img-1796038084421-3d7aab380708.jpg',
+  'prod-img-1796314744503-483d7a5c7c64.jpg':
+    '/api/catalog/media/prod-img-1796569703502-a29177000f73.jpg',
 };
 
 const bundledAssetRegistry = new Map<string, string>();
@@ -148,6 +150,9 @@ export function normalizeLocalAssetPath(rawPath: string | undefined | null): str
   if (lower.startsWith('http://') || lower.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed);
+      if (parsed.hostname.toLowerCase().endsWith('mixkit.co')) {
+        return '/videos/oppo-reno16-series-5g.mp4';
+      }
       const pathname = parsed.pathname;
       const pathnameLower = pathname.toLowerCase();
       if (pathnameLower.startsWith('/api/catalog/media/')) {

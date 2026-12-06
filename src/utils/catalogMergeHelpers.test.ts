@@ -138,3 +138,47 @@ test('mergeCatalogProducts respects deletedIds even if product still exists in l
     ['seed-1']
   );
 });
+
+test('mergeCatalogProducts merges recovered media into live cloud record without overwriting price, stock, or reviews when mergeMediaIntoCloud is true', () => {
+  const merged = mergeCatalogProducts({
+    cloudProducts: [
+      makeProduct('prod-oppo-reno12-pro', {
+        name: 'Airo Crossbody Bag - Black',
+        price: 27,
+        stock: 5,
+        reviewCount: 4,
+        images: ['https://images.unsplash.com/photo-1598327105666-5b89351aff97'],
+      }),
+    ],
+    serverRecords: [
+      {
+        product: makeProduct('prod-oppo-reno12-pro', {
+          name: 'Recovered Bag',
+          price: 99,
+          stock: 1,
+          images: ['/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg'],
+          colorImages: {
+            Black: '/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg',
+          },
+        }),
+        updatedAtMs: 6000,
+        syncedToFirestore: true,
+        mergeMediaIntoCloud: true,
+      },
+    ],
+    initialProducts: [],
+  });
+
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].name, 'Airo Crossbody Bag - Black');
+  assert.equal(merged[0].price, 27);
+  assert.equal(merged[0].stock, 5);
+  assert.equal(merged[0].reviewCount, 4);
+  assert.deepEqual(merged[0].images, [
+    '/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg',
+  ]);
+  assert.equal(
+    merged[0].colorImages?.Black,
+    '/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg'
+  );
+});

@@ -274,6 +274,7 @@ export function resolveSafeCatalogMediaPath(
 
 export const LEGACY_CATALOG_MEDIA_FILE_ALIASES: Record<string, string> = {
   'prod-img-1795961016432-c30e08d82b6f.webp': 'prod-img-1796038084421-3d7aab380708.jpg',
+  'prod-img-1796314744503-483d7a5c7c64.jpg': 'prod-img-1796569703502-a29177000f73.jpg',
 };
 
 /**

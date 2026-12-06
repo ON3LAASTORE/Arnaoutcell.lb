@@ -232,3 +232,19 @@ test('resolveExistingCatalogMediaPath and recoverCatalogStoreInlineMedia heal or
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('resolveExistingCatalogMediaPath heals orphaned S26 Ultra Black swatch filename to valid disk image', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onalaa-s26-alias-'));
+  try {
+    const validTarget = 'prod-img-1796569703502-a29177000f73.jpg';
+    const orphanedBlack = 'prod-img-1796314744503-483d7a5c7c64.jpg';
+    fs.writeFileSync(path.join(tmpDir, validTarget), TINY_JPG);
+
+    const resolved = resolveExistingCatalogMediaPath(tmpDir, orphanedBlack);
+    assert.ok(resolved);
+    assert.equal(path.basename(resolved.filePath), validTarget);
+    assert.equal(resolved.recoveredFromAlias, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

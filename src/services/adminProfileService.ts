@@ -16,6 +16,7 @@ import {
   normalizeAdminUserProfile,
   resolvePortalDirectoryUser,
   resolvePortalUserEmailFromUsername,
+  shouldAttemptFirebaseEmailPasswordSignIn,
   SUPER_ADMIN_PERMISSIONS,
 } from '../utils/adminPermissionHelpers';
 import {
@@ -243,6 +244,9 @@ export async function signInWithResolvedPortalFirebaseAccount(
   usernameOrEmail: string,
   password: string
 ): Promise<FirebaseUser | null> {
+  if (!shouldAttemptFirebaseEmailPasswordSignIn(usernameOrEmail)) {
+    return null;
+  }
   const email = resolvePortalUserEmailFromUsername(usernameOrEmail);
   if (!email || !password) return null;
 

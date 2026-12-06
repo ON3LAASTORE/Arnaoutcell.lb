@@ -1,9 +1,25 @@
 import { Product } from '../types';
+import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from './imageResolutionHelpers';
+
+export const CATALOG_PRODUCT_ID_ALIASES: Record<string, string> = {
+  'prod-1796073864112': 'prod-1795438698720',
+};
+
+export function resolveCatalogProductAliasId(rawId: string): string {
+  const clean = (rawId || '').trim();
+  return CATALOG_PRODUCT_ID_ALIASES[clean] || clean;
+}
 
 export interface CatalogOverlayRecord {
   product: Product;
   updatedAtMs: number;
   syncedToFirestore?: boolean;
+  /**
+   * When true alongside syncedToFirestore, recovered server media URLs from this overlay
+   * record are merged into the live cloud product's images/colorImages while preserving all
+   * live Firestore pricing, stock, specifications, and reviews.
+   */
+  mergeMediaIntoCloud?: boolean;
 }
 
 export interface MergeCatalogProductsParams {
@@ -12,6 +28,77 @@ export interface MergeCatalogProductsParams {
   localProducts?: Product[];
   initialProducts?: Product[];
   deletedIds?: string[];
+}
+
+function isUsableNonFallbackImage(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return Boolean(trimmed) && trimmed !== DEFAULT_FULL_RES_FALLBACK_IMAGE;
+}
+
+export function mergeRecoveredMediaIntoCloudProduct(
+  cloudProd: Product,
+  overlayProd: Product
+): Product {
+  const overlayImages = Array.isArray(overlayProd.images)
+    ? overlayProd.images.filter(isUsableNonFallbackImage)
+    : [];
+  const cloudImages = Array.isArray(cloudProd.images)
+    ? cloudProd.images.filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
+    : [];
+  const nonFallbackCloudImages = cloudImages.filter(isUsableNonFallbackImage);
+
+  let nextImages = cloudImages;
+  if (overlayImages.length > 0) {
+    const mergedSet = new Set<string>(overlayImages);
+    for (const img of nonFallbackCloudImages) {
+      mergedSet.add(img);
+    }
+    nextImages = Array.from(mergedSet);
+  }
+
+  let nextColorImages = cloudProd.colorImages;
+  if (overlayProd.colorImages && typeof overlayProd.colorImages === 'object') {
+    const combined: Record<string, string> = {};
+    for (const [key, val] of Object.entries(overlayProd.colorImages)) {
+      if (isUsableNonFallbackImage(val)) {
+        combined[key] = val.trim();
+      }
+    }
+    if (cloudProd.colorImages && typeof cloudProd.colorImages === 'object') {
+      for (const [key, val] of Object.entries(cloudProd.colorImages)) {
+        if (isUsableNonFallbackImage(val)) {
+          combined[key] = val.trim();
+        }
+      }
+    }
+    if (Object.keys(combined).length > 0) {
+      nextColorImages = combined;
+    }
+  }
+
+  const isRenamedRenoBag =
+    cloudProd.id === 'prod-oppo-reno12-pro' &&
+    !cloudProd.name.toLowerCase().includes('oppo') &&
+    Array.isArray(cloudProd.colors) &&
+    cloudProd.colors.some(
+      (c) => typeof c === 'string' && c.toLowerCase().includes('nebula silver')
+    );
+
+  if (isRenamedRenoBag && Array.isArray(overlayProd.colors) && overlayProd.colors.length > 0) {
+    return {
+      ...cloudProd,
+      images: nextImages,
+      colors: overlayProd.colors,
+      ...(overlayProd.colorImages ? { colorImages: overlayProd.colorImages } : {}),
+    };
+  }
+
+  return {
+    ...cloudProd,
+    images: nextImages,
+    ...(nextColorImages ? { colorImages: nextColorImages } : {}),
+  };
 }
 
 /**
@@ -55,14 +142,19 @@ export function mergeCatalogProducts({
 
   for (const record of orderedServerRecords) {
     const prod = record.product;
-    const inCloud = cloudById.has(prod.id);
-    if (!inCloud) {
+    const cloudMatch = cloudById.get(prod.id);
+    if (!cloudMatch) {
       if (!updatedServerOverrides.has(prod.id)) {
         updatedServerOverrides.set(prod.id, prod);
         prependNewProducts.push(prod);
       }
     } else if (!record.syncedToFirestore && !updatedServerOverrides.has(prod.id)) {
       updatedServerOverrides.set(prod.id, prod);
+    } else if (record.mergeMediaIntoCloud && !updatedServerOverrides.has(prod.id)) {
+      updatedServerOverrides.set(
+        prod.id,
+        mergeRecoveredMediaIntoCloudProduct(cloudMatch, prod)
+      );
     }
   }
 

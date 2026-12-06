@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useShop } from '../context/ShopContext';
 import { MarketingVideo } from '../types';
-import { Video, Play, ShoppingCart, X, Eye } from 'lucide-react';
+import { Video, Play, ShoppingCart, X, Eye, AlertTriangle, RefreshCw } from 'lucide-react';
 import { LazyImage } from '../components/LazyImage';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from '../utils/imageResolutionHelpers';
 import {
@@ -13,6 +13,12 @@ import {
 export const VideosPage: React.FC = () => {
   const { lang, marketingVideos, products, viewProductDetail, storeSettings } = useShop();
   const [activeVideo, setActiveVideo] = useState<MarketingVideo | null>(null);
+  const [videoError, setVideoError] = useState(false);
+
+  const openVideoModal = (video: MarketingVideo) => {
+    setVideoError(false);
+    setActiveVideo(video);
+  };
 
   const publishedVideos = marketingVideos.filter((v) => v.isPublished);
 
@@ -44,7 +50,7 @@ export const VideosPage: React.FC = () => {
                 className="group rounded-3xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] dark:hover:border-[#38BDF8] overflow-hidden shadow-xs hover:shadow-[0_4px_20px_-4px_rgba(0,122,255,0.12)] transition-all flex flex-col justify-between"
               >
                 <div
-                  onClick={() => setActiveVideo(video)}
+                  onClick={() => openVideoModal(video)}
                   className="relative h-60 bg-[#F5F8FC] dark:bg-[#0E1726] cursor-pointer overflow-hidden group"
                 >
                   <LazyImage
@@ -122,7 +128,7 @@ export const VideosPage: React.FC = () => {
                       </div>
                     ) : (
                       <button
-                        onClick={() => setActiveVideo(video)}
+                        onClick={() => openVideoModal(video)}
                         className="w-full py-2.5 rounded-xl bg-[#F5F8FC] dark:bg-[#0E1726] hover:bg-[#EAF3FF] dark:hover:bg-[#152033] text-[#172033] dark:text-slate-200 hover:text-[#007AFF] dark:hover:text-[#38BDF8] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer border border-[#DCE5F0] dark:border-[#1E293B] transition-colors"
                       >
                         <Play className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#38BDF8]" />
@@ -146,17 +152,50 @@ export const VideosPage: React.FC = () => {
                 <span className="line-clamp-1">{activeVideo.title}</span>
               </div>
               <button
-                onClick={() => setActiveVideo(null)}
+                type="button"
+                aria-label={lang === 'ar' ? 'إغلاق مشغل الفيديو' : 'Close video player'}
+                onClick={() => {
+                  setVideoError(false);
+                  setActiveVideo(null);
+                }}
                 className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="relative aspect-video bg-black">
-              <video src={activeVideo.videoUrl} controls autoPlay className="w-full h-full object-contain">
-                Your browser does not support the video tag.
-              </video>
+            <div className="relative aspect-video bg-black flex items-center justify-center">
+              {videoError ? (
+                <div className="flex flex-col items-center justify-center gap-3 p-6 text-center text-white">
+                  <AlertTriangle className="w-8 h-8 text-amber-400" />
+                  <p className="text-sm font-bold">
+                    {lang === 'ar'
+                      ? 'تعذر تحميل ملف الفيديو حالياً.'
+                      : 'Unable to load this video clip right now.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setVideoError(false)}
+                    className="px-4 py-2 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry Video'}</span>
+                  </button>
+                </div>
+              ) : (
+                <video
+                  key={activeVideo.id}
+                  src={activeVideo.videoUrl}
+                  poster={activeVideo.thumbnail}
+                  controls
+                  autoPlay
+                  preload="metadata"
+                  onError={() => setVideoError(true)}
+                  className="w-full h-full object-contain"
+                >
+                  Your browser does not support the video tag.
+                </video>
+              )}
             </div>
           </div>
         </div>

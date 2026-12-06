@@ -260,6 +260,7 @@ export function getProducts(): Product[] {
           p.images.every((img) => img === DEFAULT_FULL_RES_FALLBACK_IMAGE)) &&
         cachedMatch.images.some((img) => img !== DEFAULT_FULL_RES_FALLBACK_IMAGE)
       ) {
+        changed = true;
         nextProd = {
           ...nextProd,
           images: cachedMatch.images,
@@ -484,7 +485,25 @@ async function deleteProductFromServer(
 
 function applyLocalProductSave(product: Product): { normalized: Product; existing?: Product } {
   const safeId = sanitizeProductId(product.id);
-  const normalized: Product = { ...product, id: safeId };
+  const normalizedImages = Array.isArray(product.images)
+    ? product.images
+        .map((img) => resolveFullResolutionImageUrl(img) || (typeof img === 'string' ? img.trim() : ''))
+        .filter(Boolean)
+    : [];
+  const normalizedColorImages =
+    product.colorImages && typeof product.colorImages === 'object'
+      ? Object.fromEntries(
+          Object.entries(product.colorImages)
+            .map(([k, v]) => [k, resolveFullResolutionImageUrl(v) || (typeof v === 'string' ? v.trim() : '')])
+            .filter(([, v]) => Boolean(v))
+        )
+      : undefined;
+  const normalized: Product = {
+    ...product,
+    id: safeId,
+    images: normalizedImages,
+    ...(normalizedColorImages ? { colorImages: normalizedColorImages } : {}),
+  };
   const products = getProducts();
   const index = products.findIndex((p) => p.id === safeId);
   const existing = index >= 0 ? products[index] : undefined;

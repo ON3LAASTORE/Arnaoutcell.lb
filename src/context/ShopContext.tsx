@@ -41,6 +41,7 @@ import {
 } from '../utils/recentlyViewedHelpers';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
 import {
+  mergeImportedWishlistIds,
   parseStoredWishlistIds,
   toggleWishlistProductId,
 } from '../utils/wishlistHelpers';
@@ -121,7 +122,11 @@ interface ShopContextType {
   // Wishlist
   wishlist: string[];
   toggleWishlist: (productId: string) => void;
+  importWishlistIds: (productIds: readonly string[]) => number;
   isInWishlist: (productId: string) => boolean;
+  sharedWishlistId: string | null;
+  sharedWishlistItemsParam: string | null;
+  clearSharedWishlistView: () => void;
 
   // Compare Products (Max 3, with dedicated 2-slot side-by-side actions)
   compareList: Product[];
@@ -282,6 +287,13 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     null
   );
 
+  const [sharedWishlistId, setSharedWishlistId] = useState<string | null>(
+    () => initialRoute.sharedWishlistId || null
+  );
+  const [sharedWishlistItemsParam, setSharedWishlistItemsParam] = useState<string | null>(
+    () => initialRoute.sharedWishlistItems || null
+  );
+
   const isPopstateNavRef = useRef<boolean>(false);
   const hasMountedRouteSyncRef = useRef<boolean>(false);
   const lastBaseRouteKeyRef = useRef<string>('');
@@ -291,6 +303,10 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (view !== 'product-detail') {
       setSelectedProductColor(null);
       setActiveDetailProductOverride(null);
+    }
+    if (view !== 'wishlist') {
+      setSharedWishlistId(null);
+      setSharedWishlistItemsParam(null);
     }
   }, []);
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(
@@ -514,6 +530,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSelectedProductColor(parsed.color);
           setActiveDetailProductOverride(null);
           setQuickViewProductState(null);
+          setSharedWishlistId(null);
+          setSharedWishlistItemsParam(null);
           setCurrentViewState('product-detail');
         } else {
           setSelectedProductId(null);
@@ -524,6 +542,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSelectedBrandName(parsed.brandName);
           setSearchQueryState(parsed.searchQuery || '');
           setProductCollectionPreset(parsed.collectionPreset || 'all');
+          setSharedWishlistId(parsed.sharedWishlistId || null);
+          setSharedWishlistItemsParam(parsed.sharedWishlistItems || null);
           setCurrentViewState(parsed.view || 'home');
         }
 
@@ -866,13 +886,26 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setWishlist((prev) => toggleWishlistProductId(prev, productId));
   };
 
+  const importWishlistIds = (productIds: readonly string[]): number => {
+    const merged = mergeImportedWishlistIds(wishlist, productIds);
+    if (merged.addedCount > 0) {
+      setWishlist(merged.nextIds);
+    }
+    return merged.addedCount;
+  };
+
+  const clearSharedWishlistView = useCallback(() => {
+    setSharedWishlistId(null);
+    setSharedWishlistItemsParam(null);
+  }, []);
+
   const isInWishlist = (productId: string) => wishlist.includes(productId);
 
   // Synchronize dynamic navigation state to clean crawler-indexable browser URLs
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const baseKey = `${currentView}::${selectedProductId || ''}::${selectedCategorySlug || ''}::${selectedBrandName || ''}::${productCollectionPreset}`;
+    const baseKey = `${currentView}::${selectedProductId || ''}::${selectedCategorySlug || ''}::${selectedBrandName || ''}::${productCollectionPreset}::${sharedWishlistId || ''}::${sharedWishlistItemsParam || ''}`;
     if (!hasMountedRouteSyncRef.current) {
       hasMountedRouteSyncRef.current = true;
       lastBaseRouteKeyRef.current = baseKey;
@@ -888,6 +921,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             brandName: selectedBrandName,
             searchQuery,
             collectionPreset: productCollectionPreset,
+            sharedWishlistId,
+            sharedWishlistItems: sharedWishlistItemsParam,
           },
           { replace: true }
         );
@@ -914,6 +949,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         brandName: selectedBrandName,
         searchQuery,
         collectionPreset: productCollectionPreset,
+        sharedWishlistId,
+        sharedWishlistItems: sharedWishlistItemsParam,
       },
       { replace: isSameBaseRoute }
     );
@@ -926,6 +963,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     selectedBrandName,
     searchQuery,
     productCollectionPreset,
+    sharedWishlistId,
+    sharedWishlistItemsParam,
   ]);
 
   const viewProductDetail = (productId: string, openAsModal = true, variantId?: string) => {
@@ -1098,7 +1137,11 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setIsCartOpen,
         wishlist,
         toggleWishlist,
+        importWishlistIds,
         isInWishlist,
+        sharedWishlistId,
+        sharedWishlistItemsParam,
+        clearSharedWishlistView,
         compareList,
         addToCompare,
         removeFromCompare,

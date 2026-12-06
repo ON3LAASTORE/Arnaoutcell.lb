@@ -190,6 +190,15 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   const [sidekickError, setSidekickError] = useState<string | null>(null);
   const [sidekickLastQuestion, setSidekickLastQuestion] = useState<string | null>(null);
   const sidekickAbortRef = useRef<AbortController | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(addedTimerRef.current);
+        addedTimerRef.current = null;
+      }
+    };
+  }, []);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
   const lastProductIdRef = useRef<string>(product.id);
@@ -476,7 +485,13 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       appliedColorAdjustment
     );
     setJustAdded(true);
-    window.setTimeout(() => setJustAdded(false), 1600);
+    if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = window.setTimeout(() => {
+      setJustAdded(false);
+      addedTimerRef.current = null;
+    }, 1600);
   };
 
   const handleAskSidekick = async (promptText: string) => {

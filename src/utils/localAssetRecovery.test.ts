@@ -78,6 +78,14 @@ test('normalizeLocalAssetPath repairs broken prefixes, slashes, and known filena
     normalizeLocalAssetPath('https://old-preview.example.com/api/catalog/media/prod-img-1795961016432-c30e08d82b6f.webp'),
     '/api/catalog/media/prod-img-1796038084421-3d7aab380708.jpg'
   );
+  assert.equal(
+    normalizeLocalAssetPath('/api/catalog/media/prod-img-1796314744503-483d7a5c7c64.jpg'),
+    '/api/catalog/media/prod-img-1796569703502-a29177000f73.jpg'
+  );
+  assert.equal(
+    normalizeLocalAssetPath('https://assets.mixkit.co/videos/preview/mixkit-hands-holding-a-modern-smartphone-with-a-blank-green-screen-42999-large.mp4'),
+    '/videos/oppo-reno16-series-5g.mp4'
+  );
 });
 
 test('recoverProductLocalImages restores missing/inline-fallback local images without overwriting prices or stock', () => {

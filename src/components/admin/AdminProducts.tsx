@@ -3,8 +3,22 @@ import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { Product, ProductSpec } from '../../types';
 import { saveProductAsync, deleteProductAsync, uploadProductImageFile } from '../../services/storageService';
+import { mapUploadedImageUrlToProductDocument } from '../../services/productFirestoreService';
+import {
+  isFirebaseStorageBucketAvailable,
+  uploadProductImageToFirebaseStorage,
+} from '../../services/firebaseStorageService';
+import {
+  getAdminApiHeaders,
+  getAdminApiToken,
+  restoreAdminApiSession,
+} from '../../services/authService';
 import { maybeTriggerRestockNotifications } from '../../services/stockNotificationService';
-import { buildAdminProductRecord } from '../../utils/adminProductFormHelpers';
+import { buildAdminProductRecord, sanitizeProductId } from '../../utils/adminProductFormHelpers';
+import {
+  mapUploadedImageUrlToProductImages,
+  shouldFallbackToStoreServerUpload,
+} from '../../utils/firebaseStorageUploadHelpers';
 import {
   Plus,
   Search,
@@ -15,6 +29,7 @@ import {
   RotateCcw,
   Palette,
   ImagePlus,
+  Images,
   HardDrive,
   AlertCircle,
   Loader2,
@@ -22,6 +37,7 @@ import {
   Star,
   ChevronLeft,
   ChevronRight,
+  Check,
 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import ProductImageUploader from './ProductImageUploader';
@@ -66,6 +82,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedBrand, setSelectedBrand] = useState('all');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const editingProductRef = useRef<Product | null>(null);
+  editingProductRef.current = editingProduct;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
@@ -73,6 +91,16 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const modalErrorRef = useRef<HTMLDivElement>(null);
   const modalScrollRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (modalError) {
@@ -98,6 +126,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [formStock, setFormStock] = useState(10);
   const [formLowStockThreshold, setFormLowStockThreshold] = useState(3);
   const [formImages, setFormImages] = useState<string[]>([]);
+  const formImagesRef = useRef<string[]>([]);
+  formImagesRef.current = formImages;
   const [newImageUrl, setNewImageUrl] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [photoActionNotice, setPhotoActionNotice] = useState<string | null>(null);
@@ -110,6 +140,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [newColorInput, setNewColorInput] = useState('');
   const [newCapacityInput, setNewCapacityInput] = useState('');
   const [colorUploadError, setColorUploadError] = useState<string | null>(null);
+  const [colorUploadProgress, setColorUploadProgress] = useState<{
+    index: number;
+    percent: number;
+  } | null>(null);
   const [formSpecs, setFormSpecs] = useState<ProductSpec[]>([]);
   const [specLabel, setSpecLabel] = useState('');
   const [specValue, setSpecValue] = useState('');
@@ -118,6 +152,54 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [formIsNewArrival, setFormIsNewArrival] = useState(true);
   const [formIsBestSeller, setFormIsBestSeller] = useState(false);
   const [formIsPublished, setFormIsPublished] = useState(true);
+  const [serverMediaFiles, setServerMediaFiles] = useState<
+    Array<{ fileName: string; url: string; sizeBytes: number; uploadedAtMs: number; mimeType: string }>
+  >([]);
+  const [isLoadingServerMedia, setIsLoadingServerMedia] = useState(false);
+  const [isMediaLibraryOpen, setIsMediaLibraryOpen] = useState(false);
+  const [activeColorMediaPickerIdx, setActiveColorMediaPickerIdx] = useState<number | null>(null);
+
+  const loadServerMediaLibrary = async () => {
+    setIsLoadingServerMedia(true);
+    try {
+      if (!getAdminApiToken()) {
+        await restoreAdminApiSession();
+      }
+      const res = await fetch('/api/catalog/media', {
+        method: 'GET',
+        headers: getAdminApiHeaders(),
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        success?: boolean;
+        files?: Array<{
+          fileName: string;
+          url: string;
+          sizeBytes: number;
+          uploadedAtMs: number;
+          mimeType: string;
+        }>;
+      };
+      if (data?.success && Array.isArray(data.files)) {
+        setServerMediaFiles(data.files);
+      }
+    } catch {
+      // Non-blocking UI helper
+    } finally {
+      setIsLoadingServerMedia(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isModalOpen) {
+      setIsMediaLibraryOpen(false);
+      setActiveColorMediaPickerIdx(null);
+      return;
+    }
+    void loadServerMediaLibrary();
+  }, [isModalOpen]);
 
   const openAddModal = () => {
     if (
@@ -240,29 +322,28 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   };
 
   const handleRemoveImage = (index: number) => {
-    setFormImages((prev) => {
-      const next = removeGalleryImageAt(prev, index);
-      if (index === 0 && next.length > 0) {
-        setPhotoActionNotice(
-          lang === 'ar'
-            ? 'تمت إزالة الصورة الرئيسية وترقية الصورة التالية تلقائياً. اضغط حفظ لتثبيت التغيير.'
-            : 'Primary photo removed — next photo promoted automatically. Click Save to persist.'
-        );
-      } else if (next.length === 0) {
-        setPhotoActionNotice(
-          lang === 'ar'
-            ? 'تمت إزالة كافة الصور. اضغط حفظ لتخزين المنتج بدون صور.'
-            : 'All photos removed. Click Save to store product with no photos.'
-        );
-      } else {
-        setPhotoActionNotice(
-          lang === 'ar'
-            ? 'تمت إزالة الصورة من المعرض. اضغط حفظ لتأكيد التغييرات.'
-            : 'Photo removed from gallery. Click Save to persist changes.'
-        );
-      }
-      return next;
-    });
+    const next = removeGalleryImageAt(formImagesRef.current, index);
+    formImagesRef.current = next;
+    setFormImages(next);
+    if (index === 0 && next.length > 0) {
+      setPhotoActionNotice(
+        lang === 'ar'
+          ? 'تمت إزالة الصورة الرئيسية وترقية الصورة التالية تلقائياً. اضغط حفظ لتثبيت التغيير.'
+          : 'Primary photo removed — next photo promoted automatically. Click Save to persist.'
+      );
+    } else if (next.length === 0) {
+      setPhotoActionNotice(
+        lang === 'ar'
+          ? 'تمت إزالة كافة الصور. اضغط حفظ لتخزين المنتج بدون صور.'
+          : 'All photos removed. Click Save to store product with no photos.'
+      );
+    } else {
+      setPhotoActionNotice(
+        lang === 'ar'
+          ? 'تمت إزالة الصورة من المعرض. اضغط حفظ لتأكيد التغييرات.'
+          : 'Photo removed from gallery. Click Save to persist changes.'
+      );
+    }
   };
 
   const handleSetPrimaryImage = (index: number) => {
@@ -415,10 +496,72 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     }
 
     setColorUploadError(null);
+    setColorUploadProgress({ index, percent: 0 });
     setIsUploadingImage(true);
     try {
-      const uploaded = await uploadProductImageFile(file);
-      handleUpdateColorVariant(index, { image: uploaded.url });
+      const targetColor = formColorVariants[index]?.color?.trim();
+      const currentEditing = editingProductRef.current;
+      const targetProductId =
+        currentEditing?.id || sanitizeProductId(formSku || formName || 'draft-product');
+
+      let uploadedUrl = '';
+      let uploadedViaServer = false;
+
+      const firebaseReady = await isFirebaseStorageBucketAvailable();
+      if (firebaseReady) {
+        try {
+          const uploaded = await uploadProductImageToFirebaseStorage({
+            file,
+            productId: targetProductId,
+            onProgress: (ev) => {
+              setColorUploadProgress({ index, percent: ev.percent });
+            },
+          });
+          uploadedUrl = uploaded.downloadUrl;
+        } catch (firebaseErr) {
+          if (!shouldFallbackToStoreServerUpload(firebaseErr)) {
+            throw firebaseErr;
+          }
+        }
+      }
+
+      if (!uploadedUrl) {
+        setColorUploadProgress({ index, percent: 50 });
+        const serverUploaded = await uploadProductImageFile(file);
+        uploadedUrl = serverUploaded.url;
+        uploadedViaServer = true;
+        setColorUploadProgress({ index, percent: 100 });
+        void loadServerMediaLibrary();
+      }
+
+      handleUpdateColorVariant(index, { image: uploadedUrl });
+
+      const latestEditing = editingProductRef.current;
+      if (latestEditing && targetColor) {
+        const snapshot = { ...latestEditing, images: formImagesRef.current };
+        const mapped = await mapUploadedImageUrlToProductDocument(snapshot, uploadedUrl, {
+          targetColorName: targetColor,
+        });
+        editingProductRef.current = mapped.product;
+        formImagesRef.current = mapped.product.images;
+        setEditingProduct(mapped.product);
+        setFormImages(mapped.product.images);
+        refreshData();
+      } else {
+        const nextGallery = mapUploadedImageUrlToProductImages(formImagesRef.current, uploadedUrl, {
+          isNewDraft: !latestEditing,
+        });
+        formImagesRef.current = nextGallery;
+        setFormImages(nextGallery);
+      }
+
+      if (uploadedViaServer) {
+        setPhotoActionNotice(
+          lang === 'ar'
+            ? 'تم رفع صورة اللون وإضافتها إلى المنتج بنجاح.'
+            : 'Color photo uploaded and attached to product.'
+        );
+      }
     } catch (err) {
       setColorUploadError(
         err instanceof Error
@@ -426,6 +569,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           : 'Could not upload color image file. Please try another JPG, PNG, or WebP.'
       );
     } finally {
+      setColorUploadProgress(null);
       setIsUploadingImage(false);
     }
   };
@@ -576,7 +720,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           });
       }
 
-      setTimeout(() => setFeedback(null), 5000);
+      if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedback(null);
+        feedbackTimerRef.current = null;
+      }, 5000);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Unexpected error saving product.';
       console.error('Admin product save exception:', err);
@@ -630,7 +780,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         msg: `Product "${target.name}" deleted and removed from live database.`,
       });
     }
-    setTimeout(() => setFeedback(null), 4000);
+    if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 4000);
   };
 
   const q = search.toLowerCase();
@@ -1275,25 +1431,193 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   </div>
                 )}
 
-                {/* Product Image Uploader Component */}
+                {/* Product Image Uploader Component (Direct Firebase Storage + URL Mapping) */}
                 <ProductImageUploader
                   title={
                     lang === 'ar'
-                      ? 'رفع صورة منتج (JPG, PNG, WebP)'
-                      : 'Upload Product Image (JPG, PNG, WebP)'
+                      ? 'رفع صورة المنتج إلى Firebase Storage (JPG, PNG, WebP)'
+                      : 'Upload Product Image to Firebase Storage (JPG, PNG, WebP)'
                   }
-                  uploadMode="server"
+                  lang={lang === 'ar' ? 'ar' : 'en'}
+                  uploadMode="firebase"
+                  productId={
+                    editingProduct?.id || sanitizeProductId(formSku || formName || 'draft-product')
+                  }
                   resetAfterUpload={true}
                   onUploadingChange={setIsUploadingImage}
-                  onImageConverted={(uploadedUrl) => {
-                    setFormImages((prev) => appendOrReplacePlaceholderImage(prev, uploadedUrl));
-                    setPhotoActionNotice(
-                      lang === 'ar'
-                        ? 'تم رفع الصورة وإضافتها إلى معرض المنتج. اضغط حفظ المنتج لتثبيت التعديلات.'
-                        : 'Photo uploaded and attached to gallery. Click Save Product to persist.'
+                  onImageConverted={async (uploadedUrl, _fileName, meta) => {
+                    const currentEditing = editingProductRef.current;
+                    const nextDraftImages = mapUploadedImageUrlToProductImages(
+                      formImagesRef.current,
+                      uploadedUrl,
+                      {
+                        setAsPrimary: meta?.setAsPrimary,
+                        isNewDraft: !currentEditing,
+                      }
                     );
+                    formImagesRef.current = nextDraftImages;
+                    setFormImages(nextDraftImages);
+
+                    if (currentEditing) {
+                      const productSnapshot = { ...currentEditing, images: nextDraftImages };
+                      const mapResult = await mapUploadedImageUrlToProductDocument(
+                        productSnapshot,
+                        uploadedUrl,
+                        { setAsPrimary: meta?.setAsPrimary }
+                      );
+                      editingProductRef.current = mapResult.product;
+                      formImagesRef.current = mapResult.product.images;
+                      setEditingProduct(mapResult.product);
+                      setFormImages(mapResult.product.images);
+                      refreshData();
+                      setPhotoActionNotice(
+                        mapResult.persistedToFirestore
+                          ? lang === 'ar'
+                            ? 'تم رفع الصورة وربط الرابط العام بمستند المنتج في Firestore.'
+                            : 'Image uploaded and public URL mapped to the Firestore product document.'
+                          : lang === 'ar'
+                          ? 'تم ربط رابط الصورة بمعرض المنتج. اضغط حفظ المنتج لتأكيد الحفظ.'
+                          : 'Public image URL mapped to product gallery. Click Save Product to confirm.'
+                      );
+                    } else {
+                      setPhotoActionNotice(
+                        lang === 'ar'
+                          ? 'تم رفع الصورة وربط الرابط العام بمسودة المنتج. اضغط حفظ المنتج للنشر.'
+                          : 'Image uploaded and mapped to product draft. Click Save Product to publish.'
+                      );
+                    }
+
+                    if (meta?.source === 'server') {
+                      void loadServerMediaLibrary();
+                    }
                   }}
                 />
+
+                {/* Uploaded Server Media Library Browser */}
+                <div className="pt-1 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      data-testid="admin-toggle-media-library-btn"
+                      onClick={() => {
+                        const nextOpen = !isMediaLibraryOpen;
+                        setIsMediaLibraryOpen(nextOpen);
+                        if (nextOpen && serverMediaFiles.length === 0) {
+                          void loadServerMediaLibrary();
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#EAF3FF] border border-[#DCE5F0] hover:border-[#007AFF] text-xs font-bold text-[#172033] hover:text-[#007AFF] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Images className="w-3.5 h-3.5 text-[#007AFF]" />
+                      <span>
+                        {lang === 'ar'
+                          ? `مكتبة الصور المرفوعة (${serverMediaFiles.length})`
+                          : `Uploaded Media Library (${serverMediaFiles.length})`}
+                      </span>
+                    </button>
+                    {isMediaLibraryOpen && (
+                      <button
+                        type="button"
+                        onClick={() => void loadServerMediaLibrary()}
+                        disabled={isLoadingServerMedia}
+                        className="text-[11px] font-semibold text-[#007AFF] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {isLoadingServerMedia
+                          ? lang === 'ar'
+                            ? 'جارٍ التحديث...'
+                            : 'Refreshing...'
+                          : lang === 'ar'
+                          ? 'تحديث القائمة'
+                          : 'Refresh List'}
+                      </button>
+                    )}
+                  </div>
+
+                  {isMediaLibraryOpen && (
+                    <div
+                      data-testid="admin-server-media-library"
+                      className="p-3 rounded-xl bg-white border border-[#DCE5F0] space-y-2.5"
+                    >
+                      <p className="text-[11px] text-[#64748B]">
+                        {lang === 'ar'
+                          ? 'اضغط على أي صورة مرفوعة لإرفاقها فوراً بمعرض المنتج أو إزالتها.'
+                          : 'Click any uploaded server photo below to attach or detach it cleanly.'}
+                      </p>
+
+                      {isLoadingServerMedia && serverMediaFiles.length === 0 ? (
+                        <div className="flex items-center justify-center py-6 text-xs text-[#64748B] gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+                          <span>{lang === 'ar' ? 'جارٍ تحميل الصور...' : 'Loading uploaded media...'}</span>
+                        </div>
+                      ) : serverMediaFiles.length === 0 ? (
+                        <p className="text-xs text-[#64748B] text-center py-4">
+                          {lang === 'ar'
+                            ? 'لا توجد صور مرفوعة على الخادم بعد.'
+                            : 'No uploaded product images found on server yet.'}
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-60 overflow-y-auto pr-1">
+                          {serverMediaFiles.map((file) => {
+                            const isAttached = formImages.includes(file.url);
+                            return (
+                              <button
+                                key={file.fileName}
+                                type="button"
+                                data-testid={`admin-media-library-item-${file.fileName}`}
+                                onClick={() => {
+                                  setFormImages((prev) =>
+                                    isAttached
+                                      ? prev.filter((img) => img !== file.url)
+                                      : appendOrReplacePlaceholderImage(prev, file.url)
+                                  );
+                                  setPhotoActionNotice(
+                                    isAttached
+                                      ? lang === 'ar'
+                                        ? 'تمت إزالة الصورة من المعرض.'
+                                        : 'Removed photo from gallery. Click Save Product to persist.'
+                                      : lang === 'ar'
+                                      ? 'تم إرفاق الصورة من المكتبة. اضغط حفظ المنتج لتثبيتها.'
+                                      : 'Attached photo from server library. Click Save Product to persist.'
+                                  );
+                                }}
+                                title={file.fileName}
+                                className={`group relative rounded-xl overflow-hidden border p-1 bg-[#F8FAFC] cursor-pointer transition-all text-left ${
+                                  isAttached
+                                    ? 'border-[#007AFF] ring-2 ring-[#007AFF]/25 bg-[#EAF3FF]'
+                                    : 'border-[#DCE5F0] hover:border-[#007AFF]'
+                                }`}
+                              >
+                                <div className="aspect-square w-full bg-white rounded-lg overflow-hidden flex items-center justify-center">
+                                  <LazyImage
+                                    src={file.url}
+                                    alt={file.fileName}
+                                    width={96}
+                                    height={96}
+                                    responsiveSizes="96px"
+                                    priority={true}
+                                    loading="lazy"
+                                    wrapperClassName="w-full h-full flex items-center justify-center"
+                                    className="w-full h-full object-contain p-1"
+                                  />
+                                </div>
+                                <div className="mt-1 flex items-center justify-between gap-1 px-0.5">
+                                  <span className="text-[9px] font-mono text-[#64748B] truncate">
+                                    {Math.max(1, Math.round(file.sizeBytes / 1024))}KB
+                                  </span>
+                                  {isAttached && (
+                                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#007AFF] text-white flex-shrink-0">
+                                      <Check className="w-2.5 h-2.5" />
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {/* Add by URL input */}
                 <div className="flex gap-2 pt-1">
@@ -1675,9 +1999,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                                     className="px-2.5 py-1.5 rounded-lg bg-[#EAF3FF] hover:bg-[#007AFF] text-[#007AFF] hover:text-white border border-[#BAE6FD] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors flex-shrink-0"
                                     title={lang === 'ar' ? 'رفع صورة لهذا اللون' : 'Upload image for this color'}
                                   >
-                                    <ImagePlus className="w-3.5 h-3.5" />
-                                    <span className="hidden md:inline">
-                                      {lang === 'ar' ? 'رفع' : 'Upload'}
+                                    {colorUploadProgress?.index === idx ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <ImagePlus className="w-3.5 h-3.5" />
+                                    )}
+                                    <span className="hidden md:inline font-mono tabular-nums">
+                                      {colorUploadProgress?.index === idx
+                                        ? `${colorUploadProgress.percent}%`
+                                        : lang === 'ar'
+                                        ? 'رفع'
+                                        : 'Upload'}
                                     </span>
                                     <input
                                       type="file"
@@ -1686,6 +2018,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                                       onChange={(e) => handleColorFileUpload(idx, e)}
                                     />
                                   </label>
+
+                                  {serverMediaFiles.length > 0 && (
+                                    <button
+                                      type="button"
+                                      data-testid={`admin-color-pick-library-${idx}`}
+                                      onClick={() =>
+                                        setActiveColorMediaPickerIdx((prev) => (prev === idx ? null : idx))
+                                      }
+                                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors flex-shrink-0 ${
+                                        activeColorMediaPickerIdx === idx
+                                          ? 'bg-[#007AFF] text-white border-[#007AFF]'
+                                          : 'bg-[#F8FAFC] hover:bg-[#EAF3FF] text-[#475569] hover:text-[#007AFF] border-[#DCE5F0]'
+                                      }`}
+                                      title={lang === 'ar' ? 'اختر من المكتبة' : 'Choose from uploaded media'}
+                                    >
+                                      <Images className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
 
                                   {hasCustomImg && (
                                     <button
@@ -1713,6 +2063,55 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                               </div>
                             </div>
                           </div>
+
+                          {activeColorMediaPickerIdx === idx && serverMediaFiles.length > 0 && (
+                            <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#DCE5F0] space-y-2">
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-[#475569]">
+                                <span>
+                                  {lang === 'ar'
+                                    ? `اختر صورة للون ${row.color || idx + 1}`
+                                    : `Select uploaded photo for ${row.color || `Color ${idx + 1}`}`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveColorMediaPickerIdx(null)}
+                                  className="text-[#64748B] hover:text-[#172033] cursor-pointer"
+                                  aria-label="Close color media picker"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 max-h-36 overflow-y-auto">
+                                {serverMediaFiles.map((file) => (
+                                  <button
+                                    key={file.fileName}
+                                    type="button"
+                                    onClick={() => {
+                                      handleUpdateColorVariant(idx, { image: file.url });
+                                      setActiveColorMediaPickerIdx(null);
+                                    }}
+                                    className={`aspect-square rounded-lg border p-1 bg-white overflow-hidden cursor-pointer ${
+                                      row.image === file.url
+                                        ? 'border-[#007AFF] ring-2 ring-[#007AFF]/25'
+                                        : 'border-[#DCE5F0] hover:border-[#007AFF]'
+                                    }`}
+                                  >
+                                    <LazyImage
+                                      src={file.url}
+                                      alt={file.fileName}
+                                      width={56}
+                                      height={56}
+                                      responsiveSizes="56px"
+                                      priority={true}
+                                      loading="lazy"
+                                      wrapperClassName="w-full h-full flex items-center justify-center"
+                                      className="w-full h-full object-contain"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
                           {/* Optional Price Adjustment + Available Capacities + Legacy Per-Color Stock/SKU */}
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-[#F1F5F9] items-center">

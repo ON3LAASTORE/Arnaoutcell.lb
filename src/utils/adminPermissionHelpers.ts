@@ -110,6 +110,11 @@ export function resolvePortalUserEmailFromUsername(usernameOrEmail: string): str
   return `${normalized}@onalaastore.com`;
 }
 
+export function shouldAttemptFirebaseEmailPasswordSignIn(usernameOrEmail: string): boolean {
+  const trimmed = typeof usernameOrEmail === 'string' ? usernameOrEmail.trim() : '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
 export function resolveDefaultPermissionsForRole(role: AdminRole): AdminPermission[] {
   const defaults = ROLE_DEFAULT_PERMISSIONS[role] || [];
   return [...defaults];

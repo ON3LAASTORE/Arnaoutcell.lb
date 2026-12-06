@@ -170,7 +170,7 @@ export const FloatingWhatsAppButton: React.FC = () => {
           style={{
             transformStyle: 'preserve-3d',
           }}
-          className="relative w-16 h-16 sm:w-17 sm:h-17 rounded-full bg-gradient-to-br from-[#4EFA8B] via-[#25D366] to-[#128C7E] p-0.5 shadow-[0_12px_28px_rgba(18,140,126,0.5),0_4px_12px_rgba(0,0,0,0.3)] border-2 border-emerald-200/60 dark:border-emerald-400/40 flex items-center justify-center transition-shadow duration-300 group-hover:shadow-[0_16px_36px_rgba(37,211,102,0.65),0_6px_16px_rgba(0,0,0,0.4)]"
+          className="relative w-13 h-13 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#4EFA8B] via-[#25D366] to-[#128C7E] p-0.5 shadow-[0_12px_28px_rgba(18,140,126,0.5),0_4px_12px_rgba(0,0,0,0.3)] border-2 border-emerald-200/60 dark:border-emerald-400/40 flex items-center justify-center transition-shadow duration-300 group-hover:shadow-[0_16px_36px_rgba(37,211,102,0.65),0_6px_16px_rgba(0,0,0,0.4)]"
           aria-label="Contact us on WhatsApp"
         >
           {/* Internal Specular Glass Dome Reflection Layer */}
@@ -187,9 +187,9 @@ export const FloatingWhatsAppButton: React.FC = () => {
             style={{
               transform: 'translateZ(26px)',
             }}
-            className="flex items-center justify-center filter drop-shadow-[0_4px_8px_rgba(0,0,0,0.3)]"
+            className="flex items-center justify-center filter drop-shadow-[0_4px_8px_rgba(0,0,0,0.3)] scale-90 sm:scale-100"
           >
-            <WhatsApp3DIcon size={36} />
+            <WhatsApp3DIcon size={34} />
           </div>
 
           {/* Online Notification Dot Badge on Rim */}
