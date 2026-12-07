@@ -9,6 +9,7 @@ import {
 import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 
 export {
@@ -80,7 +81,11 @@ function saveConfirmedLocalSubscriber(
 }
 
 async function defaultWriteSubscriber(payload: NewsletterSubscriberPayload): Promise<void> {
-  await setDoc(doc(db, NEWSLETTER_COLLECTION, payload.id), payload);
+  await withTimeout(
+    setDoc(doc(db, NEWSLETTER_COLLECTION, payload.id), payload),
+    4500,
+    'Newsletter subscription request timed out.'
+  );
 }
 
 function defaultPermissionErrorHandler(error: unknown, path: string): never {

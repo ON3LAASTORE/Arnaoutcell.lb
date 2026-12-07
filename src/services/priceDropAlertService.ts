@@ -12,6 +12,7 @@ import {
 import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 
 export const PRICE_DROP_ALERTS_COLLECTION = 'price_drop_alerts';
@@ -138,7 +139,11 @@ function saveConfirmedLocalPriceDropAlert(
 }
 
 async function defaultWritePriceDropAlert(payload: PriceDropAlertPayload): Promise<void> {
-  await setDoc(doc(db, PRICE_DROP_ALERTS_COLLECTION, payload.id), payload);
+  await withTimeout(
+    setDoc(doc(db, PRICE_DROP_ALERTS_COLLECTION, payload.id), payload),
+    4500,
+    'Price drop alert request timed out.'
+  );
 }
 
 function defaultPermissionErrorHandler(error: unknown, path: string): never {

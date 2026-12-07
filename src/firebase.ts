@@ -19,6 +19,8 @@ import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  withTimeout,
 } from './utils/firestoreQuotaHelpers';
 import { purgeStaleFirestoreWebStorageKeys } from './utils/storageQuotaHelpers';
 import {
@@ -221,11 +223,16 @@ export function handleFirestoreError(
 
 // On-demand connection check (does not auto-fire on every boot to preserve free-tier daily read quota)
 export async function testConnection(): Promise<boolean> {
-  if (isFirestoreInQuotaCooldown()) {
+  const availability = await probeFirestoreAvailability();
+  if (!availability.available || isFirestoreInQuotaCooldown()) {
     return false;
   }
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await withTimeout(
+      getDocFromServer(doc(db, 'test', 'connection')),
+      3500,
+      'Firestore connection test timed out.'
+    );
     return true;
   } catch (error) {
     if (isFirestoreQuotaExceededError(error)) {

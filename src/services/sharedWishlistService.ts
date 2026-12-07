@@ -13,6 +13,8 @@ import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 
 export const SHARED_WISHLISTS_COLLECTION = 'shared_wishlists';
@@ -25,6 +27,7 @@ export interface SharedWishlistRecord {
   lang: Language;
   createdAt: string;
   persistedToFirestore?: boolean;
+  persistedToServer?: boolean;
 }
 
 export interface CreateSharedWishlistResult {
@@ -33,6 +36,7 @@ export interface CreateSharedWishlistResult {
   shareUrl: string;
   productIds: string[];
   persistedToFirestore: boolean;
+  persistedToServer?: boolean;
   usedUrlFallback: boolean;
   errorMessage?: string;
 }
@@ -40,7 +44,7 @@ export interface CreateSharedWishlistResult {
 export interface LoadSharedWishlistResult {
   found: boolean;
   record: SharedWishlistRecord | null;
-  source: 'firestore' | 'local-cache' | 'url-fallback' | 'not-found';
+  source: 'firestore' | 'server' | 'local-cache' | 'url-fallback' | 'not-found';
   errorMessage?: string;
 }
 
@@ -101,6 +105,82 @@ function resolveOrigin(explicitOrigin?: string): string {
   return '';
 }
 
+async function persistSharedWishlistToServer(
+  record: SharedWishlistRecord,
+  customFetch?: typeof fetch
+): Promise<boolean> {
+  const resolvedFetch =
+    customFetch ?? (typeof window !== 'undefined' && typeof fetch === 'function' ? fetch : undefined);
+  if (!resolvedFetch) return false;
+
+  try {
+    const res = await withTimeout(
+      resolvedFetch('/api/wishlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          id: record.id,
+          productIds: record.productIds,
+          lang: record.lang,
+          createdAt: record.createdAt,
+        }),
+      }),
+      3000,
+      'Server wishlist persistence timed out.'
+    );
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as { success?: boolean } | null;
+    return data?.success !== false;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchSharedWishlistFromServer(
+  shareId: string,
+  customFetch?: typeof fetch
+): Promise<SharedWishlistRecord | null> {
+  const resolvedFetch =
+    customFetch ?? (typeof window !== 'undefined' && typeof fetch === 'function' ? fetch : undefined);
+  if (!resolvedFetch) return null;
+
+  try {
+    const res = await withTimeout(
+      resolvedFetch(`/api/wishlists/${encodeURIComponent(shareId)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+      }),
+      2500,
+      'Server wishlist lookup timed out.'
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      found?: boolean;
+      record?: Partial<SharedWishlistRecord> | null;
+    } | null;
+    if (!data?.found || !data.record || !Array.isArray(data.record.productIds)) {
+      return null;
+    }
+    const cleanIds = sanitizeSharedProductIds(data.record.productIds);
+    if (cleanIds.length === 0) return null;
+    return {
+      id: shareId,
+      productIds: cleanIds,
+      itemCount: cleanIds.length,
+      lang: data.record.lang === 'ar' ? 'ar' : 'en',
+      createdAt:
+        typeof data.record.createdAt === 'string' && data.record.createdAt.trim()
+          ? data.record.createdAt
+          : new Date().toISOString(),
+      persistedToServer: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Synchronously resolves an existing cached snapshot ID or prepares a fresh shareId + URL
  * inside a live click handler before any async network awaits expire browser user-gesture activation.
@@ -130,13 +210,14 @@ export function prepareSharedWishlistDraft(params: {
 
   const cachedExisting = findMatchingLocalSnapshot(cleanIds, lang);
   if (cachedExisting) {
-    const needsFallback = cachedExisting.persistedToFirestore === false;
+    const hasDurableCopy =
+      cachedExisting.persistedToFirestore !== false || cachedExisting.persistedToServer === true;
     return {
       shareId: cachedExisting.id,
       shareUrl: buildSharedWishlistUrl(
         origin,
         cachedExisting.id,
-        needsFallback ? cachedExisting.productIds : undefined
+        hasDurableCopy ? undefined : cachedExisting.productIds
       ),
       productIds: cachedExisting.productIds,
       fromCache: true,
@@ -144,7 +225,8 @@ export function prepareSharedWishlistDraft(params: {
   }
 
   const shareId = generateWishlistShareId();
-  const useUrlFallback = isFirestoreInQuotaCooldown();
+  // Server `/api/wishlists` persists snapshots cleanly across browsers without URL `?items=` bloat
+  const useUrlFallback = typeof window === 'undefined';
   return {
     shareId,
     shareUrl: buildSharedWishlistUrl(origin, shareId, useUrlFallback ? cleanIds : undefined),
@@ -154,15 +236,16 @@ export function prepareSharedWishlistDraft(params: {
 }
 
 /**
- * Generates a unique public wishlist snapshot in Firestore (`shared_wishlists/{shareId}`)
- * and returns a shareable URL (`/wishlist?share=<shareId>`). Gracefully falls back to
- * local cache + URL-encoded item IDs if offline or if Firestore quota is temporarily exceeded.
+ * Generates a unique public wishlist snapshot on the store server (`/api/wishlists`) and
+ * Cloud Firestore (`shared_wishlists/{shareId}`), returning a clean `/wishlist?share=<shareId>` link.
+ * Falls back gracefully to URL-encoded item IDs if offline and server storage is unreachable.
  */
 export async function createSharedWishlistSnapshot(params: {
   productIds: readonly string[];
   lang: Language;
   origin?: string;
   shareId?: string;
+  fetchFn?: typeof fetch;
 }): Promise<CreateSharedWishlistResult> {
   const cleanIds = sanitizeSharedProductIds(params.productIds);
   const lang: Language = params.lang === 'ar' ? 'ar' : 'en';
@@ -175,6 +258,7 @@ export async function createSharedWishlistSnapshot(params: {
       shareUrl: buildSharedWishlistUrl(origin, ''),
       productIds: [],
       persistedToFirestore: false,
+      persistedToServer: false,
       usedUrlFallback: false,
       errorMessage:
         lang === 'ar'
@@ -183,15 +267,19 @@ export async function createSharedWishlistSnapshot(params: {
     };
   }
 
-  // Reuse cached snapshot if this exact wishlist was already shared in this browser
+  // Reuse cached snapshot if this exact wishlist already has a durable server or cloud snapshot
   const cachedExisting = findMatchingLocalSnapshot(cleanIds, lang);
-  if (cachedExisting && cachedExisting.persistedToFirestore !== false) {
+  if (
+    cachedExisting &&
+    (cachedExisting.persistedToFirestore !== false || cachedExisting.persistedToServer === true)
+  ) {
     return {
       success: true,
       shareId: cachedExisting.id,
       shareUrl: buildSharedWishlistUrl(origin, cachedExisting.id),
       productIds: cachedExisting.productIds,
-      persistedToFirestore: true,
+      persistedToFirestore: cachedExisting.persistedToFirestore !== false,
+      persistedToServer: Boolean(cachedExisting.persistedToServer),
       usedUrlFallback: false,
     };
   }
@@ -199,7 +287,7 @@ export async function createSharedWishlistSnapshot(params: {
   const shareId = isValidWishlistShareId(params.shareId)
     ? params.shareId.trim()
     : cachedExisting?.id || generateWishlistShareId();
-  const payload = {
+  const payload: SharedWishlistRecord = {
     id: shareId,
     productIds: cleanIds,
     itemCount: cleanIds.length,
@@ -207,61 +295,58 @@ export async function createSharedWishlistSnapshot(params: {
     createdAt: new Date().toISOString(),
   };
 
-  if (isFirestoreInQuotaCooldown()) {
-    saveLocalSharedWishlist({ ...payload, persistedToFirestore: false });
-    return {
-      success: true,
-      shareId,
-      shareUrl: buildSharedWishlistUrl(origin, shareId, cleanIds),
-      productIds: cleanIds,
-      persistedToFirestore: false,
-      usedUrlFallback: true,
-    };
-  }
+  // Persist durably to Express store server first so cross-browser sharing always works immediately
+  const persistedToServer = await persistSharedWishlistToServer(payload, params.fetchFn);
 
+  let persistedToFirestore = false;
   const documentPath = `${SHARED_WISHLISTS_COLLECTION}/${shareId}`;
+  const availability = await probeFirestoreAvailability({ fetchFn: params.fetchFn });
 
-  try {
-    await setDoc(doc(db, SHARED_WISHLISTS_COLLECTION, shareId), payload);
-    saveLocalSharedWishlist({ ...payload, persistedToFirestore: true });
-    return {
-      success: true,
-      shareId,
-      shareUrl: buildSharedWishlistUrl(origin, shareId),
-      productIds: cleanIds,
-      persistedToFirestore: true,
-      usedUrlFallback: false,
-    };
-  } catch (err) {
-    if (isFirestorePermissionError(err)) {
-      handleFirestoreError(err, OperationType.CREATE, documentPath);
+  if (availability.available && !isFirestoreInQuotaCooldown()) {
+    try {
+      await withTimeout(
+        setDoc(doc(db, SHARED_WISHLISTS_COLLECTION, shareId), payload),
+        3000,
+        'Shared wishlist Firestore write timed out.'
+      );
+      persistedToFirestore = true;
+    } catch (err) {
+      if (isFirestoreQuotaExceededError(err)) {
+        markFirestoreQuotaExceeded();
+      } else if (isFirestorePermissionError(err) && !persistedToServer) {
+        handleFirestoreError(err, OperationType.CREATE, documentPath);
+      } else if (!isFirestoreNetworkError(err)) {
+        console.warn('Shared wishlist Firestore write fallback activated:', err);
+      }
     }
-
-    if (isFirestoreQuotaExceededError(err)) {
-      markFirestoreQuotaExceeded();
-    } else if (!isFirestoreNetworkError(err)) {
-      console.warn('Shared wishlist Firestore write fallback activated:', err);
-    }
-
-    saveLocalSharedWishlist({ ...payload, persistedToFirestore: false });
-    return {
-      success: true,
-      shareId,
-      shareUrl: buildSharedWishlistUrl(origin, shareId, cleanIds),
-      productIds: cleanIds,
-      persistedToFirestore: false,
-      usedUrlFallback: true,
-    };
   }
+
+  const durablyStored = persistedToServer || persistedToFirestore;
+  saveLocalSharedWishlist({
+    ...payload,
+    persistedToFirestore,
+    persistedToServer,
+  });
+
+  return {
+    success: true,
+    shareId,
+    shareUrl: buildSharedWishlistUrl(origin, shareId, durablyStored ? undefined : cleanIds),
+    productIds: cleanIds,
+    persistedToFirestore,
+    persistedToServer,
+    usedUrlFallback: !durablyStored,
+  };
 }
 
 /**
- * Loads a public shared wishlist snapshot by `shareId` from Firestore (with local cache and
- * optional URL `fallbackItemIds` recovery if offline or under quota cooldown).
+ * Loads a public shared wishlist snapshot by `shareId` from server store, Firestore (when available),
+ * local cache, or URL `fallbackItemIds` recovery.
  */
 export async function loadSharedWishlistSnapshot(
   shareId: string | null | undefined,
-  fallbackItemIds: readonly string[] = []
+  fallbackItemIds: readonly string[] = [],
+  options?: { fetchFn?: typeof fetch }
 ): Promise<LoadSharedWishlistResult> {
   const cleanFallback = sanitizeSharedProductIds(fallbackItemIds);
   const validShareId = isValidWishlistShareId(shareId) ? shareId.trim() : null;
@@ -275,13 +360,30 @@ export async function loadSharedWishlistSnapshot(
   }
 
   if (validShareId) {
+    // 1. Check durable server store first (works across browsers and incognito sessions in <15ms)
+    const serverRecord = await fetchSharedWishlistFromServer(validShareId, options?.fetchFn);
+    if (serverRecord) {
+      saveLocalSharedWishlist(serverRecord);
+      return {
+        found: true,
+        record: serverRecord,
+        source: 'server',
+      };
+    }
+
     const localMap = readLocalSharedWishlists();
     const localRecord = localMap[validShareId];
 
-    if (!isFirestoreInQuotaCooldown()) {
+    // 2. Check Firestore only if probe confirms read capacity is healthy
+    const availability = await probeFirestoreAvailability({ fetchFn: options?.fetchFn });
+    if (availability.available && !isFirestoreInQuotaCooldown()) {
       const documentPath = `${SHARED_WISHLISTS_COLLECTION}/${validShareId}`;
       try {
-        const snap = await getDoc(doc(db, SHARED_WISHLISTS_COLLECTION, validShareId));
+        const snap = await withTimeout(
+          getDoc(doc(db, SHARED_WISHLISTS_COLLECTION, validShareId)),
+          3500,
+          'Shared wishlist Firestore read timed out.'
+        );
         if (snap.exists()) {
           const data = snap.data() as Partial<SharedWishlistRecord>;
           const remoteIds = sanitizeSharedProductIds(
@@ -297,6 +399,7 @@ export async function loadSharedWishlistSnapshot(
                 typeof data.createdAt === 'string' && data.createdAt.trim()
                   ? data.createdAt
                   : new Date().toISOString(),
+              persistedToFirestore: true,
             };
             saveLocalSharedWishlist(record);
             return {
@@ -307,15 +410,15 @@ export async function loadSharedWishlistSnapshot(
           }
         }
       } catch (err) {
-        if (isFirestorePermissionError(err)) {
-          handleFirestoreError(err, OperationType.GET, documentPath);
-        }
         if (isFirestoreQuotaExceededError(err)) {
           markFirestoreQuotaExceeded();
+        } else if (isFirestorePermissionError(err)) {
+          handleFirestoreError(err, OperationType.GET, documentPath);
         }
       }
     }
 
+    // 3. Local browser cache
     if (localRecord && Array.isArray(localRecord.productIds) && localRecord.productIds.length > 0) {
       return {
         found: true,
@@ -328,6 +431,7 @@ export async function loadSharedWishlistSnapshot(
     }
   }
 
+  // 4. URL query `?items=...` recovery
   if (cleanFallback.length > 0) {
     return {
       found: true,

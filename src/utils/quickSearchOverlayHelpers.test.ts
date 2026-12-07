@@ -195,5 +195,17 @@ describe('quickSearchOverlayHelpers', () => {
       ['2', '3', '1']
     );
   });
+
+  it('filters recent search terms for the header dropdown without duplicating SKU lookups', async () => {
+    const mod = await import('./quickSearchOverlayHelpers');
+    const history = ['Anker 737', 'APL-IP16PM-256', 'iPhone 16 Pro', '  anker 737 ', 'MacBook'];
+    const visible = mod.getVisibleRecentSearchTerms(history, ['apl-ip16pm-256'], 4);
+    assert.deepEqual(visible, ['Anker 737', 'iPhone 16 Pro', 'MacBook']);
+    assert.deepEqual(mod.getVisibleRecentSearchTerms(history, [], 2), [
+      'Anker 737',
+      'APL-IP16PM-256',
+    ]);
+    assert.deepEqual(mod.getVisibleRecentSearchTerms([], ['APL-IP16PM-256']), []);
+  });
 });
 

@@ -78,6 +78,13 @@ export const WishlistPage: React.FC = () => {
 
   // Shared Wishlist Viewer state (?share=<id> or ?items=...)
   const isViewingSharedWishlist = Boolean(sharedWishlistId || sharedWishlistItemsParam);
+  const parsedFallbackIds = useMemo(
+    () =>
+      sharedWishlistItemsParam
+        ? sanitizeSharedProductIds(sharedWishlistItemsParam.split(','))
+        : [],
+    [sharedWishlistItemsParam]
+  );
   const [sharedLoading, setSharedLoading] = useState<boolean>(false);
   const [sharedRecord, setSharedRecord] = useState<SharedWishlistRecord | null>(null);
   const [sharedNotFound, setSharedNotFound] = useState<boolean>(false);
@@ -96,15 +103,23 @@ export const WishlistPage: React.FC = () => {
     }
 
     let cancelled = false;
-    setSharedLoading(true);
     setSharedNotFound(false);
     setImportedSharedState({ done: false, addedCount: 0 });
 
-    const fallbackIds = sharedWishlistItemsParam
-      ? sanitizeSharedProductIds(sharedWishlistItemsParam.split(','))
-      : [];
+    if (parsedFallbackIds.length > 0) {
+      setSharedRecord({
+        id: sharedWishlistId || 'shared',
+        productIds: parsedFallbackIds,
+        itemCount: parsedFallbackIds.length,
+        lang,
+        createdAt: '',
+      });
+      setSharedLoading(false);
+    } else {
+      setSharedLoading(true);
+    }
 
-    loadSharedWishlistSnapshot(sharedWishlistId, fallbackIds)
+    loadSharedWishlistSnapshot(sharedWishlistId, parsedFallbackIds)
       .then((res) => {
         if (cancelled) return;
         if (res.found && res.record) {
@@ -117,8 +132,10 @@ export const WishlistPage: React.FC = () => {
       })
       .catch(() => {
         if (cancelled) return;
-        setSharedRecord(null);
-        setSharedNotFound(true);
+        if (parsedFallbackIds.length === 0) {
+          setSharedRecord(null);
+          setSharedNotFound(true);
+        }
       })
       .finally(() => {
         if (!cancelled) {
@@ -129,7 +146,7 @@ export const WishlistPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [isViewingSharedWishlist, sharedWishlistId, sharedWishlistItemsParam]);
+  }, [isViewingSharedWishlist, sharedWishlistId, parsedFallbackIds, lang]);
 
   useEffect(() => {
     return () => {
@@ -139,12 +156,29 @@ export const WishlistPage: React.FC = () => {
     };
   }, [copiedTimeoutId]);
 
+  const effectiveSharedRecord = useMemo(() => {
+    if (!isViewingSharedWishlist) return null;
+    if (sharedRecord) return sharedRecord;
+    if (parsedFallbackIds.length > 0) {
+      return {
+        id: sharedWishlistId || 'shared',
+        productIds: parsedFallbackIds,
+        itemCount: parsedFallbackIds.length,
+        lang,
+        createdAt: '',
+      } as SharedWishlistRecord;
+    }
+    return null;
+  }, [isViewingSharedWishlist, sharedRecord, parsedFallbackIds, sharedWishlistId, lang]);
+
+  const isSharedSkeletonVisible = sharedLoading && !effectiveSharedRecord;
+
   const activeOrderIds = useMemo(() => {
     if (isViewingSharedWishlist) {
-      return sharedRecord?.productIds || [];
+      return effectiveSharedRecord?.productIds || [];
     }
     return wishlist;
-  }, [isViewingSharedWishlist, sharedRecord, wishlist]);
+  }, [isViewingSharedWishlist, effectiveSharedRecord, wishlist]);
 
   const favoritedProducts = useMemo(
     () => products.filter((p) => activeOrderIds.includes(p.id)),
@@ -315,7 +349,7 @@ export const WishlistPage: React.FC = () => {
   return (
     <div className="py-10 md:py-16 bg-white dark:bg-[#0A0F1D] min-h-[100dvh] w-full transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {isViewingSharedWishlist && !sharedLoading && !sharedNotFound && (
+        {isViewingSharedWishlist && !isSharedSkeletonVisible && !sharedNotFound && (
           <div
             data-testid="shared-wishlist-banner"
             className="mb-5 p-4 rounded-2xl bg-[#EAF3FF] dark:bg-[#10203A] border border-[#BFD9FF] dark:border-[#1E3A5F] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -532,7 +566,7 @@ export const WishlistPage: React.FC = () => {
           </div>
         )}
 
-        {sharedLoading ? (
+        {isSharedSkeletonVisible ? (
           <div
             data-testid="shared-wishlist-loading"
             className="grid grid-cols-2 md:grid-cols-4 gap-4 py-6"

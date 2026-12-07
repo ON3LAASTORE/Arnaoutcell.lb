@@ -3,6 +3,7 @@ import { getBrands, getCategories, getProducts } from './storageService';
 import { fetchStorefrontProducts } from './productFirestoreService';
 import { fetchDynamicCategoriesWithMeta } from './categoryFirestoreService';
 import { deriveSpecialOfferProducts, storefrontCache } from '../utils/storefrontCacheHelpers';
+import { probeFirestoreAvailability } from '../utils/firestoreQuotaHelpers';
 
 export interface StorefrontInitSnapshot {
   products: Product[];
@@ -63,6 +64,8 @@ export async function initializeStorefrontData(options?: {
     const localCategories = getCategories();
 
     try {
+      await probeFirestoreAvailability({ force: forceRefresh });
+
       const [productsResult, categoriesResult, brandsResult] = await Promise.all([
         fetchStorefrontProducts({
           forceRefresh,

@@ -26,7 +26,9 @@ import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
   shouldLogFirestoreQuotaWarning,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import {
   enforceFirestoreProductPayloadLimit,
@@ -583,14 +585,15 @@ export async function fetchStorefrontProducts(options?: {
       updateSyncMeta({ isConnecting: true, hasServerError: false });
       const overlayPromise = fetchServerCatalogOverlay(Boolean(options?.forceRefresh));
 
-      if (isFirestoreInQuotaCooldown()) {
+      const availability = await probeFirestoreAvailability({ force: Boolean(options?.forceRefresh) });
+      if (!availability.available || isFirestoreInQuotaCooldown()) {
         const overlay = await overlayPromise.catch(() => serverOverlayState);
         updateSyncMeta({
           fromCache: true,
           hasPendingWrites: false,
           isConnecting: false,
           hasServerError: false,
-          isQuotaLimited: true,
+          isQuotaLimited: availability.quotaExceeded || isFirestoreInQuotaCooldown(),
         });
         return mergeCloudWithInitialProducts([], overlay, INITIAL_PRODUCTS, fallbackList);
       }
@@ -601,7 +604,7 @@ export async function fetchStorefrontProducts(options?: {
           limit(FIRESTORE_PRODUCTS_DOC_LIMIT)
         );
         const [snapshot, overlay] = await Promise.all([
-          getDocs(productsQuery),
+          withTimeout(getDocs(productsQuery), 4000, 'Storefront products Firestore read timed out.'),
           overlayPromise,
         ]);
         const isFromCache = snapshot.metadata.fromCache;
@@ -758,7 +761,8 @@ export async function fetchProductByIdCachedOrCloud(
     return serverMatch.product;
   }
 
-  if (isFirestoreInQuotaCooldown()) {
+  const availability = await probeFirestoreAvailability();
+  if (!availability.available || isFirestoreInQuotaCooldown()) {
     return null;
   }
 
@@ -769,7 +773,11 @@ export async function fetchProductByIdCachedOrCloud(
 
   const fetchPromise = (async (): Promise<Product | null> => {
     try {
-      const snap = await getDoc(doc(db, PRODUCTS_COLLECTION, normalized));
+      const snap = await withTimeout(
+        getDoc(doc(db, PRODUCTS_COLLECTION, normalized)),
+        3500,
+        'Product lookup timed out.'
+      );
       if (!snap.exists()) return null;
       const mapped = mapFirestoreDocToProduct(snap.id, snap.data() as Record<string, unknown>);
       storefrontCache.upsertProduct(mapped, 'firestore');

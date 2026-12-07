@@ -87,6 +87,9 @@ export default function ProductImageUploader({
   const [setAsPrimary, setSetAsPrimary] = useState<boolean>(false);
 
   const [stage, setStage] = useState<FirebaseImageUploadStage>('idle');
+  const [activeTransferTarget, setActiveTransferTarget] = useState<'firebase' | 'server' | 'base64'>(
+    uploadMode
+  );
   const [progressPercent, setProgressPercent] = useState<number>(0);
   const [bytesTransferred, setBytesTransferred] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(0);
@@ -168,6 +171,7 @@ export default function ProductImageUploader({
     setTotalBytes(file.size);
     setBytesTransferred(0);
     setProgressPercent(0);
+    setActiveTransferTarget(mode);
     setStage('preparing');
 
     revokeActiveObjectUrl();
@@ -187,13 +191,23 @@ export default function ProductImageUploader({
 
       const runServerFallbackUpload = async () => {
         resolvedSource = 'server';
+        setActiveTransferTarget('server');
         setStage('uploading');
-        const initialProgress = computeUploadProgress(Math.round(file.size * 0.45), file.size);
-        setProgressPercent(initialProgress.percent);
+        const initialProgress = computeUploadProgress(Math.round(file.size * 0.05), file.size);
+        setProgressPercent(Math.max(5, initialProgress.percent));
         setBytesTransferred(initialProgress.bytesTransferred);
         setTotalBytes(initialProgress.totalBytes);
 
-        const uploaded = await uploadProductImageFile(file);
+        const uploaded = await uploadProductImageFile(file, {
+          onProgress: (ev) => {
+            setProgressPercent(ev.percent);
+            setBytesTransferred(ev.loaded);
+            setTotalBytes(ev.total);
+          },
+          onAbortReady: (abortFn) => {
+            cancelTaskRef.current = abortFn;
+          },
+        });
         persistedUrl = uploaded.url;
         uploadedPath = '';
         uploadedBucket = '';
@@ -208,6 +222,7 @@ export default function ProductImageUploader({
           await runServerFallbackUpload();
         } else {
           try {
+            setActiveTransferTarget('firebase');
             const firebaseResult = await uploadProductImageToFirebaseStorage({
               file,
               productId,
@@ -244,6 +259,7 @@ export default function ProductImageUploader({
       } else if (mode === 'server') {
         await runServerFallbackUpload();
       } else {
+        setActiveTransferTarget('base64');
         setStage('uploading');
         setProgressPercent(50);
         persistedUrl = await optimizeUploadedImage(file, {
@@ -374,17 +390,21 @@ export default function ProductImageUploader({
       case 'preparing':
         return isAr ? 'جارٍ تحضير الصورة للرفع...' : 'Preparing image for upload...';
       case 'uploading':
-        return uploadMode === 'firebase'
+        return activeTransferTarget === 'firebase'
           ? isAr
             ? 'جارٍ الرفع إلى Firebase Storage...'
             : 'Transferring to Firebase Storage...'
+          : activeTransferTarget === 'server'
+          ? isAr
+            ? 'جارٍ رفع الصورة إلى خادم المتجر...'
+            : 'Uploading image to Store Server...'
           : isAr
-          ? 'جارٍ رفع الصورة...'
-          : 'Uploading product photo...';
+          ? 'جارٍ ضغط وتجهيز الصورة...'
+          : 'Optimizing product photo...';
       case 'mapping':
         return isAr
           ? 'جارٍ ربط الرابط العام بمستند المنتج...'
-          : 'Mapping public URL to product document...';
+          : 'Mapping public URL to product gallery...';
       default:
         return '';
     }
@@ -508,7 +528,7 @@ export default function ProductImageUploader({
               >
                 {progressPercent}%
               </span>
-              {stage === 'uploading' && uploadMode === 'firebase' && (
+              {stage === 'uploading' && cancelTaskRef.current && (
                 <button
                   type="button"
                   data-testid="product-image-upload-cancel-btn"
@@ -526,7 +546,13 @@ export default function ProductImageUploader({
           {/* Progress Bar Track */}
           <div
             role="progressbar"
-            aria-label={isAr ? 'نسبة التقدم في رفع الصورة' : 'Firebase Storage upload progress'}
+            aria-label={
+              isAr
+                ? 'نسبة التقدم في رفع الصورة'
+                : activeTransferTarget === 'firebase'
+                ? 'Firebase Storage upload progress'
+                : 'Product image upload progress'
+            }
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progressPercent}

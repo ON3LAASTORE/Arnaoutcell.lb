@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeProductImageUploadTransport } from './productImageUploadTransport';
+import {
+  computeUploadProgressPercent,
+  executeProductImageUploadTransport,
+} from './productImageUploadTransport';
 
 function createTinyBlob(): Blob {
   return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' });
@@ -300,4 +303,37 @@ test('surfaces explicit JSON failure message even on HTTP 200 without masking be
     }),
     /Image file exceeds allowed pixel bounds/
   );
+});
+
+test('computes upload progress percentages safely and reports progress milestones', async () => {
+  assert.equal(computeUploadProgressPercent(0, 1000), 0);
+  assert.equal(computeUploadProgressPercent(450, 1000), 45);
+  assert.equal(computeUploadProgressPercent(1500, 1000), 100);
+  assert.equal(computeUploadProgressPercent(100, 0), 0);
+
+  const reportedPercents: number[] = [];
+  const result = await executeProductImageUploadTransport({
+    uploadBlob: createTinyBlob(),
+    uploadFileName: 'progress.png',
+    retryDelayMs: 0,
+    onUploadProgress: (ev) => reportedPercents.push(ev.percent),
+    hasAdminToken: () => true,
+    ensureAdminSession: async () => ({ authenticated: true }),
+    onSessionExpired: () => {},
+    getHeaders: (extra) => ({ ...(extra || {}) }),
+    blobToDataUrl: async () => 'data:image/png;base64,iVBORw0K',
+    fetchFn: (async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          url: '/api/catalog/media/progress.png',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch,
+  });
+
+  assert.equal(result.url, '/api/catalog/media/progress.png');
+  assert.equal(reportedPercents.length >= 2, true);
+  assert.equal(reportedPercents[0], 5);
+  assert.equal(reportedPercents[reportedPercents.length - 1], 100);
 });

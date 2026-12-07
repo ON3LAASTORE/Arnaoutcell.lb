@@ -6,11 +6,19 @@ export interface UploadTransportResult {
   storageMode?: 'server' | 'inline_fallback';
 }
 
+export interface ProductImageUploadProgressEvent {
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
 export interface ProductImageUploadTransportDeps {
   uploadBlob: Blob;
   uploadFileName: string;
   endpointUrl?: string;
   fetchFn?: typeof fetch;
+  onUploadProgress?: (event: ProductImageUploadProgressEvent) => void;
+  onAbortReady?: (abortFn: () => void) => void;
   hasAdminToken: () => boolean;
   ensureAdminSession: () => Promise<{ authenticated: boolean }>;
   onSessionExpired: () => void;
@@ -20,20 +28,33 @@ export interface ProductImageUploadTransportDeps {
   retryDelayMs?: number;
 }
 
+export function computeUploadProgressPercent(loaded: number, total: number): number {
+  if (!Number.isFinite(total) || total <= 0) return 0;
+  if (!Number.isFinite(loaded) || loaded <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((loaded / total) * 100)));
+}
+
 class UploadHttpError extends Error {
   status: number;
   retryable: boolean;
-  constructor(status: number, message: string, options?: { retryable?: boolean }) {
+  code?: string;
+  constructor(
+    status: number,
+    message: string,
+    options?: { retryable?: boolean; code?: string }
+  ) {
     super(message);
     this.name = 'UploadHttpError';
     this.status = status;
     this.retryable = options?.retryable ?? status >= 500;
+    this.code = options?.code;
   }
 }
 
 export function isTransientNetworkFetchError(err: unknown): boolean {
   if (!err) return false;
   if (err instanceof UploadHttpError) {
+    if (err.code === 'storage/canceled') return false;
     return err.status >= 500 || err.retryable;
   }
   if (err instanceof TypeError) return true;
@@ -47,6 +68,82 @@ export function isTransientNetworkFetchError(err: unknown): boolean {
     msg.includes('err_connection') ||
     msg.includes('err_http2')
   );
+}
+
+function sendXhrUploadRequest(params: {
+  url: string;
+  headers: Record<string, string>;
+  body: FormData | string;
+  totalBytes: number;
+  onUploadProgress?: (event: ProductImageUploadProgressEvent) => void;
+  onAbortReady?: (abortFn: () => void) => void;
+}): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', params.url, true);
+    xhr.withCredentials = true;
+
+    for (const [key, value] of Object.entries(params.headers)) {
+      if (value !== undefined && value !== null) {
+        xhr.setRequestHeader(key, value);
+      }
+    }
+
+    params.onAbortReady?.(() => {
+      try {
+        xhr.abort();
+      } catch {
+        // Ignore abort cleanup error
+      }
+    });
+
+    const fallbackTotal = Math.max(1, params.totalBytes || 1);
+    params.onUploadProgress?.({ loaded: 0, total: fallbackTotal, percent: 5 });
+
+    xhr.upload.onprogress = (ev) => {
+      const total = ev.lengthComputable && ev.total > 0 ? ev.total : fallbackTotal;
+      const loaded = Math.min(total, Math.max(0, ev.loaded));
+      params.onUploadProgress?.({
+        loaded,
+        total,
+        percent: Math.min(99, Math.max(5, computeUploadProgressPercent(loaded, total))),
+      });
+    };
+
+    xhr.onload = () => {
+      const contentType = xhr.getResponseHeader('content-type') || 'application/json';
+      const headers = new Headers();
+      if (contentType) {
+        headers.set('Content-Type', contentType);
+      }
+      params.onUploadProgress?.({
+        loaded: fallbackTotal,
+        total: fallbackTotal,
+        percent: 100,
+      });
+      resolve(
+        new Response(xhr.responseText || '', {
+          status: xhr.status || 200,
+          headers,
+        })
+      );
+    };
+
+    xhr.onerror = () => {
+      reject(new TypeError('Failed to fetch'));
+    };
+
+    xhr.onabort = () => {
+      reject(
+        new UploadHttpError(499, 'Image upload was canceled.', {
+          retryable: false,
+          code: 'storage/canceled',
+        })
+      );
+    };
+
+    xhr.send(params.body);
+  });
 }
 
 function waitMs(ms: number): Promise<void> {
@@ -259,13 +356,14 @@ async function parseUploadResponse(
 /**
  * Executes a resilient multi-stage catalog image upload:
  * 1. Proactively restores an in-memory admin session token when missing before streaming bytes.
- * 2. Uploads via `multipart/form-data` (with one 401 session-refresh retry).
+ * 2. Uploads via `multipart/form-data` (streaming live byte progress via XMLHttpRequest in browsers,
+ *    or `fetchFn` when injected), with one 401 session-refresh retry.
  * 3. On transient network/proxy fetch errors (`Failed to fetch`), 5xx responses, or unexpected
  *    proxy/SPA 2xx HTML responses, falls back to `application/json` `{ dataUrl, fileName }`
  *    transport against the same endpoint (retried once).
  * 4. If the server remains unreachable due to network/proxy issues, generates a Firestore-safe
  *    compact Data URL fallback when provided so product image saving still succeeds.
- * Validation/auth rejections (400, 401, 403, 413) are always surfaced immediately.
+ * Validation/auth/cancel rejections (400, 401, 403, 413, storage/canceled) are surfaced immediately.
  */
 export async function executeProductImageUploadTransport(
   deps: ProductImageUploadTransportDeps
@@ -273,6 +371,7 @@ export async function executeProductImageUploadTransport(
   const fetchFn = deps.fetchFn || fetch;
   const endpointUrl = deps.endpointUrl || '/api/catalog/upload-image';
   const retryDelay = deps.retryDelayMs ?? 350;
+  const useXhrProgress = !deps.fetchFn && typeof XMLHttpRequest !== 'undefined';
 
   if (!deps.hasAdminToken()) {
     try {
@@ -283,15 +382,33 @@ export async function executeProductImageUploadTransport(
   }
 
   const sendMultipartAttempt = async (): Promise<UploadTransportResult> => {
-    const sendOnce = () => {
+    const sendOnce = async () => {
       const formData = new FormData();
       formData.append('file', deps.uploadBlob, deps.uploadFileName);
-      return fetchFn(endpointUrl, {
+
+      if (useXhrProgress) {
+        return sendXhrUploadRequest({
+          url: endpointUrl,
+          headers: deps.getHeaders(),
+          body: formData,
+          totalBytes: deps.uploadBlob.size,
+          onUploadProgress: deps.onUploadProgress,
+          onAbortReady: deps.onAbortReady,
+        });
+      }
+
+      const total = Math.max(1, deps.uploadBlob.size || 1);
+      deps.onUploadProgress?.({ loaded: 0, total, percent: 5 });
+      const res = await fetchFn(endpointUrl, {
         method: 'POST',
         headers: deps.getHeaders(),
         credentials: 'same-origin',
         body: formData,
       });
+      if (res.ok) {
+        deps.onUploadProgress?.({ loaded: total, total, percent: 100 });
+      }
+      return res;
     };
 
     let response = await sendOnce();
@@ -310,16 +427,35 @@ export async function executeProductImageUploadTransport(
   };
 
   const sendJsonAttempt = async (dataUrl: string): Promise<UploadTransportResult> => {
-    const sendOnce = () =>
-      fetchFn(endpointUrl, {
+    const bodyString = JSON.stringify({
+      fileName: deps.uploadFileName,
+      dataUrl,
+    });
+    const sendOnce = async () => {
+      if (useXhrProgress) {
+        return sendXhrUploadRequest({
+          url: endpointUrl,
+          headers: deps.getHeaders({ 'Content-Type': 'application/json' }),
+          body: bodyString,
+          totalBytes: bodyString.length,
+          onUploadProgress: deps.onUploadProgress,
+          onAbortReady: deps.onAbortReady,
+        });
+      }
+
+      const total = Math.max(1, bodyString.length || 1);
+      deps.onUploadProgress?.({ loaded: 0, total, percent: 25 });
+      const res = await fetchFn(endpointUrl, {
         method: 'POST',
         headers: deps.getHeaders({ 'Content-Type': 'application/json' }),
         credentials: 'same-origin',
-        body: JSON.stringify({
-          fileName: deps.uploadFileName,
-          dataUrl,
-        }),
+        body: bodyString,
       });
+      if (res.ok) {
+        deps.onUploadProgress?.({ loaded: total, total, percent: 100 });
+      }
+      return res;
+    };
 
     let response = await sendOnce();
     if (response.status === 401) {
@@ -342,6 +478,9 @@ export async function executeProductImageUploadTransport(
   try {
     return await sendMultipartAttempt();
   } catch (err) {
+    if (err instanceof UploadHttpError && err.code === 'storage/canceled') {
+      throw err;
+    }
     if (err instanceof UploadHttpError && err.status === 401) {
       deps.onSessionExpired();
       throw err;
@@ -360,6 +499,9 @@ export async function executeProductImageUploadTransport(
       try {
         return await sendJsonAttempt(dataUrl);
       } catch (err) {
+        if (err instanceof UploadHttpError && err.code === 'storage/canceled') {
+          throw err;
+        }
         if (err instanceof UploadHttpError && err.status === 401) {
           deps.onSessionExpired();
           throw err;
@@ -380,6 +522,8 @@ export async function executeProductImageUploadTransport(
   // Stage 4: Firestore-safe compressed inline Data URL fallback when server upload endpoint is unreachable
   if (deps.buildOfflineInlineFallback && isTransientNetworkFetchError(lastError)) {
     try {
+      const total = Math.max(1, deps.uploadBlob.size || 1);
+      deps.onUploadProgress?.({ loaded: total, total, percent: 100 });
       return await deps.buildOfflineInlineFallback();
     } catch {
       // Fall through to explicit error message below

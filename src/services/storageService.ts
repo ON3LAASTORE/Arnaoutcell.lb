@@ -29,6 +29,7 @@ import {
 } from '../utils/imageUploadHelpers';
 import {
   executeProductImageUploadTransport,
+  ProductImageUploadProgressEvent,
   UploadTransportResult,
 } from '../utils/productImageUploadTransport';
 import {
@@ -402,7 +403,11 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function uploadProductImageFile(
-  file: File
+  file: File,
+  options?: {
+    onProgress?: (event: ProductImageUploadProgressEvent) => void;
+    onAbortReady?: (abortFn: () => void) => void;
+  }
 ): Promise<UploadedCatalogImageResult> {
   const validation = validateImageFile(file, PRODUCT_UPLOAD_MAX_IMAGE_SIZE);
   if (!validation.valid) {
@@ -440,6 +445,8 @@ export async function uploadProductImageFile(
   return executeProductImageUploadTransport({
     uploadBlob,
     uploadFileName,
+    onUploadProgress: options?.onProgress,
+    onAbortReady: options?.onAbortReady,
     hasAdminToken: () => Boolean(getAdminApiToken()),
     ensureAdminSession: restoreAdminApiSession,
     onSessionExpired: () => emitAdminSessionExpired('server_401'),

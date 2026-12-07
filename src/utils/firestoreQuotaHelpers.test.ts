@@ -9,6 +9,10 @@ import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  resetFirestoreProbeCache,
+  withTimeout,
+  FirestoreTimeoutError,
   FIRESTORE_QUOTA_COOLDOWN_KEY,
 } from './firestoreQuotaHelpers';
 
@@ -109,4 +113,52 @@ test('shouldLogFirestoreQuotaWarning emits at most once per cooldown window per 
 
   clearFirestoreQuotaCooldown(mockStorage);
   resetFirestoreQuotaWarningLogs();
+});
+
+test('withTimeout resolves fast promises and rejects stalled promises with FirestoreTimeoutError', async () => {
+  const fast = await withTimeout(Promise.resolve('ok'), 200);
+  assert.equal(fast, 'ok');
+
+  await assert.rejects(
+    withTimeout(new Promise(() => {}), 25, 'Timed out waiting on cloud read'),
+    (err: unknown) =>
+      err instanceof FirestoreTimeoutError &&
+      err.code === 'deadline-exceeded' &&
+      /Timed out waiting on cloud read/.test(err.message)
+  );
+});
+
+test('probeFirestoreAvailability deduplicates concurrent probes and sets cooldown on quota exhaustion', async () => {
+  const mockStorage = createMemoryStorage();
+  clearFirestoreQuotaCooldown(mockStorage);
+  resetFirestoreProbeCache();
+
+  let fetchCalls = 0;
+  const mockFetch = (async () => {
+    fetchCalls += 1;
+    await new Promise((r) => setTimeout(r, 15));
+    return new Response(
+      JSON.stringify({ available: false, quotaExceeded: true }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  const [r1, r2] = await Promise.all([
+    probeFirestoreAvailability({ fetchFn: mockFetch, storage: mockStorage }),
+    probeFirestoreAvailability({ fetchFn: mockFetch, storage: mockStorage }),
+  ]);
+
+  assert.equal(fetchCalls, 1);
+  assert.equal(r1.available, false);
+  assert.equal(r1.quotaExceeded, true);
+  assert.equal(r2.quotaExceeded, true);
+  assert.equal(isFirestoreInQuotaCooldown({ storage: mockStorage }), true);
+
+  // Subsequent non-forced check returns cooldown immediately without hitting network
+  const r3 = await probeFirestoreAvailability({ fetchFn: mockFetch, storage: mockStorage });
+  assert.equal(fetchCalls, 1);
+  assert.equal(r3.source, 'cooldown');
+
+  clearFirestoreQuotaCooldown(mockStorage);
+  resetFirestoreProbeCache();
 });

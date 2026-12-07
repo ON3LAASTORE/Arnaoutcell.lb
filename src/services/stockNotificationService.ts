@@ -21,6 +21,8 @@ import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { getAdminApiHeaders } from './authService';
 
@@ -169,17 +171,25 @@ export async function subscribeToStockNotification(params: {
     });
   }
 
-  // 3. Persist strictly validated document to Cloud Firestore
+  // 3. Persist strictly validated document to Cloud Firestore (bounded timeout)
   if (typeof window !== 'undefined' && !isFirestoreInQuotaCooldown()) {
     try {
-      await setDoc(doc(db, COLLECTION_NAME, payload.id), payload);
+      const availability = await probeFirestoreAvailability();
+      if (availability.available && !isFirestoreInQuotaCooldown()) {
+        await withTimeout(
+          setDoc(doc(db, COLLECTION_NAME, payload.id), payload),
+          3500,
+          'Stock notification Firestore write timed out.'
+        );
+      }
     } catch (error) {
       if (isFirestoreQuotaExceededError(error)) {
         markFirestoreQuotaExceeded();
       } else if (isFirestorePermissionError(error)) {
         handleFirestoreError(error, OperationType.WRITE, `${COLLECTION_NAME}/${payload.id}`);
+      } else {
+        console.warn('Firestore stock notification sync deferred:', error);
       }
-      console.warn('Firestore stock notification sync deferred:', error);
     }
   }
 
@@ -236,16 +246,23 @@ export async function fetchStockNotificationsOverview(): Promise<{
     }
   }
 
-  // Firestore query when Firebase Admin session is active
+  // Firestore query when Firebase Admin session is active and probe allows
   if (typeof window !== 'undefined' && auth.currentUser && !isFirestoreInQuotaCooldown()) {
     try {
-      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as StockNotificationRecord;
-        if (data?.id) {
-          mergedMap.set(data.id, data);
-        }
-      });
+      const availability = await probeFirestoreAvailability();
+      if (availability.available && !isFirestoreInQuotaCooldown()) {
+        const snapshot = await withTimeout(
+          getDocs(collection(db, COLLECTION_NAME)),
+          3500,
+          'Stock notifications Firestore fetch timed out.'
+        );
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as StockNotificationRecord;
+          if (data?.id) {
+            mergedMap.set(data.id, data);
+          }
+        });
+      }
     } catch (error) {
       if (isFirestoreQuotaExceededError(error)) {
         markFirestoreQuotaExceeded();
@@ -278,15 +295,22 @@ export async function dispatchAutomatedRestockUpdates(
   let pendingFromFirestore: StockNotificationRecord[] = [];
   if (typeof window !== 'undefined' && auth.currentUser && !isFirestoreInQuotaCooldown()) {
     try {
-      const q = query(
-        collection(db, COLLECTION_NAME),
-        where('productId', '==', product.id),
-        where('status', '==', 'pending')
-      );
-      const snap = await getDocs(q);
-      snap.forEach((docSnap) => {
-        pendingFromFirestore.push(docSnap.data() as StockNotificationRecord);
-      });
+      const availability = await probeFirestoreAvailability();
+      if (availability.available && !isFirestoreInQuotaCooldown()) {
+        const q = query(
+          collection(db, COLLECTION_NAME),
+          where('productId', '==', product.id),
+          where('status', '==', 'pending')
+        );
+        const snap = await withTimeout(
+          getDocs(q),
+          3500,
+          'Restock pending subscriptions query timed out.'
+        );
+        snap.forEach((docSnap) => {
+          pendingFromFirestore.push(docSnap.data() as StockNotificationRecord);
+        });
+      }
     } catch (error) {
       if (isFirestoreQuotaExceededError(error)) {
         markFirestoreQuotaExceeded();
@@ -346,10 +370,14 @@ export async function dispatchAutomatedRestockUpdates(
     for (const record of combinedPending.values()) {
       if (isFirestoreInQuotaCooldown()) break;
       try {
-        await updateDoc(doc(db, COLLECTION_NAME, record.id), {
-          status: 'notified',
-          notifiedAt,
-        });
+        await withTimeout(
+          updateDoc(doc(db, COLLECTION_NAME, record.id), {
+            status: 'notified',
+            notifiedAt,
+          }),
+          3000,
+          'Restock notification status update timed out.'
+        );
       } catch (error) {
         if (isFirestoreQuotaExceededError(error)) {
           markFirestoreQuotaExceeded();

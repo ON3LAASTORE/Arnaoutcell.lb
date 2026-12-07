@@ -36,6 +36,11 @@ import {
 } from '../utils/globalSearchHelpers';
 import {
   addSearchHistoryTerm,
+  clearSearchHistory,
+  getSearchHistory,
+  getVisibleRecentSearchTerms,
+  removeSearchHistoryTerm,
+  SEARCH_HISTORY_UPDATED_EVENT,
   splitHighlightedTextSegments,
 } from '../utils/quickSearchOverlayHelpers';
 import { normalizeSearchTerm } from '../utils/searchSuggestions';
@@ -113,6 +118,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   }, [contextCategorySlug]);
   const [recentSkuEntries, setRecentSkuEntries] = useState<RecentSkuSearchEntry[]>(() =>
     getRecentSkuSearches()
+  );
+  const [recentSearchTerms, setRecentSearchTerms] = useState<string[]>(() =>
+    getSearchHistory()
   );
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -273,6 +281,13 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     return recentSkuEntries.map((entry) => resolveRecentSkuLookup(entry, products));
   }, [recentSkuEntries, products]);
 
+  const visibleRecentSearchTerms = useMemo(() => {
+    return getVisibleRecentSearchTerms(
+      recentSearchTerms,
+      resolvedRecentSkus.map((item) => item.displaySku)
+    );
+  }, [recentSearchTerms, resolvedRecentSkus]);
+
   const sampleSkus = useMemo(() => {
     const recentSkuSet = new Set(
       resolvedRecentSkus.map((item) => item.displaySku.toLowerCase())
@@ -303,14 +318,19 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
   }, [selectedIndex]);
 
-  // Keep recent SKU searches synced across desktop/mobile search instances & tabs
+  // Keep recent SKU & keyword searches synced across desktop/mobile search instances & tabs
   useEffect(() => {
     const syncRecentSkus = () => setRecentSkuEntries(getRecentSkuSearches());
+    const syncRecentTerms = () => setRecentSearchTerms(getSearchHistory());
     window.addEventListener(RECENT_SKU_UPDATED_EVENT, syncRecentSkus);
+    window.addEventListener(SEARCH_HISTORY_UPDATED_EVENT, syncRecentTerms);
     window.addEventListener('storage', syncRecentSkus);
+    window.addEventListener('storage', syncRecentTerms);
     return () => {
       window.removeEventListener(RECENT_SKU_UPDATED_EVENT, syncRecentSkus);
+      window.removeEventListener(SEARCH_HISTORY_UPDATED_EVENT, syncRecentTerms);
       window.removeEventListener('storage', syncRecentSkus);
+      window.removeEventListener('storage', syncRecentTerms);
     };
   }, []);
 
@@ -427,6 +447,24 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
 
   const handleClearRecentSkus = () => {
     setRecentSkuEntries(clearRecentSkuSearches());
+  };
+
+  const handleSelectRecentSearch = (term: string) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setRecentSearchTerms(addSearchHistoryTerm(clean));
+    setSelectedIndex(-1);
+    setQuery(clean);
+    setIsOpen(true);
+    inputRef.current?.focus();
+  };
+
+  const handleRemoveRecentSearch = (term: string) => {
+    setRecentSearchTerms(removeSearchHistoryTerm(term));
+  };
+
+  const handleClearRecentSearches = () => {
+    setRecentSearchTerms(clearSearchHistory());
   };
 
   const handleSelectBrand = (brandName: string) => {
@@ -1037,9 +1075,70 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             </div>
           </div>
 
-          {/* Case 1: Empty Query - Show Recent SKU Searches + Quick SKU Lookup + Category & Brand Filters */}
+          {/* Case 1: Empty Query - Show Recent Searches + Recent SKU Lookups + Quick SKU Lookup + Category & Brand Filters */}
           {!hasQuery ? (
             <div className="p-3 space-y-3.5 max-h-[440px] overflow-y-auto">
+              {/* Recent Keyword Searches (Persisted in localStorage) */}
+              {visibleRecentSearchTerms.length > 0 && filterMode !== 'sku' && (
+                <div data-testid="global-search-recent-searches">
+                  <div className="text-[11px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="w-3 h-3 text-[#007AFF]" aria-hidden="true" />
+                      <span>
+                        {isArabic ? 'عمليات البحث الأخيرة' : 'Recent Searches'}
+                      </span>
+                      <span className="text-[10px] font-semibold normal-case text-[#64748B] dark:text-slate-400 tabular-nums">
+                        ({visibleRecentSearchTerms.length})
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleClearRecentSearches}
+                      data-testid="global-search-recent-searches-clear"
+                      aria-label={
+                        isArabic ? 'مسح سجل البحث الأخير' : 'Clear recent searches'
+                      }
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold normal-case text-[#64748B] dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      <span>{isArabic ? 'مسح' : 'Clear'}</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleRecentSearchTerms.map((term, idx) => (
+                      <div
+                        key={term}
+                        className="inline-flex items-center max-w-full rounded-xl bg-[#F5F8FC] dark:bg-[#162038] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] transition-colors group"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectRecentSearch(term)}
+                          data-testid={`global-search-recent-search-item-${idx}`}
+                          aria-label={isArabic ? `البحث عن ${term}` : `Search for ${term}`}
+                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 rtl:pl-1.5 rtl:pr-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#007AFF] dark:group-hover:text-[#38BDF8] transition-colors cursor-pointer min-w-0 max-w-[220px]"
+                        >
+                          <Clock className="w-3 h-3 text-[#64748B] dark:text-slate-400 group-hover:text-[#007AFF] shrink-0" aria-hidden="true" />
+                          <span className="truncate">{term}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRecentSearch(term)}
+                          data-testid={`global-search-recent-search-remove-${idx}`}
+                          aria-label={
+                            isArabic
+                              ? `إزالة ${term} من سجل البحث`
+                              : `Remove ${term} from recent searches`
+                          }
+                          className="pr-2 pl-1 rtl:pl-2 rtl:pr-1 py-1.5 text-[#94A3B8] hover:text-rose-500 transition-colors cursor-pointer shrink-0"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Recent SKU Searches (Last 5 stored locally) */}
               {resolvedRecentSkus.length > 0 && (
                 <div data-testid="global-search-recent-skus">
@@ -1047,7 +1146,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                     <span className="flex items-center gap-1.5">
                       <Clock className="w-3 h-3 text-[#007AFF]" aria-hidden="true" />
                       <span>
-                        {isArabic ? 'عمليات البحث الأخيرة (SKU)' : 'Recent Searches'}
+                        {isArabic ? 'عمليات البحث الأخيرة (SKU)' : 'Recent SKU Lookups'}
                       </span>
                       <span className="text-[10px] font-semibold normal-case text-[#64748B] dark:text-slate-400 tabular-nums">
                         ({resolvedRecentSkus.length}/5)

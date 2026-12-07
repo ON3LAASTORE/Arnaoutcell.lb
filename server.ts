@@ -100,6 +100,10 @@ import {
   generateProductOgSvgCard,
   injectRouteSeoIntoHtml,
 } from './src/utils/seoHtmlInjector';
+import {
+  isValidWishlistShareId,
+  sanitizeSharedProductIds,
+} from './src/utils/wishlistHelpers';
 
 // Load environment variables (override stale process values when .env is updated)
 dotenv.config({ override: true });
@@ -473,6 +477,66 @@ if (initialInlineRecovery.recoveredCount > 0 || diskMediaRecovery.changed) {
   }
 }
 
+const SHARED_WISHLISTS_FILE = path.resolve(__dirname, '.shared_wishlists.json');
+
+interface ServerSharedWishlistRecord {
+  id: string;
+  productIds: string[];
+  itemCount: number;
+  lang: 'en' | 'ar';
+  createdAt: string;
+}
+
+function loadSharedWishlistsStore(): Record<string, ServerSharedWishlistRecord> {
+  try {
+    if (fs.existsSync(SHARED_WISHLISTS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SHARED_WISHLISTS_FILE, 'utf-8')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const cleanMap: Record<string, ServerSharedWishlistRecord> = {};
+        for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!isValidWishlistShareId(id) || !entry || typeof entry !== 'object') continue;
+          const rec = entry as Partial<ServerSharedWishlistRecord>;
+          const cleanIds = sanitizeSharedProductIds(
+            Array.isArray(rec.productIds) ? rec.productIds : []
+          );
+          if (cleanIds.length === 0) continue;
+          cleanMap[id.trim()] = {
+            id: id.trim(),
+            productIds: cleanIds,
+            itemCount: cleanIds.length,
+            lang: rec.lang === 'ar' ? 'ar' : 'en',
+            createdAt:
+              typeof rec.createdAt === 'string' && rec.createdAt.trim()
+                ? rec.createdAt
+                : new Date().toISOString(),
+          };
+        }
+        return cleanMap;
+      }
+    }
+  } catch {
+    // Initialize fresh shared wishlists store
+  }
+  return {};
+}
+
+function saveSharedWishlistsStore(store: Record<string, ServerSharedWishlistRecord>): boolean {
+  try {
+    const entries = Object.entries(store).slice(-500);
+    fs.writeFileSync(
+      SHARED_WISHLISTS_FILE,
+      JSON.stringify(Object.fromEntries(entries), null, 2),
+      'utf-8'
+    );
+    return true;
+  } catch (err) {
+    console.error('Failed to persist shared wishlists store:', err);
+    return false;
+  }
+}
+
+const sharedWishlistsStore: Record<string, ServerSharedWishlistRecord> = loadSharedWishlistsStore();
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -495,6 +559,21 @@ async function startServer() {
       // Fallback to default project ID
     }
     return 'gen-lang-client-0031383285';
+  };
+
+  const resolveFirebaseDatabaseId = (): string => {
+    const envDb = process.env.VITE_FIREBASE_DATABASE_ID?.trim();
+    if (envDb) return envDb;
+    try {
+      const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+      const cfg = JSON.parse(cfgRaw) as { firestoreDatabaseId?: string };
+      if (typeof cfg?.firestoreDatabaseId === 'string' && cfg.firestoreDatabaseId.trim()) {
+        return cfg.firestoreDatabaseId.trim();
+      }
+    } catch {
+      // Fallback to default database id
+    }
+    return 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
   };
 
   const resolveAdminSessionRole = (rawRole?: string): AdminSessionRole => {
@@ -2412,6 +2491,114 @@ async function startServer() {
   });
 
   // =========================================================================
+  // 3a. SERVER-CACHED FIRESTORE QUOTA PROBE & CROSS-BROWSER SHARED WISHLISTS
+  // =========================================================================
+  let cachedFirestoreStatus: {
+    available: boolean;
+    quotaExceeded: boolean;
+    checkedAt: number;
+  } | null = null;
+  let inFlightFirestoreProbe: Promise<{
+    available: boolean;
+    quotaExceeded: boolean;
+    checkedAt: number;
+  }> | null = null;
+
+  app.get('/api/firestore/status', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const now = Date.now();
+    if (cachedFirestoreStatus && now - cachedFirestoreStatus.checkedAt < 60_000) {
+      res.json({ success: true, ...cachedFirestoreStatus, cached: true });
+      return;
+    }
+
+    if (!inFlightFirestoreProbe) {
+      inFlightFirestoreProbe = (async () => {
+        const projectId = resolveFirebaseProjectId();
+        const databaseId = resolveFirebaseDatabaseId();
+        let available = true;
+        let quotaExceeded = false;
+        try {
+          const probeRes = await fetch(
+            `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/products?pageSize=1`,
+            { method: 'GET', signal: AbortSignal.timeout(1500) }
+          );
+          if (probeRes.status === 429) {
+            available = false;
+            quotaExceeded = true;
+          } else if (probeRes.status >= 500) {
+            available = false;
+          }
+        } catch {
+          available = false;
+        }
+        const status = { available, quotaExceeded, checkedAt: Date.now() };
+        cachedFirestoreStatus = status;
+        inFlightFirestoreProbe = null;
+        return status;
+      })();
+    }
+
+    const result = await inFlightFirestoreProbe;
+    res.json({ success: true, ...result, cached: false });
+  });
+
+  app.post('/api/wishlists', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    const cleanIds = sanitizeSharedProductIds(
+      Array.isArray(req.body?.productIds) ? req.body.productIds : []
+    );
+    const lang: 'en' | 'ar' = req.body?.lang === 'ar' ? 'ar' : 'en';
+
+    if (!isValidWishlistShareId(rawId)) {
+      res.status(400).json({ success: false, error: 'Invalid shared wishlist ID.' });
+      return;
+    }
+    if (cleanIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: 'Wishlist must contain at least one valid product ID.',
+      });
+      return;
+    }
+
+    const record: ServerSharedWishlistRecord = {
+      id: rawId,
+      productIds: cleanIds,
+      itemCount: cleanIds.length,
+      lang,
+      createdAt:
+        typeof req.body?.createdAt === 'string' && req.body.createdAt.trim()
+          ? req.body.createdAt.trim()
+          : new Date().toISOString(),
+    };
+
+    delete sharedWishlistsStore[rawId];
+    sharedWishlistsStore[rawId] = record;
+    saveSharedWishlistsStore(sharedWishlistsStore);
+
+    res.status(200).json({ success: true, record });
+  });
+
+  app.get('/api/wishlists/:id', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!isValidWishlistShareId(rawId)) {
+      res.status(400).json({ success: false, error: 'Invalid wishlist identifier.' });
+      return;
+    }
+
+    const found = sharedWishlistsStore[rawId] || null;
+    if (!found) {
+      res.status(200).json({ success: true, found: false, record: null });
+      return;
+    }
+
+    res.status(200).json({ success: true, found: true, record: found });
+  });
+
+  // =========================================================================
   // 3b. PERSISTENT CATALOG PRODUCTS & MEDIA UPLOAD API
   // =========================================================================
   let cachedStorageAvailability: { bucket: string; available: boolean; checkedAt: number } | null = null;
@@ -2814,18 +3001,6 @@ async function startServer() {
   // =========================================================================
   // 3c. AUTOMATED DYNAMIC PRODUCT SEO META & OG IMAGE ENDPOINTS
   // =========================================================================
-  const resolveFirebaseDatabaseId = (): string => {
-    try {
-      const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
-      const cfg = JSON.parse(cfgRaw) as { firestoreDatabaseId?: string };
-      if (typeof cfg?.firestoreDatabaseId === 'string' && cfg.firestoreDatabaseId.trim()) {
-        return cfg.firestoreDatabaseId.trim();
-      }
-    } catch {
-      // Fallback to default database id
-    }
-    return 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
-  };
 
   const resolvePublicOrigin = (req: Request): string => {
     const envUrl = process.env.APP_URL?.trim();

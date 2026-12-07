@@ -206,3 +206,180 @@ export function resetFirestoreQuotaWarningLogs(): void {
   lastLoggedCooldownByScope.clear();
 }
 
+export class FirestoreTimeoutError extends Error {
+  code: string;
+  constructor(message: string = 'Firestore request timed out.') {
+    super(message);
+    this.name = 'FirestoreTimeoutError';
+    this.code = 'deadline-exceeded';
+  }
+}
+
+/**
+ * Bounds any async Firestore call so slow or hung WebChannel connections never stall the UI for 10+ seconds.
+ */
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string = 'Firestore request timed out.'
+): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return promise;
+  }
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timerId = setTimeout(() => {
+          reject(new FirestoreTimeoutError(timeoutMessage));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
+export interface FirestoreAvailabilityResult {
+  available: boolean;
+  quotaExceeded: boolean;
+  checkedAt: number;
+  source: 'probe' | 'cache' | 'cooldown' | 'unavailable';
+}
+
+const FIRESTORE_PROBE_CACHE_TTL_MS = 45_000;
+const AUTO_PROBE_COOLDOWN_MS = 60_000;
+
+let cachedProbeResult: FirestoreAvailabilityResult | null = null;
+let inFlightProbePromise: Promise<FirestoreAvailabilityResult> | null = null;
+
+export function resetFirestoreProbeCache(): void {
+  cachedProbeResult = null;
+  inFlightProbePromise = null;
+}
+
+/**
+ * Checks `/api/firestore/status` once (cached & deduplicated) before issuing cold Firestore SDK queries
+ * so fresh browsers immediately fall back when project daily read quota is exhausted instead of stalling 10s.
+ */
+export async function probeFirestoreAvailability(options?: {
+  force?: boolean;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+  storage?: Storage | null;
+  nowMs?: number;
+}): Promise<FirestoreAvailabilityResult> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const force = Boolean(options?.force);
+
+  if (!force && isFirestoreInQuotaCooldown({ nowMs, storage: options?.storage })) {
+    return {
+      available: false,
+      quotaExceeded: true,
+      checkedAt: nowMs,
+      source: 'cooldown',
+    };
+  }
+
+  if (
+    !force &&
+    cachedProbeResult &&
+    nowMs - cachedProbeResult.checkedAt < FIRESTORE_PROBE_CACHE_TTL_MS
+  ) {
+    return {
+      ...cachedProbeResult,
+      source: 'cache',
+    };
+  }
+
+  const resolvedFetch =
+    options?.fetchFn ??
+    (typeof window !== 'undefined' && typeof fetch === 'function' ? fetch : undefined);
+
+  if (!resolvedFetch) {
+    return {
+      available: !isFirestoreInQuotaCooldown({ nowMs, storage: options?.storage }),
+      quotaExceeded: isFirestoreInQuotaCooldown({ nowMs, storage: options?.storage }),
+      checkedAt: nowMs,
+      source: 'unavailable',
+    };
+  }
+
+  if (!force && inFlightProbePromise) {
+    return inFlightProbePromise;
+  }
+
+  const runProbe = async (): Promise<FirestoreAvailabilityResult> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutMs = Math.max(300, options?.timeoutMs ?? 2000);
+    const timer = controller
+      ? setTimeout(() => {
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+    try {
+      const response = await resolvedFetch('/api/firestore/status', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+
+      if (!response.ok) {
+        return {
+          available: true,
+          quotaExceeded: false,
+          checkedAt: Date.now(),
+          source: 'probe',
+        };
+      }
+
+      const data = (await response.json()) as {
+        available?: boolean;
+        quotaExceeded?: boolean;
+      };
+      const quotaExceeded = Boolean(data?.quotaExceeded);
+      const available = data?.available !== false && !quotaExceeded;
+      const result: FirestoreAvailabilityResult = {
+        available,
+        quotaExceeded,
+        checkedAt: Date.now(),
+        source: 'probe',
+      };
+      cachedProbeResult = result;
+
+      if (quotaExceeded) {
+        markFirestoreQuotaExceeded({
+          nowMs: result.checkedAt,
+          cooldownMs: AUTO_PROBE_COOLDOWN_MS,
+          storage: options?.storage,
+        });
+      } else if (force && available) {
+        clearFirestoreQuotaCooldown(options?.storage);
+      }
+
+      return result;
+    } catch {
+      return {
+        available: true,
+        quotaExceeded: false,
+        checkedAt: Date.now(),
+        source: 'probe',
+      };
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      inFlightProbePromise = null;
+    }
+  };
+
+  inFlightProbePromise = runProbe();
+  return inFlightProbePromise;
+}
+
+

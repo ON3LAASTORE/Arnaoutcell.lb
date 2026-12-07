@@ -1,5 +1,311 @@
 [
   {
+    "id": "audit-1796658397327-40m00l",
+    "action": "settings_updated",
+    "titleEn": "Updated store configuration & delivery settings",
+    "titleAr": "تم تحديث إعدادات المتجر والهوية والتوصيل",
+    "category": "settings",
+    "severity": "info",
+    "target": "ON ALAA STORE",
+    "details": "Phone: 70773067 • Hours: 10:00–01:00 • Zones: 3",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:46:37.327Z"
+  },
+  {
+    "id": "audit-1796658325368-zcvjrt",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T15:45:25.368Z"
+  },
+  {
+    "id": "audit-1796658215479-kdbp44",
+    "action": "settings_updated",
+    "titleEn": "Updated store configuration & delivery settings",
+    "titleAr": "تم تحديث إعدادات المتجر والهوية والتوصيل",
+    "category": "settings",
+    "severity": "info",
+    "target": "ON ALAA STORE",
+    "details": "Phone: 70773067 • Hours: 10:00–01:00 • Zones: 3",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:43:35.479Z"
+  },
+  {
+    "id": "audit-1796658131351-49ef7c",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T15:42:11.350Z"
+  },
+  {
+    "id": "audit-1796658105845-b5lclt",
+    "action": "product_updated",
+    "titleEn": "Updated product: XCOMMAND CARBON FIBER GAMING TABLE RGB LIGHTS AND HOLDERS",
+    "titleAr": "تم تحديث المنتج: XCOMMAND CARBON FIBER GAMING TABLE RGB LIGHTS AND HOLDERS",
+    "category": "catalog",
+    "severity": "info",
+    "target": "XCOMMAND CARBON FIBER GAMING TABLE RGB LIGHTS AND HOLDERS (prod-1796041116180)",
+    "details": "Modified specifications/media for Porodo item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:41:45.845Z"
+  },
+  {
+    "id": "audit-1796657826716-7artfi",
+    "action": "product_updated",
+    "titleEn": "Updated product: DUAL MODE HIGH PRESSURE WASHER",
+    "titleAr": "تم تحديث المنتج: DUAL MODE HIGH PRESSURE WASHER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "DUAL MODE HIGH PRESSURE WASHER (prod-1796064737971)",
+    "details": "Modified specifications/media for Porodo item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:37:06.716Z"
+  },
+  {
+    "id": "audit-1796657721296-3y5qae",
+    "action": "product_updated",
+    "titleEn": "Updated product: MAG LED DESK LAMP",
+    "titleAr": "تم تحديث المنتج: MAG LED DESK LAMP",
+    "category": "catalog",
+    "severity": "info",
+    "target": "MAG LED DESK LAMP (prod-1796120048041)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:35:21.296Z"
+  },
+  {
+    "id": "audit-1796657617353-otj5fl",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST Z10 DESKTOP CHARGING STATION",
+    "titleAr": "تم تحديث المنتج: ACEFAST Z10 DESKTOP CHARGING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST Z10 DESKTOP CHARGING STATION (prod-1796117945250)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:33:37.353Z"
+  },
+  {
+    "id": "audit-1796657156106-9qgudv",
+    "action": "product_updated",
+    "titleEn": "Updated product: TAB 7 (new)",
+    "titleAr": "تم تحديث المنتج: oteeto TAB 7 TABLET (new)",
+    "category": "catalog",
+    "severity": "info",
+    "target": "TAB 7 (new) (prod-1796368442358)",
+    "details": "Modified specifications/media for Oteeto item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:25:56.106Z"
+  },
+  {
+    "id": "audit-1796656571974-nydpq9",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T15:16:11.974Z"
+  },
+  {
+    "id": "audit-1796656419617-qebp5a",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T15:13:39.617Z"
+  },
+  {
+    "id": "audit-1796656419197-1zniof",
+    "action": "product_updated",
+    "titleEn": "Updated product: WHOOP Peak 5.0 – Health and Fitness Tracker",
+    "titleAr": "تم تحديث المنتج: WHOOP Peak 5.0 – Health and Fitness Tracker",
+    "category": "catalog",
+    "severity": "info",
+    "target": "WHOOP Peak 5.0 – Health and Fitness Tracker (prod-1796125131304)",
+    "details": "Modified specifications/media for Whoop item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:13:39.197Z"
+  },
+  {
+    "id": "audit-1796656361428-9oxa0m",
+    "action": "product_updated",
+    "titleEn": "Updated product: WHOOP Life MG – Health and Fitness Tracker",
+    "titleAr": "تم تحديث المنتج: WHOOP Life MG – Health and Fitness Tracker",
+    "category": "catalog",
+    "severity": "info",
+    "target": "WHOOP Life MG – Health and Fitness Tracker (prod-1796125826540)",
+    "details": "Modified specifications/media for Whoop item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:12:41.428Z"
+  },
+  {
+    "id": "audit-1796656276520-iazoj3",
+    "action": "product_updated",
+    "titleEn": "Updated product: LUMEX LED LIGHT",
+    "titleAr": "تم تحديث المنتج: LUMEX LED LIGHT",
+    "category": "catalog",
+    "severity": "info",
+    "target": "LUMEX LED LIGHT (prod-1796130527158)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:11:16.520Z"
+  },
+  {
+    "id": "audit-1796656190883-zqttec",
+    "action": "product_updated",
+    "titleEn": "Updated product: G.L SNAP GRIP MAGNETIC CAMERA GRIP",
+    "titleAr": "تم تحديث المنتج: G.L SNAP GRIP MAGNETIC CAMERA GRIP",
+    "category": "catalog",
+    "severity": "info",
+    "target": "G.L SNAP GRIP MAGNETIC CAMERA GRIP (prod-1796049955791)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:09:50.883Z"
+  },
+  {
+    "id": "audit-1796655980808-fuf8wp",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST D30 magnetic folding wireless charging car holder",
+    "titleAr": "تم تحديث المنتج: ACEFAST D30 magnetic folding wireless charging car holder",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST D30 magnetic folding wireless charging car holder (prod-1796049498247)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-07T15:06:20.808Z"
+  },
+  {
+    "id": "audit-1796655964194-ra0s2v",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T15:06:04.194Z"
+  },
+  {
     "id": "audit-1796578670076-7jzlbc",
     "action": "auth_login_success",
     "titleEn": "Administrator signed in (admin)",

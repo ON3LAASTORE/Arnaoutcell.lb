@@ -8,6 +8,7 @@ import { normalizeSearchTerm } from './searchSuggestions';
 
 export const QUICK_SEARCH_HISTORY_STORAGE_KEY = 'arnaout_quick_search_history_v1';
 export const DEFAULT_MAX_SEARCH_HISTORY = 8;
+export const SEARCH_HISTORY_UPDATED_EVENT = 'arnaout-search-history-updated';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -26,6 +27,12 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
     return window.localStorage;
   }
   return null;
+}
+
+function notifySearchHistoryListeners(): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(SEARCH_HISTORY_UPDATED_EVENT));
+  }
 }
 
 function sanitizeHistoryList(rawList: unknown, maxItems: number): string[] {
@@ -87,6 +94,7 @@ export function addSearchHistoryTerm(
   if (store) {
     try {
       store.setItem(QUICK_SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
+      if (!storage) notifySearchHistoryListeners();
     } catch {
       // Ignore storage quota errors cleanly
     }
@@ -115,6 +123,7 @@ export function removeSearchHistoryTerm(
       } else {
         store.setItem(QUICK_SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
       }
+      if (!storage) notifySearchHistoryListeners();
     } catch {
       // Ignore storage quota errors cleanly
     }
@@ -131,11 +140,48 @@ export function clearSearchHistory(storage?: StorageLike): string[] {
   if (store) {
     try {
       store.removeItem(QUICK_SEARCH_HISTORY_STORAGE_KEY);
+      if (!storage) notifySearchHistoryListeners();
     } catch {
       // Ignore storage errors cleanly
     }
   }
   return [];
+}
+
+/**
+ * Filters persisted search history terms for the inline search bar dropdown,
+ * omitting terms already listed in the dedicated Recent SKU Lookups section.
+ */
+export function getVisibleRecentSearchTerms(
+  historyTerms: string[],
+  excludedTerms: string[] = [],
+  limit: number = DEFAULT_MAX_SEARCH_HISTORY
+): string[] {
+  if (!Array.isArray(historyTerms) || historyTerms.length === 0 || limit <= 0) {
+    return [];
+  }
+
+  const excludedSet = new Set(
+    excludedTerms
+      .map((term) => normalizeSearchTerm(String(term || '')))
+      .filter(Boolean)
+  );
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const rawTerm of historyTerms) {
+    if (typeof rawTerm !== 'string') continue;
+    const clean = rawTerm.trim().replace(/\s+/g, ' ');
+    if (!clean) continue;
+    const norm = normalizeSearchTerm(clean);
+    if (!norm || excludedSet.has(norm) || seen.has(norm)) continue;
+    seen.add(norm);
+    result.push(clean);
+    if (result.length >= limit) break;
+  }
+
+  return result;
 }
 
 const CURATED_POPULAR_KEYWORDS_EN = [

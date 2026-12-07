@@ -16,7 +16,9 @@ import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
   shouldLogFirestoreQuotaWarning,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { mergeDynamicCategories, sortDynamicCategories } from '../utils/categoryBannerHelpers';
 import { storefrontCache } from '../utils/storefrontCacheHelpers';
@@ -141,12 +143,17 @@ export async function fetchDynamicCategoriesWithMeta(options?: {
   const result = await storefrontCache.fetchWithCache<Category[]>(
     'categories',
     async () => {
-      if (isFirestoreInQuotaCooldown()) {
+      const availability = await probeFirestoreAvailability({ force: Boolean(options?.forceRefresh) });
+      if (!availability.available || isFirestoreInQuotaCooldown()) {
         return fallbackCategories;
       }
       try {
         const colRef = collection(db, CATEGORIES_COLLECTION);
-        const snapshot = await getDocs(query(colRef, limit(FIRESTORE_CATEGORIES_DOC_LIMIT)));
+        const snapshot = await withTimeout(
+          getDocs(query(colRef, limit(FIRESTORE_CATEGORIES_DOC_LIMIT))),
+          4000,
+          'Categories Firestore fetch timed out.'
+        );
 
         if (snapshot.empty) {
           if (!snapshot.metadata.fromCache && !isFirestoreInQuotaCooldown() && auth.currentUser) {

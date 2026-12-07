@@ -16,6 +16,8 @@ import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { LazyImage } from '../components/LazyImage';
 
@@ -48,9 +50,16 @@ export const TrackOrderPage: React.FC = () => {
     if (!found && !isFirestoreInQuotaCooldown()) {
       setIsSearching(true);
       try {
-        const snap = await getDoc(doc(db, 'orders', cleanId));
-        if (snap.exists()) {
-          found = snap.data() as Order;
+        const availability = await probeFirestoreAvailability();
+        if (availability.available && !isFirestoreInQuotaCooldown()) {
+          const snap = await withTimeout(
+            getDoc(doc(db, 'orders', cleanId)),
+            3500,
+            'Order tracking query timed out.'
+          );
+          if (snap.exists()) {
+            found = snap.data() as Order;
+          }
         }
       } catch (err) {
         if (isFirestoreQuotaExceededError(err)) {

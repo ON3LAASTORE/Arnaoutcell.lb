@@ -12,7 +12,9 @@ import {
   classifyFirestoreError,
   isFirestoreInQuotaCooldown,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
   shouldLogFirestoreQuotaWarning,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
 import {
@@ -192,13 +194,19 @@ function writeLocalFaqCache(
 }
 
 async function defaultFetchCloudFaqDocs(): Promise<ProductFaqRecord[]> {
+  const availability = await probeFirestoreAvailability();
+  if (!availability.available || isFirestoreInQuotaCooldown()) {
+    const err = new Error('Firestore daily read quota reached.') as Error & { code?: string };
+    err.code = 'resource-exhausted';
+    throw err;
+  }
   const colRef = collection(db, PRODUCT_FAQS_COLLECTION);
   const q = query(
     colRef,
     where('isPublished', '==', true),
     limit(FIRESTORE_FAQS_DOC_LIMIT)
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await withTimeout(getDocs(q), 3500, 'Product FAQs Firestore read timed out.');
   const docs: ProductFaqRecord[] = [];
   snapshot.forEach((docSnap) => {
     const mapped = mapFirestoreDocToProductFaq(

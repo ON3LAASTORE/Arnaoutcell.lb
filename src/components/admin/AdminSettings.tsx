@@ -979,9 +979,20 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
           </div>
 
           {/* SAVE CHANGES BUTTON */}
-          <div className="pt-2">
+          <div className="pt-2 space-y-3">
+            {storeFeedback && (
+              <div
+                role="status"
+                data-testid="admin-settings-save-feedback"
+                className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#16A34A] text-xs font-semibold flex items-center gap-2.5"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{storeFeedback}</span>
+              </div>
+            )}
             <button
               type="submit"
+              data-testid="admin-settings-save-btn"
               className="px-8 py-3.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs shadow-md shadow-[#007AFF]/25 transition-all flex items-center gap-2 cursor-pointer"
             >
               <Save className="w-4 h-4" />
