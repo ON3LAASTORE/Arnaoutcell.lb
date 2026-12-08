@@ -241,7 +241,7 @@ export const AdminLogin: React.FC = () => {
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[32rem] h-[32rem] bg-[#007AFF]/10 blur-[120px] rounded-full pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-80 h-80 bg-blue-100/60 blur-[90px] rounded-full pointer-events-none" />
 
-      <div className="w-full max-w-md relative z-10">
+      <main className="w-full max-w-md relative z-10">
         <button
           type="button"
           onClick={() => setCurrentView('home')}
@@ -254,7 +254,7 @@ export const AdminLogin: React.FC = () => {
         <div className="bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 shadow-[0_10px_30px_-5px_rgba(0,122,255,0.08)] space-y-6">
           <div className="text-center space-y-3 flex flex-col items-center">
             <StoreLogo size="lg" adminMode={true} showTagline={false} />
-            <p className="text-xs text-[#64748B]">
+            <h1 className="text-xs font-medium text-[#64748B]">
               {mode === 'login' &&
                 (isAr
                   ? 'بوابة الإدارة المركزية والتحكم الآمن بالمتجر'
@@ -267,7 +267,7 @@ export const AdminLogin: React.FC = () => {
                 (isAr
                   ? 'تعيين كلمة مرور جديدة باستخدام الرمز المؤقت لمرة واحدة'
                   : 'Set New Password via One-Time Recovery Token')}
-            </p>
+            </h1>
           </div>
 
           {(logoutReason === 'inactivity' || logoutReason === 'session_expired') && mode === 'login' && (
@@ -770,7 +770,7 @@ export const AdminLogin: React.FC = () => {
             </span>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

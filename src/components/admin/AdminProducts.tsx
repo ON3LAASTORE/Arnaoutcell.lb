@@ -201,6 +201,18 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     void loadServerMediaLibrary();
   }, [isModalOpen]);
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) {
+        setIsModalOpen(false);
+        setModalError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen, isSaving]);
+
   const openAddModal = () => {
     if (
       !requirePermission(['full_stock', 'manage_products'], {
@@ -1013,14 +1025,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
 
       {/* Modal for Add / Edit Product */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-product-modal-title"
+          onClick={() => {
+            if (!isSaving) {
+              setIsModalOpen(false);
+              setModalError(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
+        >
           <div
             ref={modalScrollRef}
+            onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-3xl bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-6 my-8 max-h-[90vh] overflow-y-auto shadow-2xl"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-4 border-b border-[#DCE5F0]">
-              <h2 className="text-lg font-black text-[#172033]">
+              <h2 id="admin-product-modal-title" className="text-lg font-black text-[#172033]">
                 {editingProduct
                   ? lang === 'ar'
                     ? 'تعديل بيانات المنتج'

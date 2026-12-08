@@ -63,6 +63,21 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ la
     loadAccounts();
   }, []);
 
+  useEffect(() => {
+    if (!editingAccount && !showGuideModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showGuideModal) {
+          setShowGuideModal(false);
+        } else if (editingAccount) {
+          setEditingAccount(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [editingAccount, showGuideModal]);
+
   const openEdit = (acc: SocialAccountConfig) => {
     setEditingAccount(acc);
     setFormHandle(acc.accountHandle || '');
@@ -330,8 +345,17 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ la
 
       {/* Edit Configuration Modal */}
       {editingAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl my-8">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="social-account-modal-title"
+          onClick={() => setEditingAccount(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl my-8"
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[#DCE5F0] pb-4">
               <div className="flex items-center gap-3">
@@ -343,7 +367,7 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ la
                   {editingAccount.platform.substring(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <h3 className="font-black text-sm text-[#172033]">{editingAccount.displayName}</h3>
+                  <h3 id="social-account-modal-title" className="font-black text-sm text-[#172033]">{editingAccount.displayName}</h3>
                   <span className="text-[11px] text-[#007AFF] font-medium">
                     {editingAccount.directPublishSupported ? 'Official Direct Publishing API' : 'Web Intent Publishing'}
                   </span>
@@ -351,8 +375,10 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ la
               </div>
 
               <button
+                type="button"
+                aria-label={isArabic ? 'إغلاق إعدادات الحساب' : 'Close account settings'}
                 onClick={() => setEditingAccount(null)}
-                className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC]"
+                className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -591,18 +617,29 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ la
 
       {/* Meta API Setup Guide Modal */}
       {showGuideModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="relative w-full max-w-2xl bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="meta-api-guide-modal-title"
+          onClick={() => setShowGuideModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8"
+          >
             <div className="flex items-center justify-between border-b border-[#DCE5F0] pb-3">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-5 h-5 text-[#007AFF]" />
-                <h3 className="font-black text-sm sm:text-base text-[#172033]">
+                <h3 id="meta-api-guide-modal-title" className="font-black text-sm sm:text-base text-[#172033]">
                   {isArabic ? 'دليل إعداد Meta Graph API للنشر الفوري' : 'Meta Graph API Setup Guide (Facebook & Instagram)'}
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label={isArabic ? 'إغلاق الدليل' : 'Close guide modal'}
                 onClick={() => setShowGuideModal(false)}
-                className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC]"
+                className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

@@ -194,6 +194,7 @@ export const AdminOffers: React.FC<AdminOffersProps> = ({ onShareProduct }) => {
 
                   <td className="py-3 px-4">
                     <button
+                      type="button"
                       onClick={() => handleToggleOffer(p)}
                       className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         p.isSpecialOffer
@@ -217,6 +218,7 @@ export const AdminOffers: React.FC<AdminOffersProps> = ({ onShareProduct }) => {
                         <Share2 className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleToggleOffer(p)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                           p.isSpecialOffer

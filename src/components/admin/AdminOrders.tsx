@@ -278,11 +278,15 @@ export const AdminOrders: React.FC = () => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-200"
           role="dialog"
           aria-modal="true"
-          aria-label={`Invoice ${selectedOrderForInvoice.id}`}
+          aria-labelledby="invoice-modal-title"
+          onClick={() => setSelectedOrderForInvoice(null)}
         >
-          <div className="relative w-full max-w-2xl bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#DCE5F0]">
-              <h2 className="text-base font-bold text-[#172033] flex items-center gap-2">
+              <h2 id="invoice-modal-title" className="text-base font-bold text-[#172033] flex items-center gap-2">
                 <Printer className="w-5 h-5 text-[#007AFF]" />
                 <span>Invoice: {selectedOrderForInvoice.id}</span>
               </h2>
@@ -353,8 +357,9 @@ export const AdminOrders: React.FC = () => {
 
             <div className="flex justify-end gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs shadow-xs"
+                className="px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs shadow-xs cursor-pointer"
               >
                 Print Invoice
               </button>

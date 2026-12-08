@@ -108,7 +108,7 @@ export const ProductDetailTabs: React.FC<ProductDetailTabsProps> = ({
               type="button"
               role="tab"
               aria-selected={isActive}
-              aria-controls={`pdp-tabpanel-${tab.key}`}
+              aria-controls={isActive ? `pdp-tabpanel-${tab.key}` : undefined}
               id={`pdp-tab-${tab.key}`}
               data-testid={`pdp-tab-${tab.key}`}
               onClick={() => setActiveTab(tab.key)}

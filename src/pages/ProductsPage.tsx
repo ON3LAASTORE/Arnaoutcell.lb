@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useShop } from '../context/ShopContext';
 import { ProductCard } from '../components/ProductCard';
 import {
@@ -54,6 +54,17 @@ export const ProductsPage: React.FC = () => {
   const [onlyOffers, setOnlyOffers] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'grid' | 'column'>('grid');
   const [mobileFilterOpen, setMobileFilterOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!mobileFilterOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileFilterOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileFilterOpen]);
 
   const toggleBudgetTier = (tierId: string) => {
     setSelectedBudgetTiers((prev) =>
@@ -583,10 +594,17 @@ export const ProductsPage: React.FC = () => {
             onClick={() => setMobileFilterOpen(false)}
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
           />
-          <div className="relative ml-auto rtl:ml-0 rtl:mr-auto w-full max-w-xs bg-white dark:bg-[#0E1726] border-l dark:border-[#1E293B] h-full p-6 overflow-y-auto space-y-6 shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.filterBy}
+            className="relative ml-auto rtl:ml-0 rtl:mr-auto w-full max-w-xs bg-white dark:bg-[#0E1726] border-l dark:border-[#1E293B] h-full p-6 overflow-y-auto space-y-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE5F0] dark:border-[#1E293B]">
               <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-base">{t.filterBy}</h3>
               <button
+                type="button"
+                aria-label={lang === 'ar' ? 'إغلاق الفلاتر' : 'Close filters'}
                 onClick={() => setMobileFilterOpen(false)}
                 className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-[#111A2E] text-[#64748B] dark:text-slate-400 cursor-pointer"
               >

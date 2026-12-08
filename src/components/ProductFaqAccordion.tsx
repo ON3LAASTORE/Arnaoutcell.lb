@@ -247,7 +247,7 @@ export const ProductFaqAccordion: React.FC<ProductFaqAccordionProps> = ({
                   type="button"
                   id={triggerId}
                   aria-expanded={isExpanded}
-                  aria-controls={panelId}
+                  aria-controls={isExpanded ? panelId : undefined}
                   data-testid={`pdp-faq-trigger-${item.id}`}
                   onClick={() => toggleItem(item.id)}
                   className="w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-4 text-start hover:bg-[#F8FAFC] dark:hover:bg-[#111A2E] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A0F2C] dark:focus-visible:ring-white"

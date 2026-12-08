@@ -102,6 +102,21 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
     results: Record<string, SocialPublishResult>;
   } | null>(null);
 
+  useEffect(() => {
+    if (!publishResultModal?.isOpen && !instagramModal?.isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (instagramModal?.isOpen) {
+          setInstagramModal(null);
+        } else if (publishResultModal?.isOpen) {
+          setPublishResultModal(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [publishResultModal, instagramModal]);
+
   // Auto-generate captions and hashtags when product changes
   useEffect(() => {
     if (selectedProduct && selectedProduct.id) {
@@ -942,18 +957,29 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
           PUBLISHING RESULT DIALOG MODAL
       ========================================================================== */}
       {publishResultModal?.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="publish-result-modal-title"
+          onClick={() => setPublishResultModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl"
+          >
             <div className="flex items-center justify-between border-b border-[#DCE5F0] pb-3">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-black text-sm sm:text-base text-[#172033]">
+                <h3 id="publish-result-modal-title" className="font-black text-sm sm:text-base text-[#172033]">
                   {isArabic ? 'نتائج النشر المباشر للحملة' : 'Direct Publishing Results'}
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label={isArabic ? 'إغلاق نتائج النشر' : 'Close publishing results'}
                 onClick={() => setPublishResultModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1007,8 +1033,17 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
           INSTAGRAM DIRECT PUBLISHING MODAL FOR ON ALAA STORE
       ========================================================================== */}
       {instagramModal?.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="instagram-publish-modal-title"
+          onClick={() => setInstagramModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8"
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[#DCE5F0] pb-3">
               <div className="flex items-center gap-3">
@@ -1016,7 +1051,7 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
                   <Instagram className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-black text-sm sm:text-base text-[#172033] flex items-center gap-1.5">
+                  <h3 id="instagram-publish-modal-title" className="font-black text-sm sm:text-base text-[#172033] flex items-center gap-1.5">
                     <span>{isArabic ? 'النشر على إنستغرام للأعمال' : 'Publish to Instagram Business'}</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">Meta v21.0</span>
                   </h3>
@@ -1033,6 +1068,8 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
               </div>
 
               <button
+                type="button"
+                aria-label={isArabic ? 'إغلاق نافذة إنستغرام' : 'Close Instagram publish modal'}
                 onClick={() => setInstagramModal(null)}
                 className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >

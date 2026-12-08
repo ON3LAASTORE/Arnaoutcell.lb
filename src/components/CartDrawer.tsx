@@ -71,6 +71,7 @@ export const CartDrawer: React.FC = () => {
             </div>
 
             <button
+              type="button"
               onClick={() => setIsCartOpen(false)}
               className="p-1.5 rounded-lg text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
               aria-label="Close cart"

@@ -64,6 +64,17 @@ export const TestimonialsSlider: React.FC = () => {
     setTestimonials(stored);
   }, []);
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen]);
+
   // Responsive cards calculation
   useEffect(() => {
     const updateCards = () => {
@@ -487,6 +498,9 @@ export const TestimonialsSlider: React.FC = () => {
             />
 
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="review-modal-title"
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -498,7 +512,7 @@ export const TestimonialsSlider: React.FC = () => {
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-[#172033] dark:text-white">
+                    <h3 id="review-modal-title" className="text-base sm:text-lg font-bold text-[#172033] dark:text-white">
                       {isArabic ? 'كتابة تقييم ومشاركة رأيك' : 'Submit Customer Review & Feedback'}
                     </h3>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MarketingPost, SocialPlatform, SocialPublishResult } from '../../../types/socialMarketing';
 import {
   getSavedMarketingPosts,
@@ -35,6 +35,17 @@ export const SocialPostHistory: React.FC<SocialPostHistoryProps> = ({ onEditPost
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [activeErrorModal, setActiveErrorModal] = useState<{ title: string; details: string; platform: string } | null>(null);
   const [pendingDeletePost, setPendingDeletePost] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    if (!activeErrorModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveErrorModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeErrorModal]);
 
   const handleDelete = (id: string, name: string) => {
     setPendingDeletePost({ id, name });
@@ -321,16 +332,27 @@ export const SocialPostHistory: React.FC<SocialPostHistoryProps> = ({ onEditPost
 
       {/* Error Details Modal */}
       {activeErrorModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-md bg-white border border-[#DCE5F0] rounded-3xl p-6 space-y-4 shadow-2xl animate-in fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="post-error-modal-title"
+          onClick={() => setActiveErrorModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md bg-white border border-[#DCE5F0] rounded-3xl p-6 space-y-4 shadow-2xl animate-in fade-in"
+          >
             <div className="flex items-center justify-between border-b border-[#DCE5F0] pb-3">
               <div className="flex items-center gap-2 text-rose-600 font-black text-sm">
                 <AlertTriangle className="w-4 h-4" />
-                <span>{activeErrorModal.title}</span>
+                <span id="post-error-modal-title">{activeErrorModal.title}</span>
               </div>
               <button
+                type="button"
+                aria-label={isArabic ? 'إغلاق تفاصيل الخطأ' : 'Close error details'}
                 onClick={() => setActiveErrorModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -351,8 +373,9 @@ export const SocialPostHistory: React.FC<SocialPostHistoryProps> = ({ onEditPost
 
             <div className="pt-2 border-t border-[#DCE5F0] flex justify-end">
               <button
+                type="button"
                 onClick={() => setActiveErrorModal(null)}
-                className="px-4 py-2 rounded-xl bg-[#172033] text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-[#172033] text-white text-xs font-bold cursor-pointer"
               >
                 Close
               </button>

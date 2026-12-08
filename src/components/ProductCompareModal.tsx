@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { useShop } from '../context/ShopContext';
 import {
@@ -19,6 +19,7 @@ import {
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
 import { LazyImage } from './LazyImage';
 import { openExternalUrl } from '../utils/navigation';
+import { resolveDefaultCartSelection } from '../utils/checkoutHelpers';
 import {
   buildComparisonFeatureRows,
   buildComparisonSpecRows,
@@ -51,6 +52,16 @@ export const ProductCompareModal: React.FC = () => {
   const [differencesOnly, setDifferencesOnly] = useState(false);
   const [highlightDifferences, setHighlightDifferences] = useState(true);
   const [addedToCartId, setAddedToCartId] = useState<string | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(addedTimerRef.current);
+        addedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const publishedProducts = useMemo(
     () => products.filter((p) => p.isPublished !== false),
@@ -174,9 +185,24 @@ export const ProductCompareModal: React.FC = () => {
 
   const handleAddToCartClick = (product: Product) => {
     if (product.stock <= 0) return;
-    addToCart(product, 1);
+    const defaults = resolveDefaultCartSelection(product);
+    addToCart(
+      product,
+      1,
+      defaults.selectedColor,
+      defaults.selectedVariant,
+      defaults.selectedColorImage,
+      defaults.colorPriceAdjustment,
+      false
+    );
     setAddedToCartId(product.id);
-    window.setTimeout(() => setAddedToCartId(null), 1200);
+    if (addedTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = window.setTimeout(() => {
+      setAddedToCartId(null);
+      addedTimerRef.current = null;
+    }, 1200);
   };
 
   const handleShareComparison = () => {

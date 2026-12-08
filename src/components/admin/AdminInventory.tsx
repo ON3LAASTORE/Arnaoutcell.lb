@@ -83,6 +83,17 @@ export const AdminInventory: React.FC = () => {
     loadNotificationsOverview();
   }, [loadNotificationsOverview]);
 
+  useEffect(() => {
+    if (!photoModalProduct) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingPhotos && !isUploadingPhoto) {
+        setPhotoModalProduct(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [photoModalProduct, isSavingPhotos, isUploadingPhoto]);
+
   const handleAdjustStock = async (product: Product, delta: number) => {
     if (
       !requirePermission(['full_stock', 'manage_inventory'], {
@@ -656,14 +667,25 @@ export const AdminInventory: React.FC = () => {
       />
 
       {photoModalProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inventory-photo-modal-title"
+          onClick={() => {
+            if (!isSavingPhotos && !isUploadingPhoto) {
+              setPhotoModalProduct(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto"
+        >
           <div
             data-testid="inventory-photo-modal"
+            onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-2xl bg-white border border-[#DCE5F0] rounded-3xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE5F0]">
               <div>
-                <h2 className="text-base font-black text-[#172033]">
+                <h2 id="inventory-photo-modal-title" className="text-base font-black text-[#172033]">
                   {lang === 'ar' ? 'إدارة صور المنتج' : 'Manage Product Photos'}
                 </h2>
                 <p className="text-xs text-[#64748B] truncate max-w-md">

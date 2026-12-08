@@ -345,9 +345,17 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Keyboard shortcut listener: '/' focuses inline search input; Cmd/Ctrl+K opens QuickSearchOverlay when provided
+  // Keyboard shortcut listener: Escape closes open dropdown; '/' focuses inline search input; Cmd/Ctrl+K opens QuickSearchOverlay when provided
   useEffect(() => {
     function handleGlobalKeyDown(e: KeyboardEvent) {
+      if (isOpen && e.key === 'Escape') {
+        e.preventDefault();
+        setIsOpen(false);
+        setSelectedIndex(-1);
+        inputRef.current?.blur();
+        return;
+      }
+
       const activeTag = document.activeElement?.tagName;
       const isCmdK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
 
@@ -371,7 +379,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [onOpenQuickSearch]);
+  }, [isOpen, onOpenQuickSearch]);
 
   const handleSelectProduct = (product: Product, matchedVariantId?: string) => {
     const trimmedQuery = query.trim();
@@ -789,11 +797,12 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}
+              onClick={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
               placeholder={placeholderText}
               aria-label={placeholderText}
               aria-expanded={isOpen}
-              aria-controls={isOpen && hasQuery ? listboxId : undefined}
+              aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
               role="combobox"
               aria-autocomplete="list"
               data-testid="mobile-global-search-input"
@@ -895,11 +904,12 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                   setIsOpen(true);
                 }}
                 onFocus={() => setIsOpen(true)}
+                onClick={() => setIsOpen(true)}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholderText}
                 aria-label={placeholderText}
                 aria-expanded={isOpen}
-                aria-controls={isOpen && hasQuery ? listboxId : undefined}
+                aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
                 role="combobox"
                 aria-autocomplete="list"
                 data-testid="global-search-input"
@@ -982,10 +992,12 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}
+              onClick={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
               placeholder={placeholderText}
               aria-label={t.searchPlaceholder || 'Search products by name, brand, or category'}
               aria-expanded={isOpen}
+              aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
               role="combobox"
               aria-autocomplete="list"
               className={`w-full bg-[#F5F8FC] dark:bg-[#111A2E] text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] dark:placeholder-slate-400 text-xs sm:text-sm rounded-full pl-9 rtl:pr-9 py-2 sm:py-2.5 border border-[#DCE5F0] dark:border-[#1E293B] focus:bg-white dark:focus:bg-[#162038] focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-all shadow-xs [&::-webkit-search-cancel-button]:hidden ${
@@ -1020,10 +1032,10 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       {isOpen && (
         <div
           data-testid="global-search-dropdown"
-          className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-[#0E1726] text-[#172033] dark:text-[#F8FAFC] border border-[#DCE5F0] dark:border-[#1E293B] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl"
+          className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-[#0E1726] text-[#172033] dark:text-[#F8FAFC] border border-[#DCE5F0] dark:border-[#1E293B] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl flex flex-col max-h-[min(66dvh,560px)] sm:max-h-[min(76dvh,640px)]"
         >
           {/* Header Bar with Scope Filter Controls (All / By Name / By Brand / By Category) */}
-          <div className="p-2.5 border-b border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC]/90 dark:bg-[#111A2E]/90 flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 p-2.5 border-b border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC]/90 dark:bg-[#111A2E]/90 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <div className="flex items-center gap-1 text-[11px] font-bold text-[#64748B] dark:text-slate-400 whitespace-nowrap shrink-0">
                 <SlidersHorizontal className="w-3 h-3 text-[#007AFF]" />
@@ -1077,7 +1089,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
 
           {/* Case 1: Empty Query - Show Recent Searches + Recent SKU Lookups + Quick SKU Lookup + Category & Brand Filters */}
           {!hasQuery ? (
-            <div className="p-3 space-y-3.5 max-h-[440px] overflow-y-auto">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3.5">
               {/* Recent Keyword Searches (Persisted in localStorage) */}
               {visibleRecentSearchTerms.length > 0 && filterMode !== 'sku' && (
                 <div data-testid="global-search-recent-searches">
@@ -1386,15 +1398,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 </div>
               )}
 
-              {/* Helpful footer */}
-              <div className="pt-2 border-t border-[#DCE5F0] dark:border-[#1E293B] text-[11px] text-[#64748B] dark:text-slate-400 flex items-center justify-between gap-2">
-                <span>
-                  {isArabic
-                    ? 'اكتب اسم المنتج، الماركة، القسم، أو رمز SKU الفريد للانتقال الفوري'
-                    : 'Enter a unique SKU code (press Enter to jump directly), product name, brand, or category'}
-                </span>
-                <span className="font-semibold text-[#007AFF] whitespace-nowrap">ON ALAA STORE</span>
-              </div>
             </div>
           ) : hasQuery && !hasResults && isFetchingAutocomplete ? (
             /* Case 2a: Real-time Fetch Loading State (Prevents empty-state flicker before Firestore resolves) */
@@ -1402,7 +1405,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               role="status"
               aria-live="polite"
               data-testid="global-search-autocomplete-loading"
-              className="p-3 space-y-2.5 bg-white dark:bg-[#0E1726]"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 bg-white dark:bg-[#0E1726]"
             >
               <div className="flex items-center gap-2 px-1 text-xs font-medium text-[#64748B] dark:text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#007AFF]" aria-hidden="true" />
@@ -1434,7 +1437,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               id={listboxId}
               role="listbox"
               aria-label={isArabic ? 'نتائج الإكمال التلقائي للمنتجات' : 'Product autocomplete results'}
-              className="max-h-[min(72vh,540px)] overflow-y-auto divide-y divide-[#DCE5F0]/60 dark:divide-[#1E293B]/60"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#DCE5F0]/60 dark:divide-[#1E293B]/60"
             >
               {/* Live Auto-Complete Result Summary Bar */}
               <div
@@ -1839,7 +1842,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             </div>
           ) : (
             /* Case 3: No Results Found */
-            <div className="p-6 text-center bg-white dark:bg-[#0E1726]">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 text-center bg-white dark:bg-[#0E1726]">
               <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center mx-auto mb-2">
                 <Search className="w-5 h-5" />
               </div>
@@ -1862,9 +1865,18 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             </div>
           )}
 
-          {/* Footer: View Full Catalog Results */}
-          {hasQuery && hasResults && (
-            <div className="p-2.5 bg-[#F5F8FC] dark:bg-[#111A2E] border-t border-[#DCE5F0] dark:border-[#1E293B]">
+          {/* Footer: Helpful hint when empty, or View Full Catalog Results when active */}
+          {!hasQuery ? (
+            <div className="shrink-0 px-3 py-2 bg-[#F5F8FC] dark:bg-[#111A2E] border-t border-[#DCE5F0] dark:border-[#1E293B] text-[11px] text-[#64748B] dark:text-slate-400 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span>
+                {isArabic
+                  ? 'اكتب اسم المنتج، الماركة، القسم، أو رمز SKU الفريد للانتقال الفوري'
+                  : 'Enter a unique SKU code (press Enter to jump directly), product name, brand, or category'}
+              </span>
+              <span className="font-semibold text-[#007AFF] whitespace-nowrap">ON ALAA STORE</span>
+            </div>
+          ) : hasResults ? (
+            <div className="shrink-0 p-2.5 bg-[#F5F8FC] dark:bg-[#111A2E] border-t border-[#DCE5F0] dark:border-[#1E293B]">
               <button
                 type="button"
                 onClick={() => handleSubmitSearch()}
@@ -1882,7 +1894,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 <ArrowIcon className="w-3.5 h-3.5" />
               </button>
             </div>
-          )}
+          ) : null}
         </div>
       )}
     </div>

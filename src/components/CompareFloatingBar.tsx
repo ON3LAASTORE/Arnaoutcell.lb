@@ -11,12 +11,13 @@ export const CompareFloatingBar: React.FC = () => {
     compareList,
     removeFromCompare,
     clearCompareList,
+    isCompareModalOpen,
     setIsCompareModalOpen,
   } = useShop();
 
   const isArabic = lang === 'ar';
 
-  if (compareList.length === 0) return null;
+  if (compareList.length === 0 || isCompareModalOpen) return null;
 
   return (
     <AnimatePresence>

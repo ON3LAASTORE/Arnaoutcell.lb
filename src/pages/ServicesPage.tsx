@@ -267,7 +267,7 @@ export const ServicesPage: React.FC = () => {
                     id={buttonId}
                     type="button"
                     aria-expanded={isExpanded}
-                    aria-controls={panelId}
+                    aria-controls={isExpanded ? panelId : undefined}
                     onClick={() => handleToggleFaq(faq.id)}
                     className="w-full px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 text-left rtl:text-right cursor-pointer"
                   >

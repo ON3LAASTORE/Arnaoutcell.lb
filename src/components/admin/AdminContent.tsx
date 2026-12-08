@@ -382,8 +382,10 @@ export const AdminContent: React.FC = () => {
                     </div>
                   </div>
                   <button
+                    type="button"
+                    aria-label={lang === 'ar' ? `حذف فيديو ${v.title}` : `Delete video ${v.title}`}
                     onClick={() => handleDeleteVideo(v.id)}
-                    className="p-1.5 text-[#64748B] hover:text-[#DC2626]"
+                    className="p-1.5 text-[#64748B] hover:text-[#DC2626] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

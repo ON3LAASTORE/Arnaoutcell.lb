@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useShop } from '../context/ShopContext';
 import { MarketingVideo } from '../types';
 import { Play, Video, ShoppingCart, X, Eye, AlertTriangle, RefreshCw } from 'lucide-react';
@@ -19,6 +19,18 @@ export const VideoShowcase: React.FC = () => {
     setVideoError(false);
     setActiveVideo(video);
   };
+
+  useEffect(() => {
+    if (!activeVideo) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setVideoError(false);
+        setActiveVideo(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeVideo]);
 
   const publishedVideos = marketingVideos.filter((v) => v.isPublished);
 
@@ -161,13 +173,25 @@ export const VideoShowcase: React.FC = () => {
 
       {/* Video Playback Modal */}
       {activeVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="relative w-full max-w-4xl bg-white border border-[#DCE5F0] rounded-3xl overflow-hidden shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="showcase-video-modal-title"
+          onClick={() => {
+            setVideoError(false);
+            setActiveVideo(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-4xl bg-white border border-[#DCE5F0] rounded-3xl overflow-hidden shadow-2xl"
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between p-4 border-b border-[#DCE5F0] bg-[#F5F8FC]">
               <div className="flex items-center gap-2 text-sm font-bold text-[#172033]">
                 <Video className="w-4 h-4 text-[#007AFF]" />
-                <span className="line-clamp-1">{activeVideo.title}</span>
+                <span id="showcase-video-modal-title" className="line-clamp-1">{activeVideo.title}</span>
               </div>
               <button
                 type="button"

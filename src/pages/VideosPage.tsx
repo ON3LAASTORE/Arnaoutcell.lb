@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useShop } from '../context/ShopContext';
 import { MarketingVideo } from '../types';
 import { Video, Play, ShoppingCart, X, Eye, AlertTriangle, RefreshCw } from 'lucide-react';
@@ -19,6 +19,18 @@ export const VideosPage: React.FC = () => {
     setVideoError(false);
     setActiveVideo(video);
   };
+
+  useEffect(() => {
+    if (!activeVideo) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setVideoError(false);
+        setActiveVideo(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeVideo]);
 
   const publishedVideos = marketingVideos.filter((v) => v.isPublished);
 
@@ -144,12 +156,24 @@ export const VideosPage: React.FC = () => {
       </div>
 
       {activeVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="relative w-full max-w-4xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] rounded-3xl overflow-hidden shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="video-player-modal-title"
+          onClick={() => {
+            setVideoError(false);
+            setActiveVideo(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-4xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] rounded-3xl overflow-hidden shadow-2xl"
+          >
             <div className="flex items-center justify-between p-4 border-b border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC] dark:bg-[#0E1726]">
               <div className="flex items-center gap-2 text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                 <Video className="w-4 h-4 text-[#007AFF] dark:text-[#38BDF8]" />
-                <span className="line-clamp-1">{activeVideo.title}</span>
+                <span id="video-player-modal-title" className="line-clamp-1">{activeVideo.title}</span>
               </div>
               <button
                 type="button"

@@ -1,5 +1,203 @@
 [
   {
+    "id": "audit-1796723875620-t76mdy",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-08T09:57:55.620Z"
+  },
+  {
+    "id": "audit-1796723777736-a8a04b",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-08T09:56:17.736Z"
+  },
+  {
+    "id": "audit-1796723530418-edufdb",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST Z10 DESKTOP CHARGING STATION",
+    "titleAr": "تم تحديث المنتج: ACEFAST Z10 DESKTOP CHARGING STATION",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST Z10 DESKTOP CHARGING STATION (prod-1796117945250)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-08T09:52:10.418Z"
+  },
+  {
+    "id": "audit-1796723464226-gehauo",
+    "action": "product_updated",
+    "titleEn": "Updated product: Lifestyle Birch 300 Wooden LED Flashlight",
+    "titleAr": "تم تحديث المنتج: Porodo Lifestyle Birch 300 Wooden LED Flashlight",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Lifestyle Birch 300 Wooden LED Flashlight (prod-1796065454986)",
+    "details": "Modified specifications/media for Porodo item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-08T09:51:04.226Z"
+  },
+  {
+    "id": "audit-1796718503450-kisyv0",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-08T08:28:23.450Z"
+  },
+  {
+    "id": "audit-1796718354029-kd55vs",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-08T08:25:54.029Z"
+  },
+  {
+    "id": "audit-1796718219686-n6j8k3",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-08T08:23:39.686Z"
+  },
+  {
+    "id": "audit-1796673505751-2i70ri",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T19:58:25.751Z"
+  },
+  {
+    "id": "audit-1796673159808-pwcn0k",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T19:52:39.808Z"
+  },
+  {
+    "id": "audit-1796673068281-7to1tj",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T19:51:08.281Z"
+  },
+  {
+    "id": "audit-1796672955237-br5jls",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-07T19:49:15.237Z"
+  },
+  {
     "id": "audit-1796658397327-40m00l",
     "action": "settings_updated",
     "titleEn": "Updated store configuration & delivery settings",

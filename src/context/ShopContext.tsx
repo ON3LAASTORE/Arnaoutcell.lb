@@ -105,7 +105,8 @@ interface ShopContextType {
     color?: string,
     variant?: ProductVariant,
     colorImage?: string,
-    colorPriceAdjustment?: number
+    colorPriceAdjustment?: number,
+    openDrawer?: boolean
   ) => void;
   removeFromCart: (productId: string, color?: string, variantId?: string) => void;
   updateCartQuantity: (productId: string, quantity: number, color?: string, variantId?: string) => void;
@@ -756,7 +757,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     color?: string,
     variant?: ProductVariant,
     colorImage?: string,
-    colorPriceAdjustment?: number
+    colorPriceAdjustment?: number,
+    openDrawer = true
   ) => {
     const maxStock = variant ? variant.stock : product.stock;
     const boundedInitialQty = sanitizeCartQuantity(quantity, maxStock);
@@ -804,7 +806,9 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         ];
       }
     });
-    setIsCartOpen(true);
+    if (openDrawer) {
+      setIsCartOpen(true);
+    }
   };
 
   const removeFromCart = (productId: string, color?: string, variantId?: string) => {
