@@ -62,8 +62,8 @@ export function buildLuxuryCarouselImages(
     if (typeof raw !== 'string') return;
     const trimmed = raw.trim();
     if (!trimmed) return;
-    const resolved = resolveFullResolutionImageUrl(trimmed) || trimmed;
-    if (!seen.has(resolved)) {
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (resolved && !seen.has(resolved)) {
       seen.add(resolved);
       urls.push(resolved);
     }
@@ -115,7 +115,8 @@ export function findCarouselIndexForColor(
   if (!selectedColor || carouselImages.length === 0) return 0;
   const showcaseUrl = resolveColorShowcaseImage(product, selectedColor);
   if (!showcaseUrl) return 0;
-  const resolved = resolveFullResolutionImageUrl(showcaseUrl) || showcaseUrl;
+  const resolved = resolveFullResolutionImageUrl(showcaseUrl);
+  if (!resolved) return 0;
   const idx = carouselImages.findIndex((img) => img === resolved);
   return idx >= 0 ? idx : 0;
 }
@@ -131,12 +132,13 @@ export function findColorForCarouselImage(
   if (!imageUrl || colorNames.length === 0) {
     return undefined;
   }
-  const target = resolveFullResolutionImageUrl(imageUrl) || imageUrl;
+  const target = resolveFullResolutionImageUrl(imageUrl);
+  if (!target) return undefined;
   for (const cleanColor of colorNames) {
     const mapped = resolveColorShowcaseImage(product, cleanColor);
     if (!mapped) continue;
-    const resolvedMapped = resolveFullResolutionImageUrl(mapped) || mapped;
-    if (resolvedMapped === target) {
+    const resolvedMapped = resolveFullResolutionImageUrl(mapped);
+    if (resolvedMapped && resolvedMapped === target) {
       return cleanColor;
     }
   }

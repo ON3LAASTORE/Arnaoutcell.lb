@@ -169,11 +169,10 @@ export function resolveProductShareImageUrl(
     if (typeof raw !== 'string') continue;
     const trimmed = raw.trim();
     if (!trimmed) continue;
-    if (trimmed.startsWith('data:image/')) return trimmed;
-    const full = resolveFullResolutionImageUrl(trimmed) || trimmed;
-    if (/^https?:\/\//i.test(full)) return full;
-    if (full.startsWith('//')) return `https:${full}`;
-    return full.startsWith('/') ? `${cleanOrigin}${full}` : `${cleanOrigin}/${full}`;
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (!resolved) continue;
+    if (resolved.startsWith('data:image/')) return resolved;
+    if (resolved.startsWith('/')) return `${cleanOrigin}${resolved}`;
   }
 
   return `${cleanOrigin}/api/seo/og-image/${encodeURIComponent(product.id)}`;

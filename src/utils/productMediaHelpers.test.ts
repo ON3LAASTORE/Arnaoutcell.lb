@@ -11,20 +11,20 @@ import {
 import type { Product } from '../types';
 
 test('removeGalleryImageAt deletes target photo and auto-promotes next photo when primary is removed', () => {
-  const initial = ['https://example.com/1.jpg', 'https://example.com/2.jpg', 'https://example.com/3.jpg'];
+  const initial = ['/images/tecno_spark_black_1795262250150.jpg', '/images/tecno_spark_gray_1795262247676.jpg', '/images/tecno_spark_orange_1795262248472.jpg'];
   const afterRemovePrimary = removeGalleryImageAt(initial, 0);
-  assert.deepEqual(afterRemovePrimary, ['https://example.com/2.jpg', 'https://example.com/3.jpg']);
+  assert.deepEqual(afterRemovePrimary, ['/images/tecno_spark_gray_1795262247676.jpg', '/images/tecno_spark_orange_1795262248472.jpg']);
 
-  const afterRemoveLast = removeGalleryImageAt(['https://example.com/2.jpg'], 0);
+  const afterRemoveLast = removeGalleryImageAt(['/images/tecno_spark_gray_1795262247676.jpg'], 0);
   assert.deepEqual(afterRemoveLast, []);
 });
 
 test('setPrimaryGalleryImage promotes chosen photo to index 0 without losing others', () => {
-  const initial = ['https://example.com/1.jpg', 'https://example.com/2.jpg', 'https://example.com/3.jpg'];
+  const initial = ['/images/tecno_spark_black_1795262250150.jpg', '/images/tecno_spark_gray_1795262247676.jpg', '/images/tecno_spark_orange_1795262248472.jpg'];
   assert.deepEqual(setPrimaryGalleryImage(initial, 2), [
-    'https://example.com/3.jpg',
-    'https://example.com/1.jpg',
-    'https://example.com/2.jpg',
+    '/images/tecno_spark_orange_1795262248472.jpg',
+    '/images/tecno_spark_black_1795262250150.jpg',
+    '/images/tecno_spark_gray_1795262247676.jpg',
   ]);
   assert.deepEqual(setPrimaryGalleryImage(initial, 0), initial);
 });
@@ -36,29 +36,30 @@ test('moveGalleryImage swaps positions safely and ignores out-of-range moves', (
   assert.deepEqual(moveGalleryImage(initial, -1, 1), initial);
 });
 
-test('collectRemovedMediaUrls identifies removed Firebase Storage & URL assets still not referenced elsewhere', () => {
+test('collectRemovedMediaUrls identifies removed local catalog media assets and ignores external URLs', () => {
   const prev: Partial<Product> = {
     images: [
-      'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/img1.jpg?alt=media',
-      'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/img2.jpg?alt=media',
+      '/api/catalog/media/prod-img-1.jpg',
+      '/api/catalog/media/prod-img-2.jpg',
+      'https://images.unsplash.com/photo-1234',
     ],
     colorImages: {
-      Black: 'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/img2.jpg?alt=media',
-      Blue: 'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/blue.jpg?alt=media',
+      Black: '/api/catalog/media/prod-img-2.jpg',
+      Blue: '/api/catalog/media/prod-img-blue.jpg',
     },
   };
   const next: Partial<Product> = {
     images: [],
     colorImages: {
-      Black: 'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/img2.jpg?alt=media',
+      Black: '/api/catalog/media/prod-img-2.jpg',
     },
   };
 
   assert.equal(extractAllProductMediaUrls(prev).length, 3);
   const removed = collectRemovedMediaUrls(prev, next);
   assert.deepEqual(removed, [
-    'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/img1.jpg?alt=media',
-    'https://firebasestorage.googleapis.com/v0/b/my-bucket/o/blue.jpg?alt=media',
+    '/api/catalog/media/prod-img-1.jpg',
+    '/api/catalog/media/prod-img-blue.jpg',
   ]);
 });
 

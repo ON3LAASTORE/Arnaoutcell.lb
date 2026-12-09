@@ -13,7 +13,8 @@ import {
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from './imageResolutionHelpers';
 import { Product } from '../types';
 
-const SAMPLE_FIREBASE_URL =
+const LOCAL_UPLOAD_MEDIA_URL = '/api/catalog/media/prod-img-12345-hero.webp';
+const EXTERNAL_FIREBASE_URL =
   'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0031383285.firebasestorage.app/o/products%2Fprod-123%2Fhero.webp?alt=media&token=abc123-def456';
 
 function createSampleProduct(overrides?: Partial<Product>): Product {
@@ -29,7 +30,7 @@ function createSampleProduct(overrides?: Partial<Product>): Product {
     discountPercentage: 8,
     stock: 12,
     lowStockThreshold: 3,
-    images: ['https://example.com/existing-photo.jpg'],
+    images: ['/images/tecno_spark_black_1795262250150.jpg'],
     description: 'Flagship smartphone',
     descriptionAr: 'هاتف رائد',
     specifications: [],
@@ -95,55 +96,57 @@ test('computeUploadProgress computes clamped 0..100 percentages safely', () => {
   });
 });
 
-test('Firebase Storage public download URLs preserve token query parameters during URL resolution', () => {
-  assert.equal(isPublicProductImageUrl(SAMPLE_FIREBASE_URL), true);
-  assert.equal(resolveFullResolutionImageUrl(SAMPLE_FIREBASE_URL), SAMPLE_FIREBASE_URL);
+test('local uploaded media paths and data URLs pass validation while external URLs are rejected', () => {
+  assert.equal(isPublicProductImageUrl(LOCAL_UPLOAD_MEDIA_URL), true);
+  assert.equal(resolveFullResolutionImageUrl(LOCAL_UPLOAD_MEDIA_URL), LOCAL_UPLOAD_MEDIA_URL);
+  assert.equal(isPublicProductImageUrl(EXTERNAL_FIREBASE_URL), false);
+  assert.equal(resolveFullResolutionImageUrl(EXTERNAL_FIREBASE_URL), '');
 });
 
 test('mapUploadedImageUrlToProductImages replaces untouched placeholder on new drafts and supports primary promotion', () => {
   const draftWithFallback = [DEFAULT_FULL_RES_FALLBACK_IMAGE];
-  const afterDraftUpload = mapUploadedImageUrlToProductImages(draftWithFallback, SAMPLE_FIREBASE_URL, {
+  const afterDraftUpload = mapUploadedImageUrlToProductImages(draftWithFallback, LOCAL_UPLOAD_MEDIA_URL, {
     isNewDraft: true,
   });
-  assert.deepEqual(afterDraftUpload, [SAMPLE_FIREBASE_URL]);
+  assert.deepEqual(afterDraftUpload, [LOCAL_UPLOAD_MEDIA_URL]);
 
-  const existing = ['https://example.com/photo-1.jpg', 'https://example.com/photo-2.jpg'];
-  const appended = mapUploadedImageUrlToProductImages(existing, SAMPLE_FIREBASE_URL);
+  const existing = ['/images/tecno_spark_black_1795262250150.jpg', '/images/tecno_spark_gray_1795262247676.jpg'];
+  const appended = mapUploadedImageUrlToProductImages(existing, LOCAL_UPLOAD_MEDIA_URL);
   assert.deepEqual(appended, [
-    'https://example.com/photo-1.jpg',
-    'https://example.com/photo-2.jpg',
-    SAMPLE_FIREBASE_URL,
+    '/images/tecno_spark_black_1795262250150.jpg',
+    '/images/tecno_spark_gray_1795262247676.jpg',
+    LOCAL_UPLOAD_MEDIA_URL,
   ]);
 
-  const promoted = mapUploadedImageUrlToProductImages(appended, SAMPLE_FIREBASE_URL, {
+  const promoted = mapUploadedImageUrlToProductImages(appended, LOCAL_UPLOAD_MEDIA_URL, {
     setAsPrimary: true,
   });
   assert.deepEqual(promoted, [
-    SAMPLE_FIREBASE_URL,
-    'https://example.com/photo-1.jpg',
-    'https://example.com/photo-2.jpg',
+    LOCAL_UPLOAD_MEDIA_URL,
+    '/images/tecno_spark_black_1795262250150.jpg',
+    '/images/tecno_spark_gray_1795262247676.jpg',
   ]);
 });
 
-test('buildFirestoreProductImagePatch maps public URL to images and optional color variant fields', () => {
+test('buildFirestoreProductImagePatch maps local upload path to images and optional color variant fields', () => {
   const product = createSampleProduct();
-  const patch = buildFirestoreProductImagePatch(product, SAMPLE_FIREBASE_URL, {
+  const patch = buildFirestoreProductImagePatch(product, LOCAL_UPLOAD_MEDIA_URL, {
     setAsPrimary: true,
     targetColorName: 'Black Titanium',
   });
 
-  assert.deepEqual(patch.nextImages, [SAMPLE_FIREBASE_URL, 'https://example.com/existing-photo.jpg']);
-  assert.equal(patch.nextColorImages['Black Titanium'], SAMPLE_FIREBASE_URL);
+  assert.deepEqual(patch.nextImages, [LOCAL_UPLOAD_MEDIA_URL, '/images/tecno_spark_black_1795262250150.jpg']);
+  assert.equal(patch.nextColorImages['Black Titanium'], LOCAL_UPLOAD_MEDIA_URL);
   const firstColor = patch.nextColors?.[0];
   assert.equal(
     typeof firstColor === 'object' && firstColor !== null ? firstColor.imageUrl : '',
-    SAMPLE_FIREBASE_URL
+    LOCAL_UPLOAD_MEDIA_URL
   );
-  assert.equal(patch.nextVariants?.[0]?.image, SAMPLE_FIREBASE_URL);
+  assert.equal(patch.nextVariants?.[0]?.image, LOCAL_UPLOAD_MEDIA_URL);
   assert.deepEqual(patch.firestorePatch.images, patch.nextImages);
   assert.equal(
     (patch.firestorePatch.colorImages as Record<string, string>)['Black Titanium'],
-    SAMPLE_FIREBASE_URL
+    LOCAL_UPLOAD_MEDIA_URL
   );
 });
 
@@ -178,17 +181,17 @@ test('formatFirebaseStorageErrorMessage produces actionable messages for Firebas
 });
 
 test('mapUploadedImageUrlToProductImages replaces placeholder photos even when editing existing products', () => {
-  const editWithFallback = [DEFAULT_FULL_RES_FALLBACK_IMAGE, 'https://example.com/photo-1.jpg'];
-  const afterEditUpload = mapUploadedImageUrlToProductImages(editWithFallback, SAMPLE_FIREBASE_URL, {
+  const editWithFallback = [DEFAULT_FULL_RES_FALLBACK_IMAGE, '/images/tecno_spark_gray_1795262247676.jpg'];
+  const afterEditUpload = mapUploadedImageUrlToProductImages(editWithFallback, LOCAL_UPLOAD_MEDIA_URL, {
     isNewDraft: false,
   });
-  assert.deepEqual(afterEditUpload, ['https://example.com/photo-1.jpg', SAMPLE_FIREBASE_URL]);
+  assert.deepEqual(afterEditUpload, ['/images/tecno_spark_gray_1795262247676.jpg', LOCAL_UPLOAD_MEDIA_URL]);
 
   const editOnlyFallback = [DEFAULT_FULL_RES_FALLBACK_IMAGE];
-  const promotedOrFirst = mapUploadedImageUrlToProductImages(editOnlyFallback, SAMPLE_FIREBASE_URL, {
+  const promotedOrFirst = mapUploadedImageUrlToProductImages(editOnlyFallback, LOCAL_UPLOAD_MEDIA_URL, {
     isNewDraft: false,
   });
-  assert.deepEqual(promotedOrFirst, [SAMPLE_FIREBASE_URL]);
+  assert.deepEqual(promotedOrFirst, [LOCAL_UPLOAD_MEDIA_URL]);
 });
 
 test('shouldFallbackToStoreServerUpload detects unprovisioned/unauthenticated Storage errors without swallowing user cancelation', () => {

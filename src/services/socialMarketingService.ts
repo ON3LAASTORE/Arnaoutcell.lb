@@ -3,7 +3,7 @@ import { db } from '../firebase';
 import { doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { openExternalUrl } from '../utils/navigation';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
-import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import { resolveSafeLocalImageUrl } from '../utils/imageResolutionHelpers';
 import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
@@ -126,7 +126,7 @@ export const INITIAL_MARKETING_POSTS: MarketingPost[] = [
     productPrice: 739,
     originalPrice: 790,
     discountPercentage: 6,
-    productImage: 'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd',
+    productImage: '/images/flagship_phone_studio_1796822590299.jpg',
     aspectRatio: '1:1',
     templateStyle: 'coloros_purple',
     captionEn: '🔥 MEET THE ALL-NEW OPPO RENO 16 SERIES 5G at ON ALAA STORE!\n\nExperience 3D Pop Planet Design, HoloVerse 3D Tech, and 50MP Ultra-Wide Selfie Camera.\n\n💰 Cash USD: $739 (Was $790 - Save 6% OFF)\n🛡️ 12 Months Official Warranty\n🚚 Online Store in Chouf • Delivery Available to All Lebanon\n\n📲 Order via WhatsApp: https://wa.me/96170773067 (70 773 067)\n#ONAlAASTORE #OPPOLebanon #Reno16Series #Chouf #LebanonTech',
@@ -151,7 +151,7 @@ export const INITIAL_MARKETING_POSTS: MarketingPost[] = [
     productPrice: 1249,
     originalPrice: 1399,
     discountPercentage: 11,
-    productImage: 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
+    productImage: '/images/flagship_phone_studio_1796822590299.jpg',
     aspectRatio: '9:16',
     templateStyle: 'modern_dark',
     captionEn: '✨ Apple iPhone 16 Pro Max in Desert Titanium!\n\nPowered by A18 Pro chip with Apple Intelligence. Available online today at ON ALAA STORE (Chouf).\n\n💰 Best Cash USD Price: $1,249\n🛡️ 12 Months Official Warranty\n🚚 Delivery Available to All Lebanon\n\nWhatsApp: https://wa.me/96170773067 (70 773 067)\n#ONAlAASTORE #iPhone16ProMax #AppleLebanon #Chouf',
@@ -177,7 +177,7 @@ export function getSavedMarketingPosts(): MarketingPost[] {
     const parsed: MarketingPost[] = JSON.parse(raw);
     return parsed.map((post) => ({
       ...post,
-      productImage: resolveFullResolutionImageUrl(post.productImage) || post.productImage,
+      productImage: resolveSafeLocalImageUrl(post.productImage, post.productCategory),
     }));
   } catch {
     return INITIAL_MARKETING_POSTS;

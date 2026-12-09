@@ -1530,6 +1530,524 @@
   .oaa-carousel-track::-webkit-scrollbar {
     display: none;
   }
-}
 
+  /* Dual-thumb USD Price Range Slider */
+  .oaa-dual-range-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    pointer-events: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .oaa-dual-range-input:focus {
+    outline: none;
+  }
+
+  .oaa-dual-range-input::-webkit-slider-runnable-track {
+    height: 6px;
+    background: transparent;
+  }
+
+  .oaa-dual-range-input::-moz-range-track {
+    height: 6px;
+    background: transparent;
+  }
+
+  .oaa-dual-range-input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    pointer-events: auto;
+    width: 20px;
+    height: 20px;
+    margin-top: -7px;
+    border-radius: 9999px;
+    background: #FFFFFF;
+    border: 2.5px solid #0066D6;
+    box-shadow: 0 2px 6px rgba(0, 102, 214, 0.28);
+    cursor: grab;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  }
+
+  .oaa-dual-range-input::-moz-range-thumb {
+    pointer-events: auto;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    background: #FFFFFF;
+    border: 2.5px solid #0066D6;
+    box-shadow: 0 2px 6px rgba(0, 102, 214, 0.28);
+    cursor: grab;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  }
+
+  .oaa-dual-range-input::-webkit-slider-thumb:hover,
+  .oaa-dual-range-input::-moz-range-thumb:hover {
+    transform: scale(1.1);
+    box-shadow: 0 3px 10px rgba(0, 102, 214, 0.36);
+  }
+
+  .oaa-dual-range-input:active::-webkit-slider-thumb,
+  .oaa-dual-range-input:active::-moz-range-thumb {
+    transform: scale(1.12);
+    cursor: grabbing;
+  }
+
+  .oaa-dual-range-input:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid #007AFF;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.22);
+  }
+
+  .oaa-dual-range-input:focus-visible::-moz-range-thumb {
+    outline: 2px solid #007AFF;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.22);
+  }
+
+  .dark .oaa-dual-range-input::-webkit-slider-thumb {
+    background: #0F172A;
+    border-color: #38BDF8;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  }
+
+  .dark .oaa-dual-range-input::-moz-range-thumb {
+    background: #0F172A;
+    border-color: #38BDF8;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  }
+
+  .oaa-dual-range-input--dragging::-webkit-slider-thumb,
+  .oaa-dual-range-input--dragging::-moz-range-thumb {
+    transform: scale(1.14);
+    border-color: #0051B3;
+    box-shadow:
+      0 0 0 5px rgba(0, 122, 255, 0.2),
+      0 0 14px rgba(0, 122, 255, 0.45);
+    cursor: grabbing;
+  }
+
+  .dark .oaa-dual-range-input--dragging::-webkit-slider-thumb,
+  .dark .oaa-dual-range-input--dragging::-moz-range-thumb {
+    border-color: #7DD3FC;
+    box-shadow:
+      0 0 0 5px rgba(56, 189, 248, 0.26),
+      0 0 16px rgba(56, 189, 248, 0.55);
+  }
+
+  /* Glowing Gradient Pulse on Active Range Slider Track While Dragging */
+  @keyframes oaa-track-aura-pulse {
+    0%,
+    100% {
+      transform: scaleY(0.85);
+      opacity: 0.62;
+    }
+    50% {
+      transform: scaleY(1.22);
+      opacity: 1;
+    }
+  }
+
+  @keyframes oaa-track-gradient-sheen {
+    0% {
+      transform: translateX(-110%);
+      opacity: 0.35;
+    }
+    45% {
+      opacity: 0.95;
+    }
+    100% {
+      transform: translateX(110%);
+      opacity: 0.35;
+    }
+  }
+
+  .oaa-range-active-track-aura {
+    position: absolute;
+    top: 50%;
+    height: 14px;
+    margin-top: -7px;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      rgba(0, 102, 214, 0.45) 0%,
+      rgba(0, 122, 255, 0.7) 50%,
+      rgba(56, 189, 248, 0.65) 100%
+    );
+    filter: blur(5px);
+    opacity: 0;
+    transform: scaleY(0.7);
+    transition:
+      opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform, opacity;
+  }
+
+  .dark .oaa-range-active-track-aura {
+    background: linear-gradient(
+      90deg,
+      rgba(2, 132, 199, 0.55) 0%,
+      rgba(56, 189, 248, 0.78) 50%,
+      rgba(125, 211, 252, 0.75) 100%
+    );
+  }
+
+  .oaa-range-active-track-aura--dragging {
+    opacity: 1;
+    transform: scaleY(1);
+    animation: oaa-track-aura-pulse 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .oaa-range-active-track {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #0066D6 0%, #007AFF 100%);
+    transition: background 180ms ease;
+  }
+
+  .dark .oaa-range-active-track {
+    background: linear-gradient(90deg, #0284C7 0%, #38BDF8 100%);
+  }
+
+  .oaa-range-active-track--dragging {
+    background: linear-gradient(90deg, #0051B3 0%, #007AFF 50%, #38BDF8 100%);
+  }
+
+  .dark .oaa-range-active-track--dragging {
+    background: linear-gradient(90deg, #0EA5E9 0%, #38BDF8 50%, #BAE6FD 100%);
+  }
+
+  .oaa-range-active-track__sheen {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.78) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+
+  .oaa-range-active-track--dragging .oaa-range-active-track__sheen {
+    animation: oaa-track-gradient-sheen 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  /* Glowing Concentric Ripple Aura on Slider Thumb Drag */
+  @keyframes oaa-thumb-ripple-wave {
+    0% {
+      transform: scale(0.42);
+      opacity: 0.78;
+    }
+    65% {
+      opacity: 0.32;
+    }
+    100% {
+      transform: scale(1.28);
+      opacity: 0;
+    }
+  }
+
+  @keyframes oaa-thumb-ripple-breathe {
+    0%,
+    100% {
+      transform: scale(0.92);
+      opacity: 0.75;
+    }
+    50% {
+      transform: scale(1.1);
+      opacity: 1;
+    }
+  }
+
+  .oaa-slider-thumb-ripple {
+    position: absolute;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+    margin-inline-start: -22px;
+    z-index: 10;
+    pointer-events: none;
+    border-radius: 9999px;
+    opacity: 0;
+    transform: scale(0.65);
+    transition:
+      opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform, opacity;
+  }
+
+  .oaa-slider-thumb-ripple--active {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .oaa-slider-thumb-ripple__glow {
+    position: absolute;
+    inset: 4px;
+    border-radius: 9999px;
+    background: radial-gradient(
+      circle,
+      rgba(0, 122, 255, 0.36) 0%,
+      rgba(0, 122, 255, 0.14) 55%,
+      rgba(0, 122, 255, 0) 76%
+    );
+    filter: blur(2px);
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+
+  .dark .oaa-slider-thumb-ripple__glow {
+    background: radial-gradient(
+      circle,
+      rgba(56, 189, 248, 0.42) 0%,
+      rgba(56, 189, 248, 0.16) 55%,
+      rgba(56, 189, 248, 0) 76%
+    );
+  }
+
+  .oaa-slider-thumb-ripple--active .oaa-slider-thumb-ripple__glow {
+    animation: oaa-thumb-ripple-breathe 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .oaa-slider-thumb-ripple__wave {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 2px solid rgba(0, 122, 255, 0.65);
+    background: radial-gradient(
+      circle,
+      rgba(0, 122, 255, 0.24) 0%,
+      rgba(0, 122, 255, 0.06) 60%,
+      rgba(0, 122, 255, 0) 75%
+    );
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+
+  .dark .oaa-slider-thumb-ripple__wave {
+    border-color: rgba(56, 189, 248, 0.72);
+    background: radial-gradient(
+      circle,
+      rgba(56, 189, 248, 0.26) 0%,
+      rgba(56, 189, 248, 0.08) 60%,
+      rgba(56, 189, 248, 0) 75%
+    );
+  }
+
+  .oaa-slider-thumb-ripple--active .oaa-slider-thumb-ripple__wave {
+    animation: oaa-thumb-ripple-wave 860ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .oaa-slider-thumb-ripple--active .oaa-slider-thumb-ripple__wave--delayed {
+    animation-delay: 430ms;
+  }
+
+  /* Animated USD Price Counter Badge Highlight */
+  @keyframes oaa-price-badge-pop {
+    0% {
+      transform: scale(1);
+    }
+    35% {
+      transform: scale(1.07);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  .oaa-price-counter-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.5rem;
+    border: 1px solid transparent;
+    background-color: #EFF6FF;
+    color: #0066D6;
+    transition:
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms ease;
+    will-change: transform;
+  }
+
+  .dark .oaa-price-counter-badge {
+    background-color: rgba(56, 189, 248, 0.12);
+    color: #38BDF8;
+  }
+
+  .oaa-price-counter-badge--active {
+    background-color: #DBEAFE;
+    border-color: #3B82F6;
+    color: #0051B3;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
+    animation: oaa-price-badge-pop 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark .oaa-price-counter-badge--active {
+    background-color: rgba(56, 189, 248, 0.28);
+    border-color: #38BDF8;
+    color: #E0F2FE;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.24);
+    animation: oaa-price-badge-pop 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Subtle Pulse Animation for Filtered Product Count Badge on ProductsPage */
+  @keyframes oaa-count-badge-pulse-a {
+    0% {
+      transform: scale(1);
+    }
+    35% {
+      transform: scale(1.06);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes oaa-count-badge-pulse-b {
+    0% {
+      transform: scale(1);
+    }
+    35% {
+      transform: scale(1.06);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes oaa-count-badge-halo {
+    0% {
+      transform: scale(0.94);
+      opacity: 0.62;
+    }
+    100% {
+      transform: scale(1.24);
+      opacity: 0;
+    }
+  }
+
+  .oaa-filter-count-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid #BAE6FD;
+    background-color: #EAF3FF;
+    color: #0066D6;
+    font-weight: 800;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    transition:
+      background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms ease,
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform;
+  }
+
+  .dark .oaa-filter-count-badge {
+    background-color: rgba(0, 122, 255, 0.16);
+    border-color: rgba(56, 189, 248, 0.32);
+    color: #38BDF8;
+  }
+
+  .oaa-filter-count-badge--pulse-a,
+  .oaa-filter-count-badge--pulse-b {
+    background-color: #DBEAFE;
+    border-color: #3B82F6;
+    color: #0051B3;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.14);
+  }
+
+  .oaa-filter-count-badge--pulse-a {
+    animation: oaa-count-badge-pulse-a 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .oaa-filter-count-badge--pulse-b {
+    animation: oaa-count-badge-pulse-b 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark .oaa-filter-count-badge--pulse-a,
+  .dark .oaa-filter-count-badge--pulse-b {
+    background-color: rgba(56, 189, 248, 0.28);
+    border-color: #38BDF8;
+    color: #E0F2FE;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+  }
+
+  .oaa-filter-count-badge__halo {
+    position: absolute;
+    inset: -1px;
+    border-radius: 9999px;
+    pointer-events: none;
+    border: 1.5px solid rgba(0, 122, 255, 0.55);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(0, 122, 255, 0.14) 0%,
+      rgba(0, 122, 255, 0) 72%
+    );
+    will-change: transform, opacity;
+    animation: oaa-count-badge-halo 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .dark .oaa-filter-count-badge__halo {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(56, 189, 248, 0.18) 0%,
+      rgba(56, 189, 248, 0) 72%
+    );
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .oaa-price-counter-badge,
+    .oaa-price-counter-badge--active,
+    .oaa-slider-thumb-ripple,
+    .oaa-slider-thumb-ripple__glow,
+    .oaa-slider-thumb-ripple__wave,
+    .oaa-range-active-track-aura,
+    .oaa-range-active-track-aura--dragging,
+    .oaa-range-active-track__sheen,
+    .oaa-filter-count-badge,
+    .oaa-filter-count-badge--pulse-a,
+    .oaa-filter-count-badge--pulse-b,
+    .oaa-filter-count-badge__halo {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    .oaa-filter-count-badge__halo {
+      opacity: 0;
+    }
+
+    .oaa-slider-thumb-ripple--active .oaa-slider-thumb-ripple__glow {
+      opacity: 0.75;
+      transform: scale(1);
+    }
+
+    .oaa-range-active-track-aura--dragging {
+      opacity: 0.75;
+      transform: scaleY(1);
+    }
+  }
+}
 

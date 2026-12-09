@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
-import { saveAnnouncementBar, saveMarketingVideos } from '../../services/storageService';
+import { saveAnnouncementBar, saveMarketingVideos, readFileAsDataUrl } from '../../services/storageService';
 import { MarketingVideo } from '../../types';
-import { Bell, Plus, Trash2 } from 'lucide-react';
+import { Bell, Plus, Trash2, Upload } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import { ConfirmDialog } from '../ConfirmDialog';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from '../../utils/imageResolutionHelpers';
+import { isAllowedLocalOrUploadedMediaUrl } from '../../utils/localAssetRecovery';
 
 export const AdminContent: React.FC = () => {
   const { lang, storeSettings, marketingVideos, products, refreshData } = useShop();
@@ -63,6 +68,22 @@ export const AdminContent: React.FC = () => {
     setTimeout(() => setFeedback(''), 3000);
   };
 
+  const handleVideoThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setVideoThumbnail(dataUrl);
+    } catch {
+      setFeedback(
+        lang === 'ar'
+          ? 'تعذر قراءة الصورة. يرجى اختيار ملف صورة صالح أقل من 10 ميجابايت.'
+          : 'Unable to read thumbnail image. Please choose a valid image under 10MB.'
+      );
+    }
+  };
+
   const handleAddVideo = (e: React.FormEvent) => {
     e.preventDefault();
     if (
@@ -76,14 +97,35 @@ export const AdminContent: React.FC = () => {
     }
     if (!videoTitle.trim() || !videoUrl.trim()) return;
 
+    const trimmedVideo = videoUrl.trim();
+    if (!isAllowedLocalOrUploadedMediaUrl(trimmedVideo)) {
+      setFeedback(
+        lang === 'ar'
+          ? 'يُرجى استخدام مسار فيديو محلي (مثل /videos/...) أو ملف مرفوع.'
+          : 'External video URLs are disabled. Please enter a local /videos/... or uploaded media path.'
+      );
+      return;
+    }
+
+    const safeThumb = videoThumbnail.trim()
+      ? resolveFullResolutionImageUrl(videoThumbnail.trim())
+      : DEFAULT_FULL_RES_FALLBACK_IMAGE;
+
+    if (videoThumbnail.trim() && !safeThumb) {
+      setFeedback(
+        lang === 'ar'
+          ? 'روابط الصور الخارجية غير مسموحة. ارفع صورة محلية أو استخدم مسار /images/...'
+          : 'External image URLs are disabled. Upload a local image or enter a /images/... path.'
+      );
+      return;
+    }
+
     const newVideo: MarketingVideo = {
       id: `vid-${Date.now()}`,
       title: videoTitle.trim(),
       titleAr: videoTitleAr.trim() || videoTitle.trim(),
-      videoUrl: videoUrl.trim(),
-      thumbnail:
-        videoThumbnail.trim() ||
-        'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
+      videoUrl: trimmedVideo,
+      thumbnail: safeThumb || DEFAULT_FULL_RES_FALLBACK_IMAGE,
       description: videoDesc.trim(),
       linkedProductIds: videoLinkedProductId ? [videoLinkedProductId] : [],
       isFeatured: true,
@@ -292,12 +334,12 @@ export const AdminContent: React.FC = () => {
 
               <div>
                 <label className="text-xs text-[#172033] font-semibold block mb-1">
-                  Video MP4 URL or Embed *
+                  Local Video MP4 Path *
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   required
-                  placeholder="https://...mp4"
+                  placeholder="/videos/oppo-reno16-series-5g.mp4"
                   value={videoUrl}
                   onChange={(e) => setVideoUrl(e.target.value)}
                   className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
@@ -306,15 +348,21 @@ export const AdminContent: React.FC = () => {
 
               <div>
                 <label className="text-xs text-[#172033] font-semibold block mb-1">
-                  Thumbnail Image URL
+                  Thumbnail Image (Local Path or Upload)
                 </label>
-                <input
-                  type="url"
-                  placeholder="https://images.unsplash.com/..."
-                  value={videoThumbnail}
-                  onChange={(e) => setVideoThumbnail(e.target.value)}
-                  className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="/images/flagship_phone_studio_1796822590299.jpg"
+                    value={videoThumbnail}
+                    onChange={(e) => setVideoThumbnail(e.target.value)}
+                    className="flex-1 bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
+                  />
+                  <label className="p-2 rounded-xl bg-[#F5F8FC] border border-[#DCE5F0] text-[#007AFF] hover:bg-[#EAF3FF] cursor-pointer" title="Upload local image">
+                    <Upload className="w-4 h-4" />
+                    <input type="file" accept="image/*" onChange={handleVideoThumbnailUpload} className="hidden" />
+                  </label>
+                </div>
               </div>
 
               <div>

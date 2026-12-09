@@ -62,7 +62,8 @@ function normalizeOptionalImage(url: string | undefined): string | undefined {
   if (typeof url !== 'string') return undefined;
   const trimmed = url.trim();
   if (!trimmed) return undefined;
-  return resolveFullResolutionImageUrl(trimmed) || trimmed;
+  const resolved = resolveFullResolutionImageUrl(trimmed);
+  return resolved || undefined;
 }
 
 export function isStructuredColorOption(

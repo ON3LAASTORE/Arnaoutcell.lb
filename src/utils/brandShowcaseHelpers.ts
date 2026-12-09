@@ -1,4 +1,8 @@
 import { Brand, Language, Product } from '../types';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from './imageResolutionHelpers';
 
 export interface BrandShowcaseProductVisual {
   id: string;
@@ -16,94 +20,94 @@ export interface BrandShowcaseBannerItem {
 
 export const BRAND_SHOWCASE_FALLBACK_VISUALS: Record<string, string[]> = {
   apple: [
-    'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
-    'https://images.unsplash.com/photo-1517336714731-489689fd1ca8',
-    'https://images.unsplash.com/photo-1546868871-7041f2a55e12',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/pro_laptop_studio_1796822590428.jpg',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
   ],
   samsung: [
-    'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf',
-    'https://images.unsplash.com/photo-1585060544812-6b45742d762f',
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/cat_banner_phones_1794926015025.jpg',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
   ],
   xiaomi: [
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
-    'https://images.unsplash.com/photo-1546868871-7041f2a55e12',
-    'https://images.unsplash.com/photo-1590658268037-6bf12165a8df',
+    '/images/cat_banner_smart_home_1794926016257.jpg',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
   ],
   redmi: [
-    'https://images.unsplash.com/photo-1580910051074-3eb694886505',
-    'https://images.unsplash.com/photo-1567581935884-3349723552ca',
-    'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd',
+    '/images/cat_banner_phones_1794926015025.jpg',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/tecno_spark_black_1795262250150.jpg',
   ],
   oppo: [
-    'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd',
-    'https://images.unsplash.com/photo-1565849904461-04a58ad377e0',
-    'https://images.unsplash.com/photo-1585060544812-6b45742d762f',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/cat_banner_phones_1794926015025.jpg',
+    '/images/tecno_spark_gray_1795262247676.jpg',
   ],
   sony: [
-    'https://images.unsplash.com/photo-1505740420928-5e560c06d30e',
-    'https://images.unsplash.com/photo-1546435770-a3e426bf472b',
-    'https://images.unsplash.com/photo-1606144042614-b2417e99c4e3',
+    '/images/anc_headphones_studio_1796822590636.jpg',
+    '/images/cat_banner_audio_1794926015357.jpg',
+    '/images/pro_laptop_studio_1796822590428.jpg',
   ],
   anker: [
-    'https://images.unsplash.com/photo-1609081219090-a6d81d3085bf',
-    'https://images.unsplash.com/photo-1583863788434-e58a36330cf0',
-    'https://images.unsplash.com/photo-1590658268037-6bf12165a8df',
+    '/images/gan_powerbank_studio_1796822590757.jpg',
+    '/images/cat_banner_power_gadgets_1794926015997.jpg',
+    '/images/anc_headphones_studio_1796822590636.jpg',
   ],
   jbl: [
-    'https://images.unsplash.com/photo-1545454675-3531b543be5d',
-    'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1',
-    'https://images.unsplash.com/photo-1505740420928-5e560c06d30e',
+    '/images/anc_headphones_studio_1796822590636.jpg',
+    '/images/cat_banner_audio_1794926015357.jpg',
+    '/images/gan_powerbank_studio_1796822590757.jpg',
   ],
   'green lion': [
-    'https://images.unsplash.com/photo-1523275335684-37898b6baf30',
-    'https://images.unsplash.com/photo-1546868871-7041f2a55e12',
-    'https://images.unsplash.com/photo-1590658268037-6bf12165a8df',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
+    '/images/cat_banner_wearables_1794926014940.jpg',
+    '/images/anc_headphones_studio_1796822590636.jpg',
   ],
   porodo: [
-    'https://images.unsplash.com/photo-1546868871-7041f2a55e12',
-    'https://images.unsplash.com/photo-1587829741301-dc798b83add3',
-    'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46',
+    '/images/pro_laptop_studio_1796822590428.jpg',
+    '/images/cat_banner_laptops_1794926015514.jpg',
+    '/images/cat_banner_power_gadgets_1794926015997.jpg',
   ],
   ugreen: [
-    'https://images.unsplash.com/photo-1622434641406-a158123450f9',
-    'https://images.unsplash.com/photo-1583863788434-e58a36330cf0',
-    'https://images.unsplash.com/photo-1618424181497-157f25b6ddd5',
+    '/images/gan_powerbank_studio_1796822590757.jpg',
+    '/images/cat_banner_power_gadgets_1794926015997.jpg',
+    '/images/cat_banner_laptops_1794926015514.jpg',
   ],
   baseus: [
-    'https://images.unsplash.com/photo-1583863788434-e58a36330cf0',
-    'https://images.unsplash.com/photo-1609081219090-a6d81d3085bf',
-    'https://images.unsplash.com/photo-1572569511254-d8f925fe2cbb',
+    '/images/gan_powerbank_studio_1796822590757.jpg',
+    '/images/cat_banner_power_gadgets_1794926015997.jpg',
+    '/images/anc_headphones_studio_1796822590636.jpg',
   ],
   acefast: [
-    'https://images.unsplash.com/photo-1590658268037-6bf12165a8df',
-    'https://images.unsplash.com/photo-1583863788434-e58a36330cf0',
-    'https://images.unsplash.com/photo-1609081219090-a6d81d3085bf',
+    '/images/anc_headphones_studio_1796822590636.jpg',
+    '/images/cat_banner_audio_1794926015357.jpg',
+    '/images/gan_powerbank_studio_1796822590757.jpg',
   ],
   dji: [
-    'https://images.unsplash.com/photo-1508614589041-895b88991e3e',
-    'https://images.unsplash.com/photo-1473968512647-3e447244af8f',
-    'https://images.unsplash.com/photo-1579829366248-204fe8413f31',
+    '/images/cat_banner_power_gadgets_1794926015997.jpg',
+    '/images/cat_banner_smart_home_1794926016257.jpg',
+    '/images/pro_laptop_studio_1796822590428.jpg',
   ],
   logitech: [
-    'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46',
-    'https://images.unsplash.com/photo-1587829741301-dc798b83add3',
-    'https://images.unsplash.com/photo-1546435770-a3e426bf472b',
+    '/images/cat_banner_laptops_1794926015514.jpg',
+    '/images/pro_laptop_studio_1796822590428.jpg',
+    '/images/anc_headphones_studio_1796822590636.jpg',
   ],
   razer: [
-    'https://images.unsplash.com/photo-1587829741301-dc798b83add3',
-    'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46',
-    'https://images.unsplash.com/photo-1546435770-a3e426bf472b',
+    '/images/pro_laptop_studio_1796822590428.jpg',
+    '/images/cat_banner_laptops_1794926015514.jpg',
+    '/images/anc_headphones_studio_1796822590636.jpg',
   ],
   huawei: [
-    'https://images.unsplash.com/photo-1565849904461-04a58ad377e0',
-    'https://images.unsplash.com/photo-1546868871-7041f2a55e12',
-    'https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/pro_laptop_studio_1796822590428.jpg',
   ],
   honor: [
-    'https://images.unsplash.com/photo-1575695342320-d2d2d2f9b73f',
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
-    'https://images.unsplash.com/photo-1567581935884-3349723552ca',
+    '/images/flagship_phone_studio_1796822590299.jpg',
+    '/images/cat_banner_phones_1794926015025.jpg',
+    '/images/smartwatch_ultra_studio_1796822591377.jpg',
   ],
 };
 
@@ -119,7 +123,7 @@ function scoreProductForBrandShowcase(product: Product): number {
 
 /**
  * Maps brands and live store products into structured horizontal banner items
- * featuring real product photography clusters instead of circular icon badges.
+ * featuring local or uploaded product photography clusters instead of external URLs.
  */
 export function buildBrandShowcaseBanners(
   brands: Brand[],
@@ -180,13 +184,13 @@ export function buildBrandShowcaseBanners(
     const seenUrls = new Set<string>();
     const visuals: BrandShowcaseProductVisual[] = [];
 
-    // 1. Pull real product images from the live catalog first
+    // 1. Pull local/uploaded product images from the live catalog first
     for (const prod of matchedProducts) {
       if (visuals.length >= safeVisualCount) break;
       const candidateImages = Array.isArray(prod.images) ? prod.images : [];
       for (const imgUrl of candidateImages) {
         if (!imgUrl || typeof imgUrl !== 'string') continue;
-        const normalized = imgUrl.trim();
+        const normalized = resolveFullResolutionImageUrl(imgUrl);
         if (!normalized || seenUrls.has(normalized)) continue;
         seenUrls.add(normalized);
         visuals.push({
@@ -206,7 +210,7 @@ export function buildBrandShowcaseBanners(
         for (const imgUrl of candidateImages) {
           if (visuals.length >= safeVisualCount) break;
           if (!imgUrl || typeof imgUrl !== 'string') continue;
-          const normalized = imgUrl.trim();
+          const normalized = resolveFullResolutionImageUrl(imgUrl);
           if (!normalized || seenUrls.has(normalized)) continue;
           seenUrls.add(normalized);
           visuals.push({
@@ -218,14 +222,19 @@ export function buildBrandShowcaseBanners(
       }
     }
 
-    // 3. Top up with curated brand product imagery & brand image so every banner shows a cohesive lineup
+    // 3. Top up with curated local brand visuals & sanitized brand logo so external URLs never appear
     const fallbackPool = [
       ...(BRAND_SHOWCASE_FALLBACK_VISUALS[key] || []),
       brand.logo,
-    ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+      DEFAULT_FULL_RES_FALLBACK_IMAGE,
+      '/images/cat_banner_phones_1794926015025.jpg',
+      '/images/cat_banner_power_gadgets_1794926015997.jpg',
+    ]
+      .map((u) => resolveFullResolutionImageUrl(u))
+      .filter((u): u is string => Boolean(u));
 
     for (let i = 0; i < fallbackPool.length && visuals.length < safeVisualCount; i++) {
-      const normalized = fallbackPool[i].trim();
+      const normalized = fallbackPool[i];
       if (seenUrls.has(normalized)) continue;
       seenUrls.add(normalized);
       visuals.push({
@@ -235,13 +244,18 @@ export function buildBrandShowcaseBanners(
       });
     }
 
+    const sanitizedBrand: Brand = {
+      ...brand,
+      logo: resolveFullResolutionImageUrl(brand.logo) || DEFAULT_FULL_RES_FALLBACK_IMAGE,
+    };
+
     const itemCount =
       matchedProducts.length > 0
         ? Math.max(matchedProducts.length, brand.productCount || 0)
         : brand.productCount || 0;
 
     return {
-      brand,
+      brand: sanitizedBrand,
       displayName: brand.name,
       itemCount,
       productVisuals: visuals,

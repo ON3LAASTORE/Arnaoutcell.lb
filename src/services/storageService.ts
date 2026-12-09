@@ -57,6 +57,7 @@ import {
   resolveFullResolutionImageUrl,
 } from '../utils/imageResolutionHelpers';
 import {
+  getLocalProductFallbackByCategory,
   normalizeLocalAssetPath,
   recoverProductLocalImages,
 } from '../utils/localAssetRecovery';
@@ -271,8 +272,13 @@ export function getProducts(): Product[] {
         };
       }
       if (Array.isArray(nextProd.images)) {
-        const upgraded = nextProd.images.map((img) => resolveFullResolutionImageUrl(img) || img);
-        if (upgraded.some((img, idx) => img !== nextProd.images[idx])) {
+        const upgraded = nextProd.images
+          .map((img) => resolveFullResolutionImageUrl(img))
+          .filter(Boolean);
+        if (
+          upgraded.length !== nextProd.images.length ||
+          upgraded.some((img, idx) => img !== nextProd.images[idx])
+        ) {
           changed = true;
           nextProd = { ...nextProd, images: upgraded };
         }
@@ -492,18 +498,26 @@ async function deleteProductFromServer(
 
 function applyLocalProductSave(product: Product): { normalized: Product; existing?: Product } {
   const safeId = sanitizeProductId(product.id);
-  const normalizedImages = Array.isArray(product.images)
+  const rawNormalizedImages = Array.isArray(product.images)
     ? product.images
-        .map((img) => resolveFullResolutionImageUrl(img) || (typeof img === 'string' ? img.trim() : ''))
+        .map((img) => resolveFullResolutionImageUrl(img))
         .filter(Boolean)
     : [];
+  const normalizedImages =
+    rawNormalizedImages.length > 0
+      ? rawNormalizedImages
+      : [getLocalProductFallbackByCategory(product.category)];
   const normalizedColorImages =
     product.colorImages && typeof product.colorImages === 'object'
       ? Object.fromEntries(
           Object.entries(product.colorImages)
-            .map(([k, v]) => [k, resolveFullResolutionImageUrl(v) || (typeof v === 'string' ? v.trim() : '')])
+            .map(([k, v]) => [k, resolveFullResolutionImageUrl(v)])
             .filter(([, v]) => Boolean(v))
         )
+      : undefined;
+  const normalizedVideoUrl =
+    typeof product.videoUrl === 'string' && product.videoUrl.trim()
+      ? normalizeLocalAssetPath(product.videoUrl) || undefined
       : undefined;
   const normalized: Product = {
     ...product,
@@ -511,6 +525,11 @@ function applyLocalProductSave(product: Product): { normalized: Product; existin
     images: normalizedImages,
     ...(normalizedColorImages ? { colorImages: normalizedColorImages } : {}),
   };
+  if (normalizedVideoUrl) {
+    normalized.videoUrl = normalizedVideoUrl;
+  } else {
+    delete normalized.videoUrl;
+  }
   const products = getProducts();
   const index = products.findIndex((p) => p.id === safeId);
   const existing = index >= 0 ? products[index] : undefined;
@@ -831,9 +850,14 @@ export function getBrands(): Brand[] {
     if (!raw) return INITIAL_BRANDS;
     const parsed: Brand[] = JSON.parse(raw);
     const existingNames = new Set(parsed.map((b) => b.name.toLowerCase()));
+    const seedBrandByName = new Map(
+      INITIAL_BRANDS.map((ib) => [ib.name.toLowerCase(), ib])
+    );
     let changed = false;
     const merged = parsed.map((b) => {
-      const upgradedLogo = b.logo ? resolveFullResolutionImageUrl(b.logo) || b.logo : b.logo;
+      const seedLogo = seedBrandByName.get((b.name || '').toLowerCase())?.logo;
+      const upgradedLogo =
+        resolveFullResolutionImageUrl(b.logo) || seedLogo || DEFAULT_FULL_RES_FALLBACK_IMAGE;
       if (upgradedLogo !== b.logo) {
         changed = true;
         return { ...b, logo: upgradedLogo };
@@ -878,11 +902,31 @@ export function getMarketingVideos(): MarketingVideo[] {
     const raw = getStorageItem(KEYS.VIDEOS);
     if (!raw) return INITIAL_MARKETING_VIDEOS;
     const parsed: MarketingVideo[] = JSON.parse(raw);
-    return parsed.map((v) => ({
-      ...v,
-      videoUrl: normalizeLocalAssetPath(v.videoUrl) || v.videoUrl,
-      thumbnail: resolveFullResolutionImageUrl(v.thumbnail) || v.thumbnail,
-    }));
+    const seedVideoById = new Map(INITIAL_MARKETING_VIDEOS.map((sv) => [sv.id, sv]));
+    let changed = false;
+    const sanitized = parsed.map((v) => {
+      const seedMatch = seedVideoById.get(v.id);
+      const nextVideoUrl =
+        normalizeLocalAssetPath(v.videoUrl) ||
+        seedMatch?.videoUrl ||
+        '/videos/oppo-reno16-series-5g.mp4';
+      const nextThumbnail =
+        resolveFullResolutionImageUrl(v.thumbnail) ||
+        seedMatch?.thumbnail ||
+        DEFAULT_FULL_RES_FALLBACK_IMAGE;
+      if (nextVideoUrl !== v.videoUrl || nextThumbnail !== v.thumbnail) {
+        changed = true;
+      }
+      return {
+        ...v,
+        videoUrl: nextVideoUrl,
+        thumbnail: nextThumbnail,
+      };
+    });
+    if (changed) {
+      setStorageItem(KEYS.VIDEOS, JSON.stringify(sanitized));
+    }
+    return sanitized;
   } catch {
     return INITIAL_MARKETING_VIDEOS;
   }
@@ -1138,9 +1182,12 @@ export function getStoreSettings(): StoreSettings {
       merged.heroSlides = INITIAL_STORE_SETTINGS.heroSlides;
     }
     if (Array.isArray(merged.heroSlides)) {
-      merged.heroSlides = merged.heroSlides.map((slide) => ({
+      merged.heroSlides = merged.heroSlides.map((slide, idx) => ({
         ...slide,
-        image: slide.image ? resolveFullResolutionImageUrl(slide.image) || slide.image : slide.image,
+        image:
+          resolveFullResolutionImageUrl(slide.image) ||
+          INITIAL_STORE_SETTINGS.heroSlides?.[idx]?.image ||
+          DEFAULT_FULL_RES_FALLBACK_IMAGE,
       }));
     }
     // Ensure schedule & display strings migrate off legacy Saida / 8:00 AM / 17-hour text

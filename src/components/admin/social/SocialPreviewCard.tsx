@@ -3,7 +3,10 @@ import { useShop } from '../../../context/ShopContext';
 import { Product, StoreSettings } from '../../../types';
 import { SocialPlatform, MarketingPost } from '../../../types/socialMarketing';
 import { resolveStoreLogoUrl } from '../../../utils/storeSettingsHelpers';
-import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from '../../../utils/imageResolutionHelpers';
+import {
+  resolveFullResolutionImageUrl,
+  resolveSafeLocalImageUrl,
+} from '../../../utils/imageResolutionHelpers';
 import {
   Send,
   Music2,
@@ -42,13 +45,10 @@ export const SocialPreviewCard: React.FC<SocialPreviewCardProps> = ({
   const storeName = effectiveSettings.storeName || 'ON ALAA STORE';
   const storeLogoUrl = resolveStoreLogoUrl(effectiveSettings.logoUrl);
   const caption = customCaption || (activeLang === 'ar' ? post.captionAr : post.captionEn) || '';
-  const image = resolveFullResolutionImageUrl(
-    imageDataUrl ||
-      previewImageUrl ||
-      post.productImage ||
-      product?.images?.[0] ||
-      DEFAULT_FULL_RES_FALLBACK_IMAGE
-  );
+  const image =
+    resolveFullResolutionImageUrl(imageDataUrl) ||
+    resolveFullResolutionImageUrl(previewImageUrl) ||
+    resolveSafeLocalImageUrl(post.productImage || product?.images?.[0], product?.category);
 
   if (platform === 'whatsapp') {
     return (

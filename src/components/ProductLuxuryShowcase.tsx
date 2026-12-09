@@ -395,8 +395,8 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       includeFallback: false,
     });
     if (targetImg) {
-      const resolvedTarget = resolveFullResolutionImageUrl(targetImg) || targetImg;
-      const foundIdx = nextList.findIndex((img) => img === resolvedTarget);
+      const resolvedTarget = resolveFullResolutionImageUrl(targetImg);
+      const foundIdx = resolvedTarget ? nextList.findIndex((img) => img === resolvedTarget) : -1;
       setCarouselIndex(foundIdx >= 0 ? foundIdx : 0);
     } else {
       setCarouselIndex(0);

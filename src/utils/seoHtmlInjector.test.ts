@@ -35,7 +35,9 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
     ...INITIAL_PRODUCTS[0],
     name: 'Apple "Pro" <Phone> 16',
     description: 'Flagship phone </script><script>alert(1)</script> with ProMotion display.',
-    images: ['https://cdn.example.com/products/iphone16.webp'],
+    images: ['/images/flagship_phone_studio_1796822590299.jpg'],
+    colorImages: undefined,
+    variants: undefined,
   };
 
   const seo = buildRouteSeoMetadata({
@@ -74,10 +76,10 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
   assert.ok(!rendered.includes('<script>alert(1)</script>'));
   assert.ok(rendered.includes('<meta property="og:type" content="product" />'));
   assert.ok(
-    rendered.includes('<meta property="og:image" content="https://cdn.example.com/products/iphone16.webp" />')
+    rendered.includes(`<meta property="og:image" content="${origin}/images/flagship_phone_studio_1796822590299.jpg" />`)
   );
   assert.ok(
-    rendered.includes('<meta property="og:image:secure_url" content="https://cdn.example.com/products/iphone16.webp" />')
+    rendered.includes(`<meta property="og:image:secure_url" content="${origin}/images/flagship_phone_studio_1796822590299.jpg" />`)
   );
   assert.ok(
     rendered.includes(`<link rel="canonical" href="${origin}/product/${encodeURIComponent(customProduct.id)}" />`)
@@ -85,10 +87,30 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
   assert.ok(rendered.includes('<meta property="product:price:amount"'));
   assert.ok(rendered.includes('<meta property="product:price:currency" content="USD" />'));
   assert.ok(rendered.includes('<meta property="product:availability" content="in stock" />'));
-  assert.ok(rendered.includes('<meta name="twitter:image" content="https://cdn.example.com/products/iphone16.webp" />'));
+  assert.ok(rendered.includes(`<meta name="twitter:image" content="${origin}/images/flagship_phone_studio_1796822590299.jpg" />`));
   assert.ok(rendered.includes('"@type":"Product"'));
   assert.ok(rendered.includes('<script id="product-json-ld-schema" type="application/ld+json">'));
   assert.ok(rendered.includes('"@context":"https://schema.org"'));
+
+  // External image URLs are blocked and fall back to the store's own local OG image endpoint
+  const externalImgSeo = buildRouteSeoMetadata({
+    currentView: 'product-detail',
+    activeProduct: {
+      ...customProduct,
+      images: ['https://cdn.example.com/products/iphone16.webp'],
+    },
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(
+    externalImgSeo.ogImage,
+    `${origin}/api/seo/og-image/${encodeURIComponent(customProduct.id)}`
+  );
 
   // Navigating back to home removes stale product:* tags and standalone product JSON-LD
   const homeSeo = buildRouteSeoMetadata({

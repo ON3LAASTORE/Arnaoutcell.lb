@@ -63,8 +63,8 @@ export function extractAllProductMediaUrls(product: Partial<Product> | null | un
     if (typeof raw !== 'string') return;
     const trimmed = raw.trim();
     if (!trimmed) return;
-    const resolved = resolveFullResolutionImageUrl(trimmed) || trimmed;
-    collected.add(resolved);
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (resolved) collected.add(resolved);
   };
 
   if (Array.isArray(product.images)) {

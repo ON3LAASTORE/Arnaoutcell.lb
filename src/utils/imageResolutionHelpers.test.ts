@@ -5,46 +5,53 @@ import {
   FOUR_K_MAX_HEIGHT,
   DEFAULT_FULL_RES_FALLBACK_IMAGE,
   resolveFullResolutionImageUrl,
+  resolveSafeLocalImageUrl,
   stripRestrictiveImageAttributes,
   preserveDimensionsUpToFourK,
 } from './imageResolutionHelpers';
 
-test('4K constants match standard 3840x2160 resolution', () => {
+test('4K constants and default local studio fallback match local image assets', () => {
   assert.equal(FOUR_K_MAX_WIDTH, 3840);
   assert.equal(FOUR_K_MAX_HEIGHT, 2160);
   assert.equal(
     DEFAULT_FULL_RES_FALLBACK_IMAGE,
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97'
+    '/images/flagship_phone_studio_1796822590299.jpg'
   );
 });
 
-test('resolveFullResolutionImageUrl strips Unsplash downscaling and compression params', () => {
+test('resolveFullResolutionImageUrl rejects external browser/web URLs and resolves local paths cleanly', () => {
   assert.equal(
     resolveFullResolutionImageUrl(
       'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=800&auto=format&fit=crop&q=80'
     ),
-    'https://images.unsplash.com/photo-1695048133142-1a20484d2569'
+    ''
   );
-
   assert.equal(
-    resolveFullResolutionImageUrl(
-      'https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=160&q=80&dpr=2'
-    ),
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97'
+    resolveFullResolutionImageUrl('https://cdn.example.com/hero.png?version=2'),
+    ''
   );
-
   assert.equal(
-    resolveFullResolutionImageUrl(
-      'https://images.unsplash.com/photo-1511707171634-5f897ff02597?w=800'
-    ),
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97'
+    resolveFullResolutionImageUrl('//cdn.example.com/hero.png'),
+    ''
+  );
+  assert.equal(
+    resolveSafeLocalImageUrl('https://images.unsplash.com/photo-1695048133142-1a20484d2569', 'Laptops'),
+    '/images/pro_laptop_studio_1796822590428.jpg'
+  );
+  assert.equal(
+    resolveSafeLocalImageUrl('https://cdn.example.com/hero.png', 'Smartphones'),
+    '/images/flagship_phone_studio_1796822590299.jpg'
   );
 });
 
-test('resolveFullResolutionImageUrl preserves non-thumbnail params, data URLs, and local assets', () => {
+test('resolveFullResolutionImageUrl preserves data URLs, blob URLs, uploaded media paths, and local assets', () => {
   assert.equal(
     resolveFullResolutionImageUrl('/on-alaa-store-profile.png'),
     '/on-alaa-store-profile.png'
+  );
+  assert.equal(
+    resolveFullResolutionImageUrl('/api/catalog/media/prod-img-123.webp'),
+    '/api/catalog/media/prod-img-123.webp'
   );
   assert.equal(
     resolveFullResolutionImageUrl('data:image/png;base64,abc123'),
@@ -61,8 +68,8 @@ test('resolveFullResolutionImageUrl preserves non-thumbnail params, data URLs, a
     'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/'
   );
   assert.equal(
-    resolveFullResolutionImageUrl('https://cdn.example.com/hero.png?version=2'),
-    'https://cdn.example.com/hero.png?version=2'
+    resolveFullResolutionImageUrl('blob:http://localhost:3000/abc-123'),
+    'blob:http://localhost:3000/abc-123'
   );
   assert.equal(resolveFullResolutionImageUrl('   '), '');
   assert.equal(resolveFullResolutionImageUrl(null), '');

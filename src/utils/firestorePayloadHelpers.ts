@@ -95,7 +95,8 @@ export function sanitizeProductImagesForFirestore(
     const trimmed = rawImg.trim();
     if (!trimmed) continue;
 
-    const resolved = resolveFullResolutionImageUrl(trimmed) || trimmed;
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (!resolved) continue;
     const isDataUrl = resolved.startsWith('data:');
 
     if (isDataUrl && (stripAllDataUrls || resolved.length > maxInlineChars)) {
@@ -156,7 +157,8 @@ export function sanitizeColorImagesForFirestore(
     const trimmedVal = rawVal.trim();
     if (!trimmedVal) continue;
 
-    const resolved = resolveFullResolutionImageUrl(trimmedVal) || trimmedVal;
+    const resolved = resolveFullResolutionImageUrl(trimmedVal);
+    if (!resolved) continue;
     const isDataUrl = resolved.startsWith('data:');
     if (isDataUrl && (stripAllDataUrls || resolved.length > maxInlineChars)) {
       strippedCount++;
@@ -210,7 +212,7 @@ export function sanitizeProductColorsForFirestore(
 
     let cleanImgUrl = '';
     if (typeof raw.imageUrl === 'string' && raw.imageUrl.trim()) {
-      const resolved = resolveFullResolutionImageUrl(raw.imageUrl.trim()) || raw.imageUrl.trim();
+      const resolved = resolveFullResolutionImageUrl(raw.imageUrl.trim());
       const isDataUrl = resolved.startsWith('data:');
       if (isDataUrl && (stripAllDataUrls || resolved.length > maxInlineChars)) {
         strippedCount++;

@@ -6,6 +6,7 @@ import {
   isStructuredColorOption,
   resolveColorShowcaseImage,
 } from './colorVariantHelpers';
+import { normalizeLocalAssetPath } from './localAssetRecovery';
 
 export interface ProductSchemaBuildOptions {
   origin: string;
@@ -37,11 +38,22 @@ const VALID_GTIN_REGEX = /^\d{8}(\d{4,6})?$/;
 export function resolveSchemaUrl(url: string | undefined, origin: string): string | undefined {
   if (!url || typeof url !== 'string') return undefined;
   const trimmed = url.trim();
-  if (!trimmed || trimmed.startsWith('data:')) return undefined;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return undefined;
   const cleanOrigin = origin.replace(/\/+$/, '');
-  return trimmed.startsWith('/') ? `${cleanOrigin}${trimmed}` : `${cleanOrigin}/${trimmed}`;
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (trimmed === cleanOrigin || trimmed.startsWith(`${cleanOrigin}/`)) {
+      return trimmed;
+    }
+    const unwrapped = normalizeLocalAssetPath(trimmed);
+    if (unwrapped && unwrapped.startsWith('/')) {
+      return `${cleanOrigin}${unwrapped}`;
+    }
+    return undefined;
+  }
+  if (trimmed.startsWith('//')) return undefined;
+  const normalized = normalizeLocalAssetPath(trimmed);
+  if (!normalized || !normalized.startsWith('/')) return undefined;
+  return `${cleanOrigin}${normalized}`;
 }
 
 export function collectProductSchemaImages(

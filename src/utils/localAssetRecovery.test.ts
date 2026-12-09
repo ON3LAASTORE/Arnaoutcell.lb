@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,6 +14,15 @@ import {
   registerBundledLocalAssets,
 } from './localAssetRecovery';
 import { Product } from '../types';
+import {
+  INITIAL_BRANDS,
+  INITIAL_CATEGORIES,
+  INITIAL_MARKETING_VIDEOS,
+  INITIAL_PRODUCTS,
+  INITIAL_STORE_SETTINGS,
+} from '../data/initialData';
+import { INITIAL_MARKETING_POSTS } from '../services/socialMarketingService';
+import { BRAND_SHOWCASE_FALLBACK_VISUALS } from './brandShowcaseHelpers';
 
 function makeBaseProduct(overrides: Partial<Product> = {}): Product {
   return {
@@ -68,7 +79,11 @@ test('normalizeLocalAssetPath repairs broken prefixes, slashes, and known filena
   );
   assert.equal(
     normalizeLocalAssetPath('https://images.unsplash.com/photo-1610945265064-0e34e5519bbf'),
-    'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf'
+    ''
+  );
+  assert.equal(
+    normalizeLocalAssetPath('https://images.unsplash.com/photo-1610945265064-0e34e5519bbf', 'Phones'),
+    '/images/flagship_phone_studio_1796822590299.jpg'
   );
   assert.equal(
     normalizeLocalAssetPath('/api/catalog/media/prod-img-1795961016432-c30e08d82b6f.webp'),
@@ -183,8 +198,91 @@ test('registerBundledLocalAssets supplies Vite-bundled copies and category fallb
   assert.deepEqual(candidates, [
     '/images/tecno_spark_black_1795262250150.jpg',
     '/assets/tecno_spark_black-abc123.jpg',
+    '/images/flagship_phone_studio_1796822590299.jpg',
     '/assets/cat_banner_phones-xyz789.jpg',
     LOCAL_SAFE_FALLBACK_ASSET,
   ]);
   clearBundledLocalAssetsForTesting();
+});
+
+test('all seed catalog products, categories, brands, videos, banners, and social posts use existing local public/ assets with zero external image URLs', () => {
+  const isExternalUrl = (value: unknown): boolean =>
+    typeof value === 'string' && /^(https?:)?\/\//i.test(value.trim());
+
+  const assertLocalAssetExistsOnDisk = (assetPath: string, label: string) => {
+    assert.equal(isExternalUrl(assetPath), false, `${label} must not be external URL: ${assetPath}`);
+    assert.ok(
+      assetPath.startsWith('/'),
+      `${label} must be a root-relative local path: ${assetPath}`
+    );
+    const fullDiskPath = path.join(process.cwd(), 'public', assetPath.replace(/^\/+/, ''));
+    assert.equal(
+      fs.existsSync(fullDiskPath),
+      true,
+      `${label} references missing local file: ${fullDiskPath}`
+    );
+  };
+
+  for (const product of INITIAL_PRODUCTS) {
+    assert.ok(product.images.length > 0, `Product ${product.id} must have at least 1 local image`);
+    product.images.forEach((img, i) =>
+      assertLocalAssetExistsOnDisk(img, `Product ${product.id} images[${i}]`)
+    );
+    if (product.colorImages) {
+      for (const [color, img] of Object.entries(product.colorImages)) {
+        assertLocalAssetExistsOnDisk(img, `Product ${product.id} colorImages[${color}]`);
+      }
+    }
+    if (product.colors) {
+      for (const colorOpt of product.colors) {
+        if (typeof colorOpt !== 'string' && colorOpt.imageUrl) {
+          assertLocalAssetExistsOnDisk(
+            colorOpt.imageUrl,
+            `Product ${product.id} colorOpt[${colorOpt.name}]`
+          );
+        }
+      }
+    }
+    if (product.variants) {
+      for (const variant of product.variants) {
+        if (variant.image) {
+          assertLocalAssetExistsOnDisk(variant.image, `Product ${product.id} variant[${variant.id}]`);
+        }
+      }
+    }
+    if (product.videoUrl) {
+      assertLocalAssetExistsOnDisk(product.videoUrl, `Product ${product.id} videoUrl`);
+    }
+  }
+
+  for (const cat of INITIAL_CATEGORIES) {
+    if (cat.image) {
+      assertLocalAssetExistsOnDisk(cat.image, `Category ${cat.id} image`);
+    }
+  }
+  for (const brand of INITIAL_BRANDS) {
+    assertLocalAssetExistsOnDisk(brand.logo, `Brand ${brand.id} logo`);
+  }
+  for (const vid of INITIAL_MARKETING_VIDEOS) {
+    assertLocalAssetExistsOnDisk(vid.thumbnail, `Video ${vid.id} thumbnail`);
+    if (vid.videoUrl) {
+      assertLocalAssetExistsOnDisk(vid.videoUrl, `Video ${vid.id} videoUrl`);
+    }
+  }
+  if (INITIAL_STORE_SETTINGS.logoUrl) {
+    assertLocalAssetExistsOnDisk(INITIAL_STORE_SETTINGS.logoUrl, 'StoreSettings logoUrl');
+  }
+  for (const slide of INITIAL_STORE_SETTINGS.heroSlides) {
+    assertLocalAssetExistsOnDisk(slide.image, `HeroSlide ${slide.id} image`);
+  }
+  for (const post of INITIAL_MARKETING_POSTS) {
+    if (post.productImage) {
+      assertLocalAssetExistsOnDisk(post.productImage, `MarketingPost ${post.id} productImage`);
+    }
+  }
+  for (const [brandKey, localVisuals] of Object.entries(BRAND_SHOWCASE_FALLBACK_VISUALS)) {
+    localVisuals.forEach((localVisual, idx) =>
+      assertLocalAssetExistsOnDisk(localVisual, `Brand showcase visual [${brandKey}][${idx}]`)
+    );
+  }
 });

@@ -42,6 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
+import { resolveSafeLocalImageUrl } from '../../utils/imageResolutionHelpers';
 
 interface AdminSocialMarketingProps {
   initialProductId?: string;
@@ -505,7 +506,7 @@ export const AdminSocialMarketing: React.FC<AdminSocialMarketingProps> = ({
               {selectedProduct && selectedProduct.id && (
                 <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#DCE5F0] flex items-center gap-3">
                   <LazyImage
-                    src={selectedProduct.images?.[0] || 'https://images.unsplash.com/photo-1598327105666-5b89351aff97'}
+                    src={resolveSafeLocalImageUrl(selectedProduct.images?.[0], selectedProduct.category)}
                     alt={selectedProduct.name}
                     width={56}
                     height={56}

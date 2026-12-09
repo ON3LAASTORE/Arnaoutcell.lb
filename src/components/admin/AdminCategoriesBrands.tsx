@@ -6,6 +6,8 @@ import { Category, Brand } from '../../types';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { resolveFullResolutionImageUrl } from '../../utils/imageResolutionHelpers';
+import { DEFAULT_STORE_PROFILE_PICTURE } from '../../utils/storeSettingsHelpers';
 
 export const AdminCategoriesBrands: React.FC = () => {
   const { lang, categories, brands, refreshData } = useShop();
@@ -97,12 +99,21 @@ export const AdminCategoriesBrands: React.FC = () => {
     }
     if (!newBrandName.trim()) return;
 
+    const trimmedLogo = newBrandLogo.trim();
+    const resolvedLogo = trimmedLogo ? resolveFullResolutionImageUrl(trimmedLogo) : DEFAULT_STORE_PROFILE_PICTURE;
+    if (trimmedLogo && !resolvedLogo) {
+      setUploadError(
+        lang === 'ar'
+          ? 'روابط الشعارات الخارجية غير مسموحة. يرجى رفع صورة من جهازك أو استخدام مسار محلي.'
+          : 'External logo URLs are disabled. Upload an image file or enter a local /images/... path.'
+      );
+      return;
+    }
+
     const newBrand: Brand = {
       id: `b-${Date.now()}`,
       name: newBrandName.trim(),
-      logo:
-        newBrandLogo.trim() ||
-        'https://images.unsplash.com/photo-1611186871348-b1ce696e52c9',
+      logo: resolvedLogo || DEFAULT_STORE_PROFILE_PICTURE,
       description: newBrandDesc.trim(),
       featured: true,
       productCount: 0,
@@ -114,6 +125,7 @@ export const AdminCategoriesBrands: React.FC = () => {
     setNewBrandName('');
     setNewBrandLogo('');
     setNewBrandDesc('');
+    setUploadError('');
     setFeedback(`Brand "${newBrand.name}" added successfully.`);
     setTimeout(() => setFeedback(''), 3000);
   };
@@ -336,12 +348,12 @@ export const AdminCategoriesBrands: React.FC = () => {
 
               <div>
                 <label className="text-xs text-[#172033] font-semibold block mb-1">
-                  Brand Logo URL or File
+                  Brand Logo (Local Path or Upload)
                 </label>
                 <div className="flex gap-2">
                   <input
-                    type="url"
-                    placeholder="https://..."
+                    type="text"
+                    placeholder="/images/... or upload logo"
                     value={newBrandLogo}
                     onChange={(e) => setNewBrandLogo(e.target.value)}
                     className="flex-1 bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"

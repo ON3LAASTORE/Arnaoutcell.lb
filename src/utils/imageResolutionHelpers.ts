@@ -1,29 +1,10 @@
-import { normalizeLocalAssetPath } from './localAssetRecovery';
+import { getLocalProductFallbackByCategory, normalizeLocalAssetPath } from './localAssetRecovery';
 
 export const FOUR_K_MAX_WIDTH = 3840;
 export const FOUR_K_MAX_HEIGHT = 2160;
 
 export const DEFAULT_FULL_RES_FALLBACK_IMAGE =
-  'https://images.unsplash.com/photo-1598327105666-5b89351aff97';
-
-const LEGACY_BROKEN_UNSPLASH_REPLACEMENTS: Record<string, string> = {
-  '/photo-1511707171634-5f897ff02597': 'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
-  '/photo-1612287233215-d419b10904ef': 'https://images.unsplash.com/photo-1587829741301-dc798b83add3',
-};
-
-const THUMBNAIL_DOWNSAMPLING_PARAMS = new Set([
-  'w',
-  'h',
-  'width',
-  'height',
-  'q',
-  'quality',
-  'fit',
-  'crop',
-  'auto',
-  'dpr',
-  'fm',
-]);
+  '/images/flagship_phone_studio_1796822590299.jpg';
 
 function decodeBase64Prefix(base64Body: string, maxChars: number = 32): Uint8Array {
   const clean = base64Body.replace(/\s+/g, '').slice(0, maxChars);
@@ -102,22 +83,21 @@ export function normalizeDataUrlImageMime(src: string): string {
 }
 
 /**
- * Resolves an image source URL to its original full-resolution source file,
- * stripping thumbnail sizing and lossy compression parameters from CDN URLs
- * (such as Unsplash's ?w=800&auto=format&fit=crop&q=80) while normalizing
- * local asset paths and correcting mislabeled data URI MIME types.
+ * Resolves an image source URL to a safe local or uploaded image asset
+ * (`data:image/...`, `blob:...`, or local project `/...` paths such as `/images/*`,
+ * `/assets/*`, `/api/catalog/media/*`), correcting mislabeled data URI MIME types
+ * and rejecting all external browser/web URLs (`http(s)://`, `//`).
  */
 export function resolveFullResolutionImageUrl(src: string | undefined | null): string {
   if (typeof src !== 'string') return '';
   const trimmed = src.trim();
   if (!trimmed) return '';
 
-  if (trimmed.startsWith('data:')) {
-    return trimmed.toLowerCase().startsWith('data:image/')
-      ? normalizeDataUrlImageMime(trimmed)
-      : trimmed;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:')) {
+    return lower.startsWith('data:image/') ? normalizeDataUrlImageMime(trimmed) : '';
   }
-  if (trimmed.startsWith('blob:')) {
+  if (lower.startsWith('blob:')) {
     return trimmed;
   }
 
@@ -126,27 +106,27 @@ export function resolveFullResolutionImageUrl(src: string | undefined | null): s
     return localNormalized;
   }
 
-  try {
-    const parsed = new URL(localNormalized);
-    const hostname = parsed.hostname.toLowerCase();
+  return '';
+}
 
-    if (hostname === 'images.unsplash.com' || hostname.endsWith('.unsplash.com')) {
-      const replacement = LEGACY_BROKEN_UNSPLASH_REPLACEMENTS[parsed.pathname];
-      if (replacement) {
-        return replacement;
-      }
-      for (const param of Array.from(parsed.searchParams.keys())) {
-        if (THUMBNAIL_DOWNSAMPLING_PARAMS.has(param.toLowerCase())) {
-          parsed.searchParams.delete(param);
-        }
-      }
-      return parsed.toString();
-    }
+/**
+ * Resolves a local/uploaded image URL and always guarantees a valid local fallback
+ * (explicit fallback path if local, category studio fallback, or DEFAULT_FULL_RES_FALLBACK_IMAGE).
+ */
+export function resolveSafeLocalImageUrl(
+  src: string | undefined | null,
+  categoryOrFallback?: string | null
+): string {
+  const resolved = resolveFullResolutionImageUrl(src);
+  if (resolved) return resolved;
 
-    return localNormalized;
-  } catch {
-    return localNormalized;
+  if (categoryOrFallback) {
+    const resolvedFallback = resolveFullResolutionImageUrl(categoryOrFallback);
+    if (resolvedFallback) return resolvedFallback;
+    return getLocalProductFallbackByCategory(categoryOrFallback);
   }
+
+  return DEFAULT_FULL_RES_FALLBACK_IMAGE;
 }
 
 /**

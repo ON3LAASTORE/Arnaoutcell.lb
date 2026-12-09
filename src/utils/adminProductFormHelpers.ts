@@ -203,7 +203,8 @@ export function validateAdminProductForm(
     ? input.images
         .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
         .slice(0, 30)
-        .map((img) => resolveFullResolutionImageUrl(img.trim()) || img.trim())
+        .map((img) => resolveFullResolutionImageUrl(img.trim()))
+        .filter((img): img is string => Boolean(img))
     : [];
 
   const images = normalizedImages;

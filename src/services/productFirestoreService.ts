@@ -264,7 +264,10 @@ export function mapFirestoreDocToProduct(
       : {};
   const firestoreColorImages: Record<string, string> = {};
   for (const [colorName, url] of Object.entries(rawColorImages)) {
-    firestoreColorImages[colorName] = resolveFullResolutionImageUrl(url) || url;
+    const resolved = resolveFullResolutionImageUrl(url);
+    if (resolved) {
+      firestoreColorImages[colorName] = resolved;
+    }
   }
 
   const rawColors = Array.isArray(data.colors)
@@ -273,12 +276,14 @@ export function mapFirestoreDocToProduct(
   const firestoreColors = Array.isArray(rawColors)
     ? rawColors.map((c) => {
         if (typeof c === 'string' || !c || typeof c !== 'object') return c;
-        return {
-          ...c,
-          ...(c.imageUrl
-            ? { imageUrl: resolveFullResolutionImageUrl(c.imageUrl) || c.imageUrl }
-            : {}),
-        };
+        const resolvedColorImg = c.imageUrl ? resolveFullResolutionImageUrl(c.imageUrl) : '';
+        const copy = { ...c };
+        if (resolvedColorImg) {
+          copy.imageUrl = resolvedColorImg;
+        } else {
+          copy.imageUrl = '';
+        }
+        return copy;
       })
     : [];
 
@@ -286,11 +291,16 @@ export function mapFirestoreDocToProduct(
     ? (data.variants as Product['variants'])
     : [];
   const normalizedVariants = Array.isArray(rawVariants)
-    ? rawVariants.map((v) =>
-        v && typeof v === 'object' && v.image
-          ? { ...v, image: resolveFullResolutionImageUrl(v.image) || v.image }
-          : v
-      )
+    ? rawVariants.map((v) => {
+        if (!v || typeof v !== 'object' || !v.image) return v;
+        const resolvedVarImg = resolveFullResolutionImageUrl(v.image);
+        if (resolvedVarImg) {
+          return { ...v, image: resolvedVarImg };
+        }
+        const rest = { ...v };
+        delete rest.image;
+        return rest;
+      })
     : [];
 
   return {
@@ -312,11 +322,12 @@ export function mapFirestoreDocToProduct(
     images: Array.isArray(data.images)
       ? data.images
           .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
-          .map((img: string) => resolveFullResolutionImageUrl(img.trim()) || img.trim())
+          .map((img: string) => resolveFullResolutionImageUrl(img.trim()))
+          .filter(Boolean)
       : [],
     videoUrl:
       typeof data.videoUrl === 'string' && data.videoUrl
-        ? normalizeLocalAssetPath(data.videoUrl) || data.videoUrl
+        ? normalizeLocalAssetPath(data.videoUrl) || undefined
         : undefined,
     description: typeof data.description === 'string' ? data.description : '',
     descriptionAr: typeof data.descriptionAr === 'string' ? data.descriptionAr : '',
@@ -410,7 +421,8 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
       ? product.images
           .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
           .slice(0, 30)
-          .map((img) => resolveFullResolutionImageUrl(img.trim()) || img.trim())
+          .map((img) => resolveFullResolutionImageUrl(img.trim()))
+          .filter(Boolean)
       : [];
 
   const data: Record<string, unknown> = {
@@ -458,8 +470,12 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
   if (product.barcode && product.barcode.trim()) {
     data.barcode = product.barcode.trim().slice(0, 64);
   }
-  if (product.videoUrl && product.videoUrl.trim()) {
-    data.videoUrl = product.videoUrl.trim().slice(0, 512);
+  const normalizedVideo =
+    product.videoUrl && product.videoUrl.trim()
+      ? normalizeLocalAssetPath(product.videoUrl.trim())
+      : '';
+  if (normalizedVideo) {
+    data.videoUrl = normalizedVideo.slice(0, 512);
   }
   if (product.descriptionAr && product.descriptionAr.trim()) {
     data.descriptionAr = product.descriptionAr.trim().slice(0, 5000);
@@ -482,8 +498,10 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
     const cleanColorImages: Record<string, string> = {};
     for (const [colorName, imageUrl] of Object.entries(product.colorImages)) {
       if (typeof imageUrl === 'string' && imageUrl.trim()) {
-        cleanColorImages[colorName.trim()] =
-          resolveFullResolutionImageUrl(imageUrl.trim()) || imageUrl.trim();
+        const resolved = resolveFullResolutionImageUrl(imageUrl.trim());
+        if (resolved) {
+          cleanColorImages[colorName.trim()] = resolved;
+        }
       }
     }
     data.colorImages = cleanColorImages;
@@ -496,15 +514,18 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
     }));
   }
   if (Array.isArray(product.variants)) {
-    data.variants = product.variants.slice(0, 50).map((v) => ({
-      id: v.id,
-      name: v.name,
-      price: Number(v.price) || 0,
-      stock: Number(v.stock) || 0,
-      sku: v.sku || '',
-      ...(v.color ? { color: v.color } : {}),
-      ...(v.image ? { image: resolveFullResolutionImageUrl(v.image) || v.image } : {}),
-    }));
+    data.variants = product.variants.slice(0, 50).map((v) => {
+      const resolvedVarImg = v.image ? resolveFullResolutionImageUrl(v.image) : '';
+      return {
+        id: v.id,
+        name: v.name,
+        price: Number(v.price) || 0,
+        stock: Number(v.stock) || 0,
+        sku: v.sku || '',
+        ...(v.color ? { color: v.color } : {}),
+        ...(resolvedVarImg ? { image: resolvedVarImg } : {}),
+      };
+    });
   }
 
   return data;

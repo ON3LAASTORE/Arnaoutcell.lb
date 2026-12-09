@@ -12,7 +12,7 @@ const BRANDS: Brand[] = [
   {
     id: 'b-apple',
     name: 'Apple',
-    logo: 'https://example.com/apple-logo.jpg',
+    logo: '/images/flagship_phone_studio_1796822590299.jpg',
     description: 'iPhones, iPads and Macs',
     featured: true,
     productCount: 38,
@@ -20,7 +20,7 @@ const BRANDS: Brand[] = [
   {
     id: 'b-sony',
     name: 'Sony',
-    logo: 'https://example.com/sony-logo.jpg',
+    logo: '/images/anc_headphones_studio_1796822590636.jpg',
     description: 'Audio and PlayStation',
     featured: true,
     productCount: 21,
@@ -46,7 +46,7 @@ const PRODUCTS: Product[] = [
     price: 1149,
     originalPrice: 1249,
     stock: 6,
-    images: ['https://example.com/iphone16.jpg'],
+    images: ['/images/tecno_spark_black_1795262250150.jpg'],
     description: 'Flagship Apple iPhone',
     specifications: [],
     warrantyMonths: 12,
@@ -65,7 +65,7 @@ const PRODUCTS: Product[] = [
     price: 229,
     originalPrice: 249,
     stock: 10,
-    images: ['https://example.com/airpods.jpg'],
+    images: ['/images/cat_banner_audio_1794926015357.jpg'],
     description: 'Active Noise Cancellation earbuds',
     specifications: [],
     warrantyMonths: 12,
@@ -84,7 +84,7 @@ const PRODUCTS: Product[] = [
     price: 500,
     originalPrice: 500,
     stock: 0,
-    images: ['https://example.com/unpublished.jpg'],
+    images: ['/images/tecno_spark_gray_1795262247676.jpg'],
     description: 'Hidden product',
     specifications: [],
     warrantyMonths: 12,
@@ -106,12 +106,16 @@ test('buildBrandShowcaseBanners matches live published products first and dedupl
   assert.equal(apple.displayName, 'Apple');
   assert.equal(apple.itemCount, 38);
   assert.equal(apple.productVisuals.length, 3);
-  assert.equal(apple.productVisuals[0].imageUrl, 'https://example.com/iphone16.jpg');
-  assert.equal(apple.productVisuals[1].imageUrl, 'https://example.com/airpods.jpg');
+  assert.equal(apple.productVisuals[0].imageUrl, '/images/tecno_spark_black_1795262250150.jpg');
+  assert.equal(apple.productVisuals[1].imageUrl, '/images/cat_banner_audio_1794926015357.jpg');
   // Unpublished item is excluded; 3rd slot falls back cleanly without duplicating URLs
-  assert.notEqual(apple.productVisuals[2].imageUrl, 'https://example.com/unpublished.jpg');
+  assert.notEqual(apple.productVisuals[2].imageUrl, '/images/tecno_spark_gray_1795262247676.jpg');
   const uniqueUrls = new Set(apple.productVisuals.map((v) => v.imageUrl));
   assert.equal(uniqueUrls.size, 3);
+  // External brand logo on Hoco is stripped and replaced with local fallback
+  const hoco = items[2];
+  assert.ok(hoco.brand.logo.startsWith('/'));
+  assert.equal(hoco.brand.logo.startsWith('http'), false);
 });
 
 test('buildBrandShowcaseBanners respects featuredOnly and limit options and Arabic labels', () => {

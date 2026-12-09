@@ -1,8 +1,11 @@
+import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+
 export const DEFAULT_STORE_PROFILE_PICTURE = '/on-alaa-store-profile.png';
 
 /**
- * Resolves and migrates legacy store logo URLs to the current Full HD store profile picture
- * while preserving user-uploaded custom images (data URLs or remote HTTPS URLs).
+ * Resolves and migrates legacy store logo URLs to the current local store profile picture
+ * while preserving user-uploaded custom images (data/blob URLs or local catalog/public paths)
+ * and blocking any external browser/web image URLs.
  */
 export function resolveStoreLogoUrl(logoUrl?: string): string {
   const trimmed = typeof logoUrl === 'string' ? logoUrl.trim() : '';
@@ -20,5 +23,5 @@ export function resolveStoreLogoUrl(logoUrl?: string): string {
     return DEFAULT_STORE_PROFILE_PICTURE;
   }
 
-  return trimmed;
+  return resolveFullResolutionImageUrl(trimmed) || DEFAULT_STORE_PROFILE_PICTURE;
 }

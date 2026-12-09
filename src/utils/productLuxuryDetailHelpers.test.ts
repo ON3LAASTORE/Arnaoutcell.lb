@@ -31,19 +31,24 @@ test('computeLuxurySubtotal multiplies price by clamped quantity accurately', ()
   assert.equal(computeLuxurySubtotal(190, 0), 190);
 });
 
-test('buildLuxuryCarouselImages deduplicates gallery images and appends custom color images', () => {
+test('buildLuxuryCarouselImages deduplicates gallery images, filters external URLs, and appends custom color images', () => {
   const images = buildLuxuryCarouselImages({
-    images: ['https://example.com/front.jpg', 'https://example.com/front.jpg', 'https://example.com/back.jpg'],
+    images: [
+      '/images/tecno_spark_black_1795262250150.jpg',
+      '/images/tecno_spark_black_1795262250150.jpg',
+      '/images/tecno_spark_gray_1795262247676.jpg',
+      'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
+    ],
     colorImages: {
-      Blue: 'https://example.com/blue.jpg',
-      Black: 'https://example.com/front.jpg',
+      Blue: '/images/tecno_spark_burgundy_1795262248491.jpg',
+      Black: '/images/tecno_spark_black_1795262250150.jpg',
     },
     variants: [],
   });
   assert.deepEqual(images, [
-    'https://example.com/front.jpg',
-    'https://example.com/back.jpg',
-    'https://example.com/blue.jpg',
+    '/images/tecno_spark_black_1795262250150.jpg',
+    '/images/tecno_spark_gray_1795262247676.jpg',
+    '/images/tecno_spark_burgundy_1795262248491.jpg',
   ]);
 });
 
@@ -57,15 +62,24 @@ test('stepCarouselIndex wraps forward and backward cleanly across carousel bound
 test('findCarouselIndexForColor locates the matching color image index in carouselImages', () => {
   const product = {
     colors: ['White', 'Purple'],
-    images: ['https://example.com/white.jpg', 'https://example.com/purple.jpg'],
+    images: [
+      '/images/tecno_spark_gray_1795262247676.jpg',
+      '/images/tecno_spark_burgundy_1795262248491.jpg',
+    ],
     colorImages: {},
     variants: [],
   };
   const carousel = buildLuxuryCarouselImages(product);
   assert.equal(findCarouselIndexForColor(product, carousel, 'White'), 0);
   assert.equal(findCarouselIndexForColor(product, carousel, 'Purple'), 1);
-  assert.equal(findColorForCarouselImage(product, 'https://example.com/purple.jpg'), 'Purple');
-  assert.equal(findColorForCarouselImage(product, 'https://example.com/other.jpg'), undefined);
+  assert.equal(
+    findColorForCarouselImage(product, '/images/tecno_spark_burgundy_1795262248491.jpg'),
+    'Purple'
+  );
+  assert.equal(
+    findColorForCarouselImage(product, '/images/tecno_spark_orange_1795262248472.jpg'),
+    undefined
+  );
 });
 
 test('buildCapacityOptions uses explicit non-color variants first and extracts storage spec fallback cleanly', () => {
@@ -205,7 +219,10 @@ test('resolveSyncedLuxurySelection updates stale colors and rebinds updated vari
     originalPrice: 1790,
     price: 1690,
     stock: 4,
-    images: ['https://example.com/glacier.jpg', 'https://example.com/obsidian.jpg'],
+    images: [
+      '/images/tecno_spark_gray_1795262247676.jpg',
+      '/images/tecno_spark_black_1795262250150.jpg',
+    ],
     description: 'Updated flagship',
     specifications: [],
     warrantyMonths: 12,
@@ -214,8 +231,8 @@ test('resolveSyncedLuxurySelection updates stale colors and rebinds updated vari
     reviewCount: 0,
     colors: ['Glacier', 'Obsidian'],
     colorImages: {
-      Glacier: 'https://example.com/glacier.jpg',
-      Obsidian: 'https://example.com/obsidian.jpg',
+      Glacier: '/images/tecno_spark_gray_1795262247676.jpg',
+      Obsidian: '/images/tecno_spark_black_1795262250150.jpg',
     },
     variants: [
       { id: 'v-256', name: '256GB', price: 1690, stock: 2, sku: '18PM-256' },

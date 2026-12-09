@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useShop } from '../context/ShopContext';
 import { ProductCard } from '../components/ProductCard';
 import {
@@ -11,6 +11,9 @@ import {
   ArrowUpDown,
   Check,
   Scale,
+  ChevronDown,
+  ChevronUp,
+  DollarSign,
 } from 'lucide-react';
 import { sortProducts } from '../utils/sortingHelpers';
 import { PriceFilter } from '../components/PriceFilter';
@@ -18,12 +21,28 @@ import {
   matchesPriceFilter,
   countProductsPerTier,
   BUDGET_TIERS,
+  computeCatalogPriceBounds,
+  DEFAULT_MAX_PRICE,
+  DEFAULT_MIN_PRICE,
+  formatUsdPriceRangeLabel,
 } from '../utils/priceFilterHelpers';
 import {
   matchesProductSearchQuery,
   filterProductsByCategorySlug,
   getFilterModeLabels,
 } from '../utils/globalSearchHelpers';
+import { CategoryTabBar } from '../components/CategoryTabBar';
+import {
+  buildInventoryCategoryTabs,
+  resolveActiveCategoryTabLabel,
+  toCategoryTabSlug,
+} from '../utils/productCategoryTabsHelpers';
+import {
+  buildFilteredResultsSignature,
+  FILTER_COUNT_PULSE_DURATION_MS,
+  formatFilteredProductCountLabel,
+  shouldPulseFilterCountBadge,
+} from '../utils/productFilterCountHelpers';
 
 export const ProductsPage: React.FC = () => {
   const {
@@ -46,14 +65,34 @@ export const ProductsPage: React.FC = () => {
     setIsCompareModalOpen,
   } = useShop();
 
+  const catalogPriceBounds = useMemo(
+    () => computeCatalogPriceBounds(products),
+    [products]
+  );
+
   const [sortOption, setSortOption] = useState<string>('recommended');
-  const [priceMin, setPriceMin] = useState<number>(0);
-  const [priceMax, setPriceMax] = useState<number>(3000);
+  const [priceMin, setPriceMin] = useState<number>(DEFAULT_MIN_PRICE);
+  const [priceMax, setPriceMax] = useState<number>(DEFAULT_MAX_PRICE);
+  const prevMaxBoundRef = useRef<number>(DEFAULT_MAX_PRICE);
   const [selectedBudgetTiers, setSelectedBudgetTiers] = useState<string[]>([]);
   const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   const [onlyOffers, setOnlyOffers] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'grid' | 'column'>('grid');
   const [mobileFilterOpen, setMobileFilterOpen] = useState<boolean>(false);
+  const [mobilePriceOpen, setMobilePriceOpen] = useState<boolean>(false);
+  const [isCountPulsing, setIsCountPulsing] = useState<boolean>(false);
+  const [countPulseTick, setCountPulseTick] = useState<number>(0);
+  const prevResultsSignatureRef = useRef<string | null>(null);
+  const countPulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (catalogPriceBounds.maxBound !== prevMaxBoundRef.current) {
+      setPriceMax((current) =>
+        current === prevMaxBoundRef.current ? catalogPriceBounds.maxBound : current
+      );
+      prevMaxBoundRef.current = catalogPriceBounds.maxBound;
+    }
+  }, [catalogPriceBounds.maxBound]);
 
   useEffect(() => {
     if (!mobileFilterOpen) return;
@@ -108,10 +147,24 @@ export const ProductsPage: React.FC = () => {
     },
   ];
 
-  // Active Category name lookup
+  // Category tabs derived from current published inventory
+  const categoryTabs = useMemo(
+    () => buildInventoryCategoryTabs(products, categories, selectedCategorySlug),
+    [products, categories, selectedCategorySlug]
+  );
+
+  // Active Category name lookup (supports both catalog categories and inventory-derived categories)
   const activeCategory = selectedCategorySlug
-    ? categories.find((c) => c.slug === selectedCategorySlug)
+    ? categories.find((c) => toCategoryTabSlug(c.slug) === toCategoryTabSlug(selectedCategorySlug))
     : null;
+  const activeCategoryLabel = resolveActiveCategoryTabLabel(
+    categoryTabs,
+    selectedCategorySlug,
+    lang
+  );
+  const resolvedCategoryTitle =
+    activeCategoryLabel ||
+    (activeCategory ? (lang === 'ar' ? activeCategory.nameAr : activeCategory.name) : null);
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
@@ -174,6 +227,43 @@ export const ProductsPage: React.FC = () => {
     sortOption,
   ]);
 
+  const filteredResultsSignature = useMemo(
+    () => buildFilteredResultsSignature(filteredProducts),
+    [filteredProducts]
+  );
+
+  useEffect(() => {
+    const previousSignature = prevResultsSignatureRef.current;
+    prevResultsSignatureRef.current = filteredResultsSignature;
+
+    if (!shouldPulseFilterCountBadge(previousSignature, filteredResultsSignature)) {
+      return;
+    }
+
+    if (countPulseTimerRef.current !== null) {
+      window.clearTimeout(countPulseTimerRef.current);
+    }
+    setIsCountPulsing(true);
+    setCountPulseTick((prev) => prev + 1);
+    countPulseTimerRef.current = window.setTimeout(() => {
+      setIsCountPulsing(false);
+      countPulseTimerRef.current = null;
+    }, FILTER_COUNT_PULSE_DURATION_MS);
+  }, [filteredResultsSignature]);
+
+  useEffect(() => {
+    return () => {
+      if (countPulseTimerRef.current !== null) {
+        window.clearTimeout(countPulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const formattedCountBadgeLabel = useMemo(
+    () => formatFilteredProductCountLabel(filteredProducts.length, lang),
+    [filteredProducts.length, lang]
+  );
+
   const activeScopeLabel = useMemo(() => {
     if (searchFilterMode === 'all') return null;
     const match = getFilterModeLabels(lang).find((item) => item.mode === searchFilterMode);
@@ -186,21 +276,23 @@ export const ProductsPage: React.FC = () => {
     setProductCollectionPreset('all');
     setSearchQuery('');
     setSearchFilterMode('all');
-    setPriceMin(0);
-    setPriceMax(3000);
+    setPriceMin(catalogPriceBounds.minBound);
+    setPriceMax(catalogPriceBounds.maxBound);
     setSelectedBudgetTiers([]);
     setOnlyInStock(false);
     setOnlyOffers(false);
     setSortOption('recommended');
   };
 
+  const hasCustomPriceRange =
+    priceMin > catalogPriceBounds.minBound || priceMax < catalogPriceBounds.maxBound;
+
   const hasActiveFilters =
     Boolean(selectedCategorySlug) ||
     Boolean(selectedBrandName) ||
     Boolean(searchQuery.trim()) ||
     productCollectionPreset !== 'all' ||
-    priceMin > 0 ||
-    priceMax < 3000 ||
+    hasCustomPriceRange ||
     selectedBudgetTiers.length > 0 ||
     onlyInStock ||
     onlyOffers;
@@ -209,15 +301,13 @@ export const ProductsPage: React.FC = () => {
     <div className="py-8 md:py-14 bg-white dark:bg-[#0A0F1D] min-h-[100dvh] w-full transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Page Title & Breadcrumb Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-6 border-b border-[#DCE5F0] dark:border-[#1E293B]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-6 border-b border-[#DCE5F0] dark:border-[#1E293B]">
           <div>
             <h1 className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
-              {activeCategory && searchQuery.trim()
-                ? `${lang === 'ar' ? activeCategory.nameAr : activeCategory.name} — "${searchQuery.trim()}"`
-                : activeCategory
-                ? lang === 'ar'
-                  ? activeCategory.nameAr
-                  : activeCategory.name
+              {resolvedCategoryTitle && searchQuery.trim()
+                ? `${resolvedCategoryTitle} — "${searchQuery.trim()}"`
+                : resolvedCategoryTitle
+                ? resolvedCategoryTitle
                 : selectedBrandName && searchQuery.trim()
                 ? `${selectedBrandName} — "${searchQuery.trim()}"`
                 : selectedBrandName
@@ -230,10 +320,40 @@ export const ProductsPage: React.FC = () => {
                 ? 'كافة المنتجات والإلكترونيات'
                 : 'All Products & Electronics'}
             </h1>
-            <p className="text-[#64748B] dark:text-slate-400 text-xs sm:text-sm mt-1">
-              {lang === 'ar'
-                ? `عرض ${filteredProducts.length} منتج متوفر للتوصيل لجميع مناطق لبنان من متجرنا في الشوف.`
-                : `Showing ${filteredProducts.length} products from our Chouf online store — Delivery available to all Lebanon.`}
+            <p
+              data-testid="filtered-product-count-indicator"
+              aria-live="polite"
+              aria-atomic="true"
+              className="text-[#64748B] dark:text-slate-400 text-xs sm:text-sm mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1"
+            >
+              <span>{lang === 'ar' ? 'عرض' : 'Showing'}</span>
+              <span
+                data-testid="filtered-product-count-badge"
+                data-count={filteredProducts.length}
+                data-pulsing={isCountPulsing ? 'true' : 'false'}
+                data-pulse-tick={countPulseTick}
+                className={`oaa-filter-count-badge ${
+                  isCountPulsing
+                    ? countPulseTick % 2 === 1
+                      ? 'oaa-filter-count-badge--pulse-a'
+                      : 'oaa-filter-count-badge--pulse-b'
+                    : ''
+                }`}
+              >
+                {countPulseTick > 0 && isCountPulsing && (
+                  <span
+                    key={countPulseTick}
+                    aria-hidden="true"
+                    className="oaa-filter-count-badge__halo"
+                  />
+                )}
+                <span className="relative z-[1] tabular-nums">{formattedCountBadgeLabel}</span>
+              </span>
+              <span>
+                {lang === 'ar'
+                  ? 'متوفر للتوصيل لجميع مناطق لبنان من متجرنا في الشوف.'
+                  : 'from our Chouf online store — Delivery available to all Lebanon.'}
+              </span>
             </p>
           </div>
 
@@ -317,6 +437,14 @@ export const ProductsPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Horizontal Category Filter Tab Bar */}
+        <CategoryTabBar
+          tabs={categoryTabs}
+          selectedCategorySlug={selectedCategorySlug}
+          onSelectCategory={selectCategory}
+          lang={lang}
+        />
+
         {/* Layout: Sidebar Filter + Product Catalog */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
           {/* Desktop Filter Sidebar */}
@@ -347,6 +475,8 @@ export const ProductsPage: React.FC = () => {
                 toggleBudgetTier={toggleBudgetTier}
                 tierCounts={tierCounts}
                 lang={lang}
+                minBound={catalogPriceBounds.minBound}
+                maxBound={catalogPriceBounds.maxBound}
               />
 
               {/* Toggles */}
@@ -444,26 +574,80 @@ export const ProductsPage: React.FC = () => {
             aria-label={lang === 'ar' ? 'قائمة المنتجات' : 'Product catalog'}
             className="lg:col-span-3"
           >
+            {/* Mobile Quick USD Price Range Slider Bar */}
+            <div className="lg:hidden mb-4">
+              <button
+                type="button"
+                data-testid="mobile-price-range-toggle"
+                aria-expanded={mobilePriceOpen}
+                onClick={() => setMobilePriceOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  hasCustomPriceRange || mobilePriceOpen
+                    ? 'bg-[#EAF3FF] dark:bg-[#111A2E] border-[#007AFF] text-[#0066D6] dark:text-[#38BDF8]'
+                    : 'bg-[#F5F8FC] dark:bg-[#111A2E] border-[#DCE5F0] dark:border-[#1E293B] text-[#172033] dark:text-[#F8FAFC]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#38BDF8]" />
+                  <span>{lang === 'ar' ? 'نطاق السعر (USD):' : 'Price Range:'}</span>
+                  <span dir="ltr" className="font-mono tabular-nums font-bold">
+                    {formatUsdPriceRangeLabel(priceMin, priceMax)}
+                  </span>
+                </span>
+                {mobilePriceOpen ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+
+              {mobilePriceOpen && (
+                <div className="mt-2 p-3.5 rounded-2xl bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B]">
+                  <PriceFilter
+                    priceMin={priceMin}
+                    setPriceMin={setPriceMin}
+                    priceMax={priceMax}
+                    setPriceMax={setPriceMax}
+                    selectedBudgetTiers={selectedBudgetTiers}
+                    toggleBudgetTier={toggleBudgetTier}
+                    tierCounts={tierCounts}
+                    lang={lang}
+                    minBound={catalogPriceBounds.minBound}
+                    maxBound={catalogPriceBounds.maxBound}
+                    hideTiers={true}
+                  />
+                </div>
+              )}
+            </div>
+
             {/* Active filters pill list */}
             {hasActiveFilters && (
               <div className="flex flex-wrap items-center gap-2 mb-6">
                 <span className="text-xs text-[#64748B] dark:text-slate-400">{lang === 'ar' ? 'التصفيات النشطة:' : 'Active Filters:'}</span>
-                {selectedCategorySlug && activeCategory && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#007AFF] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
-                    {lang === 'ar' ? activeCategory.nameAr : activeCategory.name}
-                    <X
-                      className="w-3.5 h-3.5 cursor-pointer hover:text-[#007AFF] dark:hover:text-white"
+                {selectedCategorySlug && resolvedCategoryTitle && (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#0066D6] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
+                    <span>{resolvedCategoryTitle}</span>
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'إزالة تصفية القسم' : 'Remove category filter'}
                       onClick={() => selectCategory(null)}
-                    />
+                      className="inline-flex items-center justify-center rounded-full hover:text-[#172033] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </span>
                 )}
                 {selectedBrandName && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#007AFF] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
-                    {selectedBrandName}
-                    <X
-                      className="w-3.5 h-3.5 cursor-pointer hover:text-[#007AFF] dark:hover:text-white"
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#0066D6] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
+                    <span>{selectedBrandName}</span>
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'إزالة تصفية الماركة' : 'Remove brand filter'}
                       onClick={() => selectBrand(null)}
-                    />
+                      className="inline-flex items-center justify-center rounded-full hover:text-[#172033] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </span>
                 )}
                 {searchQuery && (
@@ -474,25 +658,36 @@ export const ProductsPage: React.FC = () => {
                       </span>
                     )}
                     <span>"{searchQuery}"</span>
-                    <X
-                      className="w-3.5 h-3.5 cursor-pointer hover:text-[#007AFF] dark:hover:text-white"
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'إزالة تصفية البحث' : 'Clear search filter'}
                       onClick={() => {
                         setSearchQuery('');
                         setSearchFilterMode('all');
                       }}
-                    />
+                      className="inline-flex items-center justify-center rounded-full hover:text-[#007AFF] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </span>
                 )}
-                {(priceMin > 0 || priceMax < 3000) && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#007AFF] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
-                    <span>${priceMin} — ${priceMax}</span>
-                    <X
-                      className="w-3.5 h-3.5 cursor-pointer hover:text-[#007AFF] dark:hover:text-white"
+                {hasCustomPriceRange && (
+                  <span
+                    data-testid="active-price-filter-chip"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#0066D6] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold tabular-nums"
+                  >
+                    <span dir="ltr">{formatUsdPriceRangeLabel(priceMin, priceMax)}</span>
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'إزالة تصفية السعر' : 'Remove price range filter'}
                       onClick={() => {
-                        setPriceMin(0);
-                        setPriceMax(3000);
+                        setPriceMin(catalogPriceBounds.minBound);
+                        setPriceMax(catalogPriceBounds.maxBound);
                       }}
-                    />
+                      className="inline-flex items-center justify-center rounded-full hover:text-[#172033] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </span>
                 )}
                 {selectedBudgetTiers.map((tierId) => {
@@ -501,17 +696,22 @@ export const ProductsPage: React.FC = () => {
                   return (
                     <span
                       key={tierId}
-                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-blue-50 dark:bg-[#111A2E] text-[#007AFF] dark:text-[#38BDF8] border border-blue-200 dark:border-[#1E293B] text-xs font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-blue-50 dark:bg-[#111A2E] text-[#0066D6] dark:text-[#38BDF8] border border-blue-200 dark:border-[#1E293B] text-xs font-semibold"
                     >
                       <span>{lang === 'ar' ? tier.labelAr : tier.labelEn}</span>
-                      <X
-                        className="w-3.5 h-3.5 cursor-pointer hover:text-[#007AFF] dark:hover:text-white"
+                      <button
+                        type="button"
+                        aria-label={lang === 'ar' ? 'إزالة فئة الميزانية' : 'Remove budget tier'}
                         onClick={() => toggleBudgetTier(tierId)}
-                      />
+                        className="inline-flex items-center justify-center rounded-full hover:text-[#172033] dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </span>
                   );
                 })}
                 <button
+                  type="button"
                   onClick={clearAllFilters}
                   className="text-xs text-[#DC2626] dark:text-red-400 hover:underline font-semibold ml-2 cursor-pointer"
                 >
@@ -653,6 +853,8 @@ export const ProductsPage: React.FC = () => {
               tierCounts={tierCounts}
               lang={lang}
               compact={true}
+              minBound={catalogPriceBounds.minBound}
+              maxBound={catalogPriceBounds.maxBound}
             />
 
             {/* Brands */}

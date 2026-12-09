@@ -6,10 +6,8 @@ import {
   isCapacityAvailableForColor,
   resolveColorShowcaseImage,
 } from './colorVariantHelpers';
-import {
-  DEFAULT_FULL_RES_FALLBACK_IMAGE,
-  resolveFullResolutionImageUrl,
-} from './imageResolutionHelpers';
+import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import { getLocalProductFallbackByCategory } from './localAssetRecovery';
 
 export interface PromoValidationResult {
   isValid: boolean;
@@ -151,27 +149,20 @@ export function resolveCartItemUnitPrice(
 export function resolveCartItemImage(
   item: Pick<CartItem, 'product' | 'selectedColor' | 'selectedColorImage' | 'selectedVariant'>
 ): string {
-  if (item.selectedColorImage && item.selectedColorImage.trim()) {
-    return (
-      resolveFullResolutionImageUrl(item.selectedColorImage) || item.selectedColorImage
-    );
+  const candidates = [
+    item.selectedColorImage,
+    item.selectedVariant?.image,
+    resolveColorShowcaseImage(item.product, item.selectedColor),
+    ...(Array.isArray(item.product.images) ? item.product.images : []),
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const resolved = resolveFullResolutionImageUrl(candidate);
+    if (resolved) return resolved;
   }
 
-  if (item.selectedVariant?.image && item.selectedVariant.image.trim()) {
-    return resolveFullResolutionImageUrl(item.selectedVariant.image) || item.selectedVariant.image;
-  }
-
-  const colorMatch = resolveColorShowcaseImage(item.product, item.selectedColor);
-  if (colorMatch) {
-    return resolveFullResolutionImageUrl(colorMatch) || colorMatch;
-  }
-
-  const firstImg = Array.isArray(item.product.images) ? item.product.images[0] : '';
-  if (firstImg && firstImg.trim()) {
-    return resolveFullResolutionImageUrl(firstImg) || firstImg;
-  }
-
-  return DEFAULT_FULL_RES_FALLBACK_IMAGE;
+  return getLocalProductFallbackByCategory(item.product.category);
 }
 
 export interface DefaultCartSelection {

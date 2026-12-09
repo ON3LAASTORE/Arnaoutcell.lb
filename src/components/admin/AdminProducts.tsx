@@ -5,20 +5,13 @@ import { Product, ProductSpec } from '../../types';
 import { saveProductAsync, deleteProductAsync, uploadProductImageFile } from '../../services/storageService';
 import { mapUploadedImageUrlToProductDocument } from '../../services/productFirestoreService';
 import {
-  isFirebaseStorageBucketAvailable,
-  uploadProductImageToFirebaseStorage,
-} from '../../services/firebaseStorageService';
-import {
   getAdminApiHeaders,
   getAdminApiToken,
   restoreAdminApiSession,
 } from '../../services/authService';
 import { maybeTriggerRestockNotifications } from '../../services/stockNotificationService';
 import { buildAdminProductRecord, sanitizeProductId } from '../../utils/adminProductFormHelpers';
-import {
-  mapUploadedImageUrlToProductImages,
-  shouldFallbackToStoreServerUpload,
-} from '../../utils/firebaseStorageUploadHelpers';
+import { mapUploadedImageUrlToProductImages } from '../../utils/firebaseStorageUploadHelpers';
 import {
   Plus,
   Search,
@@ -325,12 +318,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   };
 
   const handleAddImageUrl = () => {
-    if (newImageUrl.trim()) {
-      const resolved = resolveFullResolutionImageUrl(newImageUrl.trim()) || newImageUrl.trim();
-      setFormImages((prev) => appendOrReplacePlaceholderImage(prev, resolved));
-      setNewImageUrl('');
-      setPhotoActionNotice(null);
+    const trimmed = newImageUrl.trim();
+    if (!trimmed) return;
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (!resolved) {
+      setPhotoActionNotice(
+        lang === 'ar'
+          ? 'روابط الصور الخارجية غير مسموحة. ارفع صورة من جهازك أو استخدم مسار /images/... أو /api/catalog/media/...'
+          : 'External image URLs are disabled. Upload a file or enter a local /images/... path.'
+      );
+      return;
     }
+    setFormImages((prev) => appendOrReplacePlaceholderImage(prev, resolved));
+    setNewImageUrl('');
+    setPhotoActionNotice(null);
   };
 
   const handleRemoveImage = (index: number) => {
@@ -512,39 +513,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setIsUploadingImage(true);
     try {
       const targetColor = formColorVariants[index]?.color?.trim();
-      const currentEditing = editingProductRef.current;
-      const targetProductId =
-        currentEditing?.id || sanitizeProductId(formSku || formName || 'draft-product');
 
-      let uploadedUrl = '';
-      let uploadedViaServer = false;
-
-      const firebaseReady = await isFirebaseStorageBucketAvailable();
-      if (firebaseReady) {
-        try {
-          const uploaded = await uploadProductImageToFirebaseStorage({
-            file,
-            productId: targetProductId,
-            onProgress: (ev) => {
-              setColorUploadProgress({ index, percent: ev.percent });
-            },
-          });
-          uploadedUrl = uploaded.downloadUrl;
-        } catch (firebaseErr) {
-          if (!shouldFallbackToStoreServerUpload(firebaseErr)) {
-            throw firebaseErr;
-          }
-        }
-      }
-
-      if (!uploadedUrl) {
-        setColorUploadProgress({ index, percent: 50 });
-        const serverUploaded = await uploadProductImageFile(file);
-        uploadedUrl = serverUploaded.url;
-        uploadedViaServer = true;
-        setColorUploadProgress({ index, percent: 100 });
-        void loadServerMediaLibrary();
-      }
+      setColorUploadProgress({ index, percent: 25 });
+      const serverUploaded = await uploadProductImageFile(file, {
+        onProgress: (ev) => {
+          setColorUploadProgress({ index, percent: ev.percent });
+        },
+      });
+      const uploadedUrl = serverUploaded.url;
+      const uploadedViaServer = true;
+      setColorUploadProgress({ index, percent: 100 });
+      void loadServerMediaLibrary();
 
       handleUpdateColorVariant(index, { image: uploadedUrl });
 
@@ -1455,15 +1434,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   </div>
                 )}
 
-                {/* Product Image Uploader Component (Direct Firebase Storage + URL Mapping) */}
+                {/* Product Image Uploader Component (Local Project Media Storage) */}
                 <ProductImageUploader
                   title={
                     lang === 'ar'
-                      ? 'رفع صورة المنتج إلى Firebase Storage (JPG, PNG, WebP)'
-                      : 'Upload Product Image to Firebase Storage (JPG, PNG, WebP)'
+                      ? 'رفع صورة المنتج إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
+                      : 'Upload Product Image to Local Store Media (JPG, PNG, WebP)'
                   }
                   lang={lang === 'ar' ? 'ar' : 'en'}
-                  uploadMode="firebase"
+                  uploadMode="server"
                   productId={
                     editingProduct?.id || sanitizeProductId(formSku || formName || 'draft-product')
                   }
@@ -1643,12 +1622,16 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   )}
                 </div>
 
-                {/* Add by URL input */}
+                {/* Add by Local Path input */}
                 <div className="flex gap-2 pt-1">
                   <input
-                    type="url"
+                    type="text"
                     data-testid="admin-add-image-url-input"
-                    placeholder="Or enter image URL (https://...)"
+                    placeholder={
+                      lang === 'ar'
+                        ? 'أو أدخل مسار صورة محلي (/images/... أو /api/catalog/media/...)'
+                        : 'Or enter local image path (/images/... or /api/catalog/media/...)'
+                    }
                     value={newImageUrl}
                     onChange={(e) => setNewImageUrl(e.target.value)}
                     onKeyDown={(e) => {
@@ -1665,7 +1648,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                     onClick={handleAddImageUrl}
                     className="px-3 py-1.5 bg-white border border-[#DCE5F0] hover:bg-[#EAF3FF] text-[#172033] hover:text-[#007AFF] text-xs font-semibold rounded-xl cursor-pointer transition-colors"
                   >
-                    Add URL
+                    {lang === 'ar' ? 'إضافة المسار' : 'Add Path'}
                   </button>
                 </div>
               </div>
@@ -2013,8 +1996,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                                     }
                                     placeholder={
                                       lang === 'ar'
-                                        ? 'رابط صورة مخصصة لهذا اللون'
-                                        : 'https://... image URL for this color'
+                                        ? 'مسار صورة محلية لهذا اللون (/images/...)'
+                                        : '/images/... local image path for this color'
                                     }
                                     className="flex-1 bg-[#FFFFFF] border border-[#DCE5F0] rounded-lg px-2.5 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
                                   />

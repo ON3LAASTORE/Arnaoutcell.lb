@@ -133,7 +133,7 @@ test('compactProductsForStorage strips huge inline data URLs cleanly', () => {
     { ...baseProduct, id: 'prod-empty-imgs', images: [] },
   ]);
   assert.equal(compacted.length, 2);
-  assert.equal(compacted[0].images[0].startsWith('https://'), true);
+  assert.equal(compacted[0].images[0].startsWith('/images/'), true);
   assert.deepEqual(compacted[1].images, []);
 });
 

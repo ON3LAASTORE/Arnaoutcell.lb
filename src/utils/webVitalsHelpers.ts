@@ -30,43 +30,17 @@ export interface ExplicitImageDimensions {
   aspectRatio: string;
 }
 
-function getQualityForWidth(width: number): number {
-  if (width >= 3840) return 92;
-  if (width >= 1920) return 90;
-  return 85;
+function isNextGenCdnUrl(_src: string): boolean {
+  return false;
 }
 
-function isNextGenCdnUrl(src: string): boolean {
-  if (!src || src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) {
-    return false;
-  }
-
-  try {
-    const parsed = new URL(src);
-    const host = parsed.hostname.toLowerCase();
-    return host === 'images.unsplash.com' || host.endsWith('.unsplash.com');
-  } catch {
-    return false;
-  }
-}
-
-function buildSizedCdnUrl(baseUrl: string, width: number, format?: 'avif' | 'webp'): string {
-  const parsed = new URL(baseUrl);
-  parsed.searchParams.set('w', String(width));
-  parsed.searchParams.set('fit', 'max');
-  parsed.searchParams.set('q', String(getQualityForWidth(width)));
-  if (format) {
-    parsed.searchParams.set('fm', format);
-  } else {
-    parsed.searchParams.delete('fm');
-  }
-  return parsed.toString();
+function buildSizedCdnUrl(baseUrl: string, _width: number, _format?: 'avif' | 'webp'): string {
+  return baseUrl;
 }
 
 /**
- * Generates next-generation AVIF & WebP <picture> srcSet candidates plus responsive
- * fallback srcSet widths up to full 4K UHD (3840w), ensuring mobile viewports load
- * compact modern payloads while 4K screens still receive crisp full-resolution assets.
+ * Generates next-generation AVIF & WebP <picture> srcSet candidates when explicitly available locally.
+ * External third-party image CDNs are disabled so the app only loads bundled/uploaded local assets.
  */
 export function buildNextGenResponsiveSources(
   resolvedSrc: string,
@@ -112,11 +86,7 @@ function isSrcSetEligibleUrl(src: string): boolean {
   if (lower.startsWith('data:') || lower.startsWith('blob:')) {
     return false;
   }
-  return (
-    src.startsWith('/') ||
-    lower.startsWith('https://') ||
-    lower.startsWith('http://')
-  );
+  return src.startsWith('/') && !src.startsWith('//');
 }
 
 function sanitizeSrcSetCandidateUrl(src: string): string {

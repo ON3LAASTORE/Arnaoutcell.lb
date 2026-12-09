@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  RESPONSIVE_IMAGE_WIDTHS,
-  DEFAULT_RESPONSIVE_SIZES,
   buildNextGenResponsiveSources,
   buildImageSrcSetAttributes,
   resolveImageLoadingConfig,
@@ -10,67 +8,33 @@ import {
   shouldDeferMediaDownload,
 } from './webVitalsHelpers';
 
-test('buildNextGenResponsiveSources generates AVIF, WebP, and 4K fallback srcsets for Unsplash CDN URLs', () => {
-  const result = buildNextGenResponsiveSources(
-    'https://images.unsplash.com/photo-1695048133142-1a20484d2569'
-  );
-
-  assert.equal(result.isResponsiveSupported, true);
-  assert.equal(result.sizes, DEFAULT_RESPONSIVE_SIZES);
-  assert.ok(RESPONSIVE_IMAGE_WIDTHS.includes(320));
-
-  for (const width of RESPONSIVE_IMAGE_WIDTHS) {
-    assert.ok(result.avifSrcSet.includes(`fm=avif`), 'avifSrcSet includes fm=avif');
-    assert.ok(result.avifSrcSet.includes(`w=${width}`), `avifSrcSet includes w=${width}`);
-    assert.ok(result.avifSrcSet.includes(` ${width}w`), `avifSrcSet includes ${width}w descriptor`);
-
-    assert.ok(result.webpSrcSet.includes(`fm=webp`), 'webpSrcSet includes fm=webp');
-    assert.ok(result.webpSrcSet.includes(`w=${width}`), `webpSrcSet includes w=${width}`);
-    assert.ok(result.webpSrcSet.includes(` ${width}w`), `webpSrcSet includes ${width}w descriptor`);
-
-    assert.ok(result.fallbackSrcSet.includes(`w=${width}`), `fallbackSrcSet includes w=${width}`);
-    assert.equal(result.fallbackSrcSet.includes('fm='), false);
-  }
-});
-
-test('buildNextGenResponsiveSources preserves 3840w 4K candidate and accepts custom sizes', () => {
-  const result = buildNextGenResponsiveSources(
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
-    '(max-width: 768px) 100vw, 33vw'
-  );
-
-  assert.equal(result.sizes, '(max-width: 768px) 100vw, 33vw');
-  assert.ok(result.avifSrcSet.endsWith('3840w'));
-  assert.ok(result.webpSrcSet.endsWith('3840w'));
-  assert.ok(result.fallbackSrcSet.endsWith('3840w'));
-});
-
-test('buildNextGenResponsiveSources skips local, data, and non-CDN URLs safely', () => {
+test('buildNextGenResponsiveSources disables third-party external CDN srcSets and skips data/blob/external URLs', () => {
   for (const url of [
+    'https://images.unsplash.com/photo-1695048133142-1a20484d2569',
+    'https://cdn.example.com/device.png',
     '/on-alaa-store-profile.png',
     'data:image/png;base64,iVBORw0',
     'blob:https://example.com/123',
-    'https://cdn.example.com/device.png',
     '',
   ]) {
-    const res = buildNextGenResponsiveSources(url);
+    const res = buildNextGenResponsiveSources(url, '(max-width: 768px) 100vw, 33vw');
     assert.equal(res.isResponsiveSupported, false);
+    assert.equal(res.sizes, '(max-width: 768px) 100vw, 33vw');
     assert.equal(res.avifSrcSet, '');
     assert.equal(res.webpSrcSet, '');
     assert.equal(res.fallbackSrcSet, '');
   }
 });
 
-test('buildImageSrcSetAttributes emits responsive srcSet for Unsplash, local, and external URLs while skipping data/blob URIs', () => {
-  const unsplash = buildImageSrcSetAttributes(
-    'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
-    '(max-width: 640px) 50vw, 25vw',
-    800
+test('buildImageSrcSetAttributes emits responsive srcSet for local assets while skipping external, data, and blob URIs', () => {
+  assert.deepEqual(
+    buildImageSrcSetAttributes(
+      'https://images.unsplash.com/photo-1598327105666-5b89351aff97',
+      '(max-width: 640px) 50vw, 25vw',
+      800
+    ),
+    {}
   );
-  assert.ok(unsplash.avifSrcSet?.includes('320w'));
-  assert.ok(unsplash.webpSrcSet?.includes('3840w'));
-  assert.ok(unsplash.srcSet?.includes('320w'));
-  assert.equal(unsplash.sizes, '(max-width: 640px) 50vw, 25vw');
 
   const localProduct = buildImageSrcSetAttributes(
     '/images/tecno_spark_black_1795262250150.jpg',
@@ -81,10 +45,11 @@ test('buildImageSrcSetAttributes emits responsive srcSet for Unsplash, local, an
   assert.equal(localProduct.srcSet, '/images/tecno_spark_black_1795262250150.jpg 800w');
   assert.equal(localProduct.sizes, '(max-width: 640px) 50vw, 25vw');
 
-  const externalBrand = buildImageSrcSetAttributes('https://cdn.example.com/brand logo.png', '140px', 240);
-  assert.equal(externalBrand.srcSet, 'https://cdn.example.com/brand%20logo.png 240w');
-  assert.equal(externalBrand.sizes, '140px');
+  const localBrand = buildImageSrcSetAttributes('/images/brand logo.png', '140px', 240);
+  assert.equal(localBrand.srcSet, '/images/brand%20logo.png 240w');
+  assert.equal(localBrand.sizes, '140px');
 
+  assert.deepEqual(buildImageSrcSetAttributes('https://cdn.example.com/brand.png', '140px', 240), {});
   assert.deepEqual(buildImageSrcSetAttributes('data:image/png;base64,abc,def', '64px', 64), {});
   assert.deepEqual(buildImageSrcSetAttributes('blob:https://example.com/id', '64px', 64), {});
   assert.deepEqual(buildImageSrcSetAttributes('', '64px', 64), {});

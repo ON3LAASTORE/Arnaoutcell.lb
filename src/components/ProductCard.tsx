@@ -360,7 +360,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <button
             type="button"
             onClick={handleQuickView}
-            className="quick-view-eye-overlay absolute inset-0 m-auto w-9 h-9 rounded-full bg-white/95 dark:bg-[#0E1726]/95 hover:bg-[#0070F3] hover:text-white text-[#0F172A] dark:text-[#F8FAFC] border border-[#E5E7EB] dark:border-[#1E293B] shadow-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 z-20 cursor-pointer transform scale-90 group-hover:scale-100"
+            className="quick-view-eye-overlay absolute inset-0 m-auto w-9 h-9 rounded-full bg-white/95 dark:bg-[#0E1726]/95 hover:bg-[#0070F3] hover:text-white text-[#0F172A] dark:text-[#F8FAFC] border border-[#E5E7EB] dark:border-[#1E293B] shadow-md flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] transition-all duration-200 z-20 cursor-pointer transform scale-90 group-hover:scale-100"
             title={lang === 'ar' ? 'معاينة سريعة' : 'Quick View'}
             aria-label={lang === 'ar' ? 'معاينة سريعة' : 'Quick View'}
           >

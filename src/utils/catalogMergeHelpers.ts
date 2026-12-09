@@ -1,5 +1,8 @@
 import { Product } from '../types';
-import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from './imageResolutionHelpers';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from './imageResolutionHelpers';
 
 export const CATALOG_PRODUCT_ID_ALIASES: Record<string, string> = {
   'prod-1796073864112': 'prod-1795438698720',
@@ -32,8 +35,8 @@ export interface MergeCatalogProductsParams {
 
 function isUsableNonFallbackImage(url: unknown): url is string {
   if (typeof url !== 'string') return false;
-  const trimmed = url.trim();
-  return Boolean(trimmed) && trimmed !== DEFAULT_FULL_RES_FALLBACK_IMAGE;
+  const resolved = resolveFullResolutionImageUrl(url);
+  return Boolean(resolved) && resolved !== DEFAULT_FULL_RES_FALLBACK_IMAGE;
 }
 
 export function mergeRecoveredMediaIntoCloudProduct(
@@ -41,10 +44,12 @@ export function mergeRecoveredMediaIntoCloudProduct(
   overlayProd: Product
 ): Product {
   const overlayImages = Array.isArray(overlayProd.images)
-    ? overlayProd.images.filter(isUsableNonFallbackImage)
+    ? overlayProd.images.map((img) => resolveFullResolutionImageUrl(img)).filter(isUsableNonFallbackImage)
     : [];
   const cloudImages = Array.isArray(cloudProd.images)
-    ? cloudProd.images.filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
+    ? cloudProd.images
+        .map((img) => resolveFullResolutionImageUrl(img))
+        .filter((img): img is string => Boolean(img))
     : [];
   const nonFallbackCloudImages = cloudImages.filter(isUsableNonFallbackImage);
 
@@ -55,6 +60,8 @@ export function mergeRecoveredMediaIntoCloudProduct(
       mergedSet.add(img);
     }
     nextImages = Array.from(mergedSet);
+  } else if (nextImages.length === 0) {
+    nextImages = [DEFAULT_FULL_RES_FALLBACK_IMAGE];
   }
 
   let nextColorImages = cloudProd.colorImages;

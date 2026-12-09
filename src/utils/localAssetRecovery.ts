@@ -31,6 +31,50 @@ const CANONICAL_PUBLIC_ASSET_MAP: Record<string, string> = {
   'tecno_spark_orange_1795262248472.jpg': '/images/tecno_spark_orange_1795262248472.jpg',
   'tecno_spark_orange_1795262248472.jpeg': '/images/tecno_spark_orange_1795262248472.jpg',
   'tecno_spark_orange_1795262248472.png': '/images/tecno_spark_orange_1795262248472.jpg',
+
+  // Local Category Banners stored in public/images/ (and mirrored in src/assets/images/)
+  'cat_banner_phones_1794926015025.jpg': '/images/cat_banner_phones_1794926015025.jpg',
+  'cat_banner_phones_1794926015025.jpeg': '/images/cat_banner_phones_1794926015025.jpg',
+  'cat_banner_laptops_1794926015514.jpg': '/images/cat_banner_laptops_1794926015514.jpg',
+  'cat_banner_laptops_1794926015514.jpeg': '/images/cat_banner_laptops_1794926015514.jpg',
+  'cat_banner_audio_1794926015357.jpg': '/images/cat_banner_audio_1794926015357.jpg',
+  'cat_banner_audio_1794926015357.jpeg': '/images/cat_banner_audio_1794926015357.jpg',
+  'cat_banner_wearables_1794926014940.jpg': '/images/cat_banner_wearables_1794926014940.jpg',
+  'cat_banner_wearables_1794926014940.jpeg': '/images/cat_banner_wearables_1794926014940.jpg',
+  'cat_banner_power_gadgets_1794926015997.jpg': '/images/cat_banner_power_gadgets_1794926015997.jpg',
+  'cat_banner_power_gadgets_1794926015997.jpeg': '/images/cat_banner_power_gadgets_1794926015997.jpg',
+  'cat_banner_smart_home_1794926016257.jpg': '/images/cat_banner_smart_home_1794926016257.jpg',
+  'cat_banner_smart_home_1794926016257.jpeg': '/images/cat_banner_smart_home_1794926016257.jpg',
+
+  // Local Studio Product Photography stored in public/images/ (and mirrored in src/assets/images/)
+  'flagship_phone_studio_1796822590299.jpg': '/images/flagship_phone_studio_1796822590299.jpg',
+  'flagship_phone_studio_1796822590299.jpeg': '/images/flagship_phone_studio_1796822590299.jpg',
+  'pro_laptop_studio_1796822590428.jpg': '/images/pro_laptop_studio_1796822590428.jpg',
+  'pro_laptop_studio_1796822590428.jpeg': '/images/pro_laptop_studio_1796822590428.jpg',
+  'anc_headphones_studio_1796822590636.jpg': '/images/anc_headphones_studio_1796822590636.jpg',
+  'anc_headphones_studio_1796822590636.jpeg': '/images/anc_headphones_studio_1796822590636.jpg',
+  'smartwatch_ultra_studio_1796822591377.jpg': '/images/smartwatch_ultra_studio_1796822591377.jpg',
+  'smartwatch_ultra_studio_1796822591377.jpeg': '/images/smartwatch_ultra_studio_1796822591377.jpg',
+  'gan_powerbank_studio_1796822590757.jpg': '/images/gan_powerbank_studio_1796822590757.jpg',
+  'gan_powerbank_studio_1796822590757.jpeg': '/images/gan_powerbank_studio_1796822590757.jpg',
+};
+
+const STUDIO_FALLBACK_BY_THEME: Record<string, string> = {
+  phones: '/images/flagship_phone_studio_1796822590299.jpg',
+  laptops: '/images/pro_laptop_studio_1796822590428.jpg',
+  audio: '/images/anc_headphones_studio_1796822590636.jpg',
+  wearables: '/images/smartwatch_ultra_studio_1796822591377.jpg',
+  power: '/images/gan_powerbank_studio_1796822590757.jpg',
+  smarthome: '/images/cat_banner_smart_home_1794926016257.jpg',
+};
+
+const CATEGORY_BANNER_BY_THEME: Record<string, string> = {
+  phones: '/images/cat_banner_phones_1794926015025.jpg',
+  laptops: '/images/cat_banner_laptops_1794926015514.jpg',
+  audio: '/images/cat_banner_audio_1794926015357.jpg',
+  wearables: '/images/cat_banner_wearables_1794926014940.jpg',
+  power: '/images/cat_banner_power_gadgets_1794926015997.jpg',
+  smarthome: '/images/cat_banner_smart_home_1794926016257.jpg',
 };
 
 /**
@@ -119,37 +163,82 @@ function resolveCategoryThemeKey(categoryOrTheme?: string | null): string {
 }
 
 /**
+ * Returns a guaranteed local studio fallback photo under `/images/` matching the product category.
+ */
+export function getLocalProductFallbackByCategory(categoryOrTheme?: string | null): string {
+  const themeKey = resolveCategoryThemeKey(categoryOrTheme);
+  return STUDIO_FALLBACK_BY_THEME[themeKey] || STUDIO_FALLBACK_BY_THEME.phones;
+}
+
+/**
  * Returns a guaranteed local fallback image for a given product category or banner theme.
- * Uses the Vite-bundled category banner if registered, falling back to LOCAL_SAFE_FALLBACK_ASSET.
+ * Uses the Vite-bundled category banner if registered, falling back to canonical /images/ banner.
  */
 export function getBundledCategoryFallbackImage(categoryOrTheme?: string | null): string {
   const themeKey = resolveCategoryThemeKey(categoryOrTheme);
   const direct =
     bundledAssetRegistry.get(`theme:${themeKey}`) ||
-    bundledAssetRegistry.get(themeKey);
+    bundledAssetRegistry.get(themeKey) ||
+    CATEGORY_BANNER_BY_THEME[themeKey];
   return direct || LOCAL_SAFE_FALLBACK_ASSET;
 }
 
+function isLocalProjectOriginHostname(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  if (lower === 'localhost' || lower === '127.0.0.1' || lower === '0.0.0.0' || lower === '::1') {
+    return true;
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return lower === window.location.hostname.toLowerCase();
+  }
+  return false;
+}
+
+function isLocalRootPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return (
+    lower.startsWith('/images/') ||
+    lower.startsWith('/videos/') ||
+    lower.startsWith('/assets/') ||
+    lower.startsWith('/api/catalog/media/') ||
+    lower.startsWith('/products/') ||
+    lower.startsWith('/uploads/') ||
+    Boolean(CANONICAL_PUBLIC_ASSET_MAP[extractFilenameFromPath(lower)])
+  );
+}
+
 /**
- * Normalizes a local image or media reference without mutating external CDN URLs, data: URLs, or blob: URLs.
+ * Normalizes a local or uploaded image/media reference and blocks external browser/web URLs.
+ * - Preserves `data:image/...`, `data:video/...`, and `blob:...` user-uploaded URLs
  * - Converts Windows backslashes, `./public/`, `public/`, `src/assets/images/` prefixes
  * - Restores canonical casing & extensions for known `/images/*`, `/videos/*`, `/api/catalog/media/*`, and root public files
- * - Strips transient dev/preview origins from local `/images/*` or `/api/catalog/media/*` URLs
+ * - Unwraps same-origin or localhost URLs pointing to `/images/*` or `/api/catalog/media/*`
+ * - Rejects external web URLs (returning `categoryHint ? getLocalProductFallbackByCategory(categoryHint) : ''`)
  */
-export function normalizeLocalAssetPath(rawPath: string | undefined | null): string {
-  if (typeof rawPath !== 'string') return '';
+export function normalizeLocalAssetPath(
+  rawPath: string | undefined | null,
+  categoryHint?: string | null
+): string {
+  if (typeof rawPath !== 'string') {
+    return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
+  }
   const trimmed = rawPath.trim();
-  if (!trimmed) return '';
-
-  const lower = trimmed.toLowerCase();
-  if (lower.startsWith('data:') || lower.startsWith('blob:')) {
-    return trimmed;
+  if (!trimmed) {
+    return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
   }
 
-  // Handle full HTTP(S) URLs: preserve external CDN URLs, unwrap local-origin asset/media URLs
-  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:image/') || lower.startsWith('data:video/') || lower.startsWith('blob:')) {
+    return trimmed;
+  }
+  if (lower.startsWith('data:')) {
+    return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
+  }
+
+  // Handle full HTTP(S) or protocol-relative URLs: ONLY unwrap known local/project paths, block all external web URLs
+  if (lower.startsWith('http://') || lower.startsWith('https://') || trimmed.startsWith('//')) {
     try {
-      const parsed = new URL(trimmed);
+      const parsed = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed);
       if (parsed.hostname.toLowerCase().endsWith('mixkit.co')) {
         return '/videos/oppo-reno16-series-5g.mp4';
       }
@@ -168,10 +257,13 @@ export function normalizeLocalAssetPath(rawPath: string | undefined | null): str
       if (bundledMatch && (pathnameLower.includes('/assets/') || pathnameLower.includes('/images/'))) {
         return bundledMatch;
       }
+      if (isLocalProjectOriginHostname(parsed.hostname) && isLocalRootPath(pathname)) {
+        return pathname;
+      }
     } catch {
-      return trimmed;
+      return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
     }
-    return trimmed;
+    return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
   }
 
   // Clean slashes & relative FS prefixes (e.g. "./public/images/foo.jpg", "src\\assets\\images\\foo.jpg")
@@ -208,11 +300,31 @@ export function normalizeLocalAssetPath(rawPath: string | undefined | null): str
   }
 
   // Normalize missing leading slash on known local folders
-  if (/^(images|videos)\//i.test(cleaned)) {
+  if (/^(images|videos|products|uploads)\//i.test(cleaned)) {
     return `/${cleaned}`;
   }
 
-  return cleaned;
+  if (cleaned.startsWith('/')) {
+    return cleaned;
+  }
+
+  return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
+}
+
+/**
+ * Returns true if the URL is a valid local/bundled project asset or user-uploaded image/video (`data:` / `blob:`).
+ * Rejects all external browser/web URLs (`http://`, `https://`, `//`).
+ */
+export function isAllowedLocalOrUploadedMediaUrl(url?: string | null): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:image/') || lower.startsWith('data:video/') || lower.startsWith('blob:')) {
+    return true;
+  }
+  const normalized = normalizeLocalAssetPath(trimmed);
+  return Boolean(normalized && normalized.startsWith('/'));
 }
 
 /**
@@ -222,11 +334,17 @@ export function isLocalOrBundledAssetPath(url?: string | null): boolean {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://') || trimmed.startsWith('//')) {
+    return false;
+  }
   if (
     trimmed.startsWith('/images/') ||
     trimmed.startsWith('/videos/') ||
     trimmed.startsWith('/assets/') ||
-    trimmed.startsWith('/api/catalog/media/')
+    trimmed.startsWith('/api/catalog/media/') ||
+    trimmed.startsWith('/products/') ||
+    trimmed.startsWith('/uploads/')
   ) {
     return true;
   }
@@ -261,6 +379,7 @@ function seedHasLocalImages(seed?: Product): boolean {
 /**
  * Non-destructively restores and normalizes local image paths and asset references
  * on a product record without touching prices, titles, categories, stock, or reviews.
+ * Strips external browser/web URLs and repairs empty slots with local studio fallbacks.
  */
 export function recoverProductLocalImages<T extends Product>(
   product: T,
@@ -276,7 +395,8 @@ export function recoverProductLocalImages<T extends Product>(
       const normalized = normalizeLocalAssetPath(img);
       if (normalized !== img) changed = true;
       return normalized;
-    });
+    })
+    .filter((img) => Boolean(img));
 
   let finalImages = normalizedImages;
 
@@ -288,11 +408,17 @@ export function recoverProductLocalImages<T extends Product>(
   if (hasSeedLocal && seedProduct && allCurrentImagesAreFallbacks) {
     const recoveredSeedImages = (seedProduct.images || [])
       .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
-      .map((img) => normalizeLocalAssetPath(img));
+      .map((img) => normalizeLocalAssetPath(img))
+      .filter((img) => Boolean(img));
     if (recoveredSeedImages.length > 0) {
       finalImages = recoveredSeedImages;
       changed = true;
     }
+  }
+
+  if (finalImages.length === 0) {
+    finalImages = [getLocalProductFallbackByCategory(product.category)];
+    changed = true;
   }
 
   // Normalize colorImages & recover missing local color image references from seedProduct
@@ -305,7 +431,9 @@ export function recoverProductLocalImages<T extends Product>(
       if (!trimmed) continue;
       const normalized = normalizeLocalAssetPath(trimmed);
       if (normalized !== colorUrl) changed = true;
-      updatedMap[colorName] = normalized;
+      if (normalized) {
+        updatedMap[colorName] = normalized;
+      }
     }
     nextColorImages = updatedMap;
   }
@@ -333,17 +461,20 @@ export function recoverProductLocalImages<T extends Product>(
     if (seedProduct?.colorImages) {
       for (const [k, v] of Object.entries(seedProduct.colorImages)) {
         if (typeof v === 'string' && v.trim()) {
-          seedColorUrlByName.set(k.trim().toLowerCase(), normalizeLocalAssetPath(v));
+          const normalized = normalizeLocalAssetPath(v);
+          if (normalized) {
+            seedColorUrlByName.set(k.trim().toLowerCase(), normalized);
+          }
         }
       }
     }
     if (Array.isArray(seedProduct?.colors)) {
       for (const entry of seedProduct.colors) {
         if (isStructuredColorOption(entry) && entry.imageUrl?.trim()) {
-          seedColorUrlByName.set(
-            entry.name.trim().toLowerCase(),
-            normalizeLocalAssetPath(entry.imageUrl)
-          );
+          const normalized = normalizeLocalAssetPath(entry.imageUrl);
+          if (normalized) {
+            seedColorUrlByName.set(entry.name.trim().toLowerCase(), normalized);
+          }
         }
       }
     }
@@ -353,8 +484,8 @@ export function recoverProductLocalImages<T extends Product>(
       const colorOpt: ProductColorOption = { ...entry };
       const currentUrl = typeof colorOpt.imageUrl === 'string' ? colorOpt.imageUrl.trim() : '';
       const normalizedCurrent = currentUrl ? normalizeLocalAssetPath(currentUrl) : '';
-      if (normalizedCurrent && normalizedCurrent !== currentUrl) {
-        colorOpt.imageUrl = normalizedCurrent;
+      if (normalizedCurrent !== currentUrl) {
+        colorOpt.imageUrl = normalizedCurrent || '';
         changed = true;
       }
       if (!normalizedCurrent || isPlaceholderOrInlineFallback(normalizedCurrent, placeholderFallbackUrl)) {
@@ -370,7 +501,7 @@ export function recoverProductLocalImages<T extends Product>(
     });
   }
 
-  // Normalize variant.image paths
+  // Normalize variant.image paths (strip rejected external URLs to undefined)
   let nextVariants = product.variants;
   if (Array.isArray(product.variants) && product.variants.length > 0) {
     nextVariants = product.variants.map((variant) => {
@@ -378,18 +509,23 @@ export function recoverProductLocalImages<T extends Product>(
       const normalizedVarImg = normalizeLocalAssetPath(variant.image);
       if (normalizedVarImg !== variant.image) {
         changed = true;
+        if (!normalizedVarImg) {
+          const rest = { ...variant };
+          delete rest.image;
+          return rest;
+        }
         return { ...variant, image: normalizedVarImg };
       }
       return variant;
     });
   }
 
-  // Normalize / restore local videoUrl if applicable
+  // Normalize / strip external videoUrl
   let nextVideoUrl = product.videoUrl;
   if (typeof product.videoUrl === 'string' && product.videoUrl.trim()) {
     const normalizedVideo = normalizeLocalAssetPath(product.videoUrl);
     if (normalizedVideo !== product.videoUrl) {
-      nextVideoUrl = normalizedVideo;
+      nextVideoUrl = normalizedVideo || undefined;
       changed = true;
     }
   } else if (seedProduct?.videoUrl && isLocalOrBundledAssetPath(seedProduct.videoUrl)) {
@@ -401,16 +537,23 @@ export function recoverProductLocalImages<T extends Product>(
     return { product, changed: false };
   }
 
+  const nextProduct: T = {
+    ...product,
+    images: finalImages,
+    ...(nextColorImages !== undefined ? { colorImages: nextColorImages } : {}),
+    ...(nextColors !== undefined ? { colors: nextColors } : {}),
+    ...(nextVariants !== undefined ? { variants: nextVariants } : {}),
+  };
+
+  if (nextVideoUrl) {
+    nextProduct.videoUrl = nextVideoUrl;
+  } else {
+    delete nextProduct.videoUrl;
+  }
+
   return {
     changed: true,
-    product: {
-      ...product,
-      images: finalImages,
-      ...(nextColorImages !== undefined ? { colorImages: nextColorImages } : {}),
-      ...(nextColors !== undefined ? { colors: nextColors } : {}),
-      ...(nextVariants !== undefined ? { variants: nextVariants } : {}),
-      ...(nextVideoUrl !== undefined ? { videoUrl: nextVideoUrl } : {}),
-    },
+    product: nextProduct,
   };
 }
 
@@ -418,7 +561,8 @@ export function recoverProductLocalImages<T extends Product>(
  * Builds an ordered deduplicated fallback queue for any product image slot:
  * 1. Normalized primary source & its Vite-bundled static copy (if `/images/*` fails)
  * 2. Secondary product gallery, colorImages, and variant images
- * 3. Category-matched bundled local asset banner -> global store logo
+ * 3. Category-matched studio & banner local assets -> global store logo
+ * Rejects any external browser/web URLs.
  */
 export function buildProductImageCandidates(
   product?: Partial<Pick<Product, 'images' | 'colorImages' | 'colors' | 'variants' | 'category'>> | null,
@@ -435,7 +579,8 @@ export function buildProductImageCandidates(
     const trimmed = raw.trim();
     if (!trimmed) return;
     const normalized = normalizeLocalAssetPath(trimmed);
-    if (normalized && !seen.has(normalized)) {
+    if (!normalized) return;
+    if (!seen.has(normalized)) {
       seen.add(normalized);
       candidates.push(normalized);
     }
@@ -470,7 +615,10 @@ export function buildProductImageCandidates(
   }
 
   if (includeCategoryFallback) {
-    const categoryFallback = getBundledCategoryFallbackImage(categoryHint ?? product?.category);
+    const resolvedCategory = categoryHint ?? product?.category;
+    const studioFallback = getLocalProductFallbackByCategory(resolvedCategory);
+    pushCandidate(studioFallback);
+    const categoryFallback = getBundledCategoryFallbackImage(resolvedCategory);
     if (categoryFallback && !seen.has(categoryFallback)) {
       seen.add(categoryFallback);
       candidates.push(categoryFallback);

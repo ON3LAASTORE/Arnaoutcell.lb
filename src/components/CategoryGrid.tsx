@@ -177,7 +177,7 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
                     : `${item.productCount} ${item.productCount === 1 ? 'item' : 'items'}`
                   : null;
               const primaryUrl = item.imageUrl
-                ? resolveFullResolutionImageUrl(item.imageUrl) || item.imageUrl
+                ? resolveFullResolutionImageUrl(item.imageUrl)
                 : '';
               const bundledBanner = BANNER_IMAGES[item.theme];
               const stage = fallbackStages[item.category.id] ?? 0;

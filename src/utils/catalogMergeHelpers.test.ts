@@ -13,7 +13,7 @@ function makeProduct(id: string, overrides: Partial<Product> = {}): Product {
     originalPrice: 500,
     price: 450,
     stock: 10,
-    images: ['https://example.com/p.jpg'],
+    images: ['/images/tecno_spark_black_1795262250150.jpg'],
     description: 'Test device',
     specifications: [],
     warrantyMonths: 12,

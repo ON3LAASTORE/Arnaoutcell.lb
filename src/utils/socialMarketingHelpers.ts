@@ -5,7 +5,7 @@ import {
   SocialGraphicTemplate,
   MarketingPost,
 } from '../types/socialMarketing';
-import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import { resolveSafeLocalImageUrl } from './imageResolutionHelpers';
 
 export const STORE_PHONE_DISPLAY = '70 773 067';
 export const STORE_PHONE_INTL = '96170773067';
@@ -459,9 +459,7 @@ export async function renderSocialMarketingGraphic(
   }
 
   // Load and draw product image at original full resolution
-  const imageUrl = resolveFullResolutionImageUrl(
-    product.images?.[0] || DEFAULT_FULL_RES_FALLBACK_IMAGE
-  );
+  const imageUrl = resolveSafeLocalImageUrl(product.images?.[0], product.category);
   await new Promise<void>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';

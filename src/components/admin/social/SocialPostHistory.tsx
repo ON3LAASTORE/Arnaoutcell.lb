@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { LazyImage } from '../../LazyImage';
 import { ConfirmDialog } from '../../ConfirmDialog';
+import { resolveSafeLocalImageUrl } from '../../../utils/imageResolutionHelpers';
 
 interface SocialPostHistoryProps {
   onEditPost: (post: MarketingPost) => void;
@@ -191,7 +192,7 @@ export const SocialPostHistory: React.FC<SocialPostHistoryProps> = ({ onEditPost
                 {/* Product Info & Thumbnail */}
                 <div className="flex items-start gap-3">
                   <LazyImage
-                    src={post.productImage || 'https://images.unsplash.com/photo-1598327105666-5b89351aff97'}
+                    src={resolveSafeLocalImageUrl(post.productImage, post.productCategory)}
                     alt={post.productName}
                     width={56}
                     height={56}

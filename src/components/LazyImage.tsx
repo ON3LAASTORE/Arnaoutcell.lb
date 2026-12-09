@@ -85,9 +85,9 @@ export const LazyImage: React.FC<LazyImageProps> = ({
   referrerPolicy: explicitReferrerPolicy,
   ...rest
 }) => {
-  const resolvedSrc = resolveFullResolutionImageUrl(src) || src;
   const resolvedFallbackSrc =
     resolveFullResolutionImageUrl(fallbackSrc) || DEFAULT_FULL_RES_FALLBACK_IMAGE;
+  const resolvedSrc = resolveFullResolutionImageUrl(src) || resolvedFallbackSrc;
   const cleanRestProps = stripRestrictiveImageAttributes(rest);
 
   const candidatesKey = useMemo(
@@ -102,7 +102,7 @@ export const LazyImage: React.FC<LazyImageProps> = ({
       if (typeof raw !== 'string') return;
       const trimmed = raw.trim();
       if (!trimmed) return;
-      const resolved = resolveFullResolutionImageUrl(trimmed) || trimmed;
+      const resolved = resolveFullResolutionImageUrl(trimmed);
       if (resolved && !seen.has(resolved)) {
         seen.add(resolved);
         queue.push(resolved);

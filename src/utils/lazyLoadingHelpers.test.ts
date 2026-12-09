@@ -29,12 +29,16 @@ test('isAboveTheFold correctly flags critical initial items', () => {
   assert.equal(isAboveTheFold({ index: 4, viewportItemLimit: 4 }), false);
 });
 
-test('resolveImageSource strips Unsplash thumbnail params and handles empty strings cleanly', () => {
-  const fallback = 'https://images.unsplash.com/photo-1598327105666-5b89351aff97';
+test('resolveImageSource rejects external URLs and resolves empty strings cleanly to local fallback', () => {
+  const fallback = '/images/flagship_phone_studio_1796822590299.jpg';
 
   assert.equal(
+    resolveImageSource('/images/pro_laptop_studio_1796822590428.jpg', fallback),
+    '/images/pro_laptop_studio_1796822590428.jpg'
+  );
+  assert.equal(
     resolveImageSource('https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=800&q=80', fallback),
-    'https://images.unsplash.com/photo-1695048133142-1a20484d2569'
+    fallback
   );
   assert.equal(resolveImageSource('', fallback), fallback);
   assert.equal(resolveImageSource('   ', fallback), fallback);

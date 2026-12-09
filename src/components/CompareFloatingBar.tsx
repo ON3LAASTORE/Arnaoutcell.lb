@@ -4,6 +4,7 @@ import { useShop } from '../context/ShopContext';
 import { Scale, X, ArrowRight, Trash2 } from 'lucide-react';
 import { MAX_COMPARE_LIMIT } from '../utils/compareHelpers';
 import { LazyImage } from './LazyImage';
+import { resolveSafeLocalImageUrl } from '../utils/imageResolutionHelpers';
 
 export const CompareFloatingBar: React.FC = () => {
   const {
@@ -55,7 +56,7 @@ export const CompareFloatingBar: React.FC = () => {
                 title={isArabic ? product.nameAr || product.name : product.name}
               >
                 <LazyImage
-                  src={product.images[0] || 'https://images.unsplash.com/photo-1598327105666-5b89351aff97'}
+                  src={resolveSafeLocalImageUrl(product.images?.[0], product.category)}
                   alt={product.name}
                   width={40}
                   height={40}

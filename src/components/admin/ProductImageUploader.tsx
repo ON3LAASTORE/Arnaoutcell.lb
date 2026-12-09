@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   CloudUpload,
   Copy,
-  ExternalLink,
   ImagePlus,
   Loader2,
   RefreshCw,
@@ -66,7 +65,7 @@ export default function ProductImageUploader({
   onUploadingChange,
   productId,
   maxSizeBytes = PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
-  uploadMode = 'firebase',
+  uploadMode = 'server',
   title,
   className = '',
   resetAfterUpload = false,
@@ -105,10 +104,10 @@ export default function ProductImageUploader({
 
   const resolvedTitle =
     title ||
-    (uploadMode === 'firebase'
+    (uploadMode === 'server'
       ? isAr
-        ? 'رفع صورة المنتج إلى Firebase Storage (JPG, PNG, WebP)'
-        : 'Upload Product Image to Firebase Storage (JPG, PNG, WebP)'
+        ? 'رفع صورة المنتج إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
+        : 'Upload Product Image to Local Store Media (JPG, PNG, WebP)'
       : isAr
       ? 'رفع صورة المنتج (JPG, PNG, WebP)'
       : 'Upload Product Image (JPG, PNG, WebP)');
@@ -660,20 +659,8 @@ export default function ProductImageUploader({
                   className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[#15803D] dark:text-emerald-300 hover:bg-emerald-100/60 font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   {copiedUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedUrl ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ الرابط' : 'Copy URL'}</span>
+                  <span>{copiedUrl ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ المسار' : 'Copy Path'}</span>
                 </button>
-                {mappedUrl.startsWith('http') && (
-                  <a
-                    href={mappedUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[#15803D] dark:text-emerald-300 hover:bg-emerald-100/60"
-                    title={isAr ? 'فتح الرابط العام' : 'Open public image URL'}
-                    aria-label="Open public image URL"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
               </div>
             </div>
           )}

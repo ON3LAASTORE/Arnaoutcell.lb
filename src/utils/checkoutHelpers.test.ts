@@ -27,7 +27,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
     originalPrice: 1000,
     price: 900,
     stock: 10,
-    images: ['https://example.com/main.png', 'https://example.com/alt-silver.png'],
+    images: ['/images/tecno_spark_black_1795262250150.jpg', '/images/tecno_spark_gray_1795262247676.jpg'],
     description: 'Flagship smartphone',
     specifications: [],
     warrantyMonths: 12,
@@ -36,7 +36,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
     reviewCount: 0,
     colors: ['Desert Titanium', 'White Titanium'],
     colorImages: {
-      'White Titanium': 'https://example.com/white-titanium.png',
+      'White Titanium': '/images/tecno_spark_burgundy_1795262248491.jpg',
     },
     variants: [
       {
@@ -46,7 +46,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
         price: 920,
         stock: 4,
         sku: 'SKU-WT',
-        image: 'https://example.com/white-variant.png',
+        image: '/images/tecno_spark_orange_1795262248472.jpg',
       },
       {
         id: 'var-color-desert-titanium',
@@ -119,19 +119,29 @@ test('resolveCartItemImage prioritizes variant image, then color showcase image,
     selectedColor: 'White Titanium',
     selectedVariant: product.variants![0],
   });
-  assert.equal(withVariant, 'https://example.com/white-variant.png');
+  assert.equal(withVariant, '/images/tecno_spark_orange_1795262248472.jpg');
 
   const withColorMap = resolveCartItemImage({
     product,
     selectedColor: 'White Titanium',
   });
-  assert.equal(withColorMap, 'https://example.com/white-titanium.png');
+  assert.equal(withColorMap, '/images/tecno_spark_burgundy_1795262248491.jpg');
 
   const fallbackMain = resolveCartItemImage({
     product: makeProduct({ colorImages: undefined, variants: [] }),
     selectedColor: undefined,
   });
-  assert.equal(fallbackMain, 'https://example.com/main.png');
+  assert.equal(fallbackMain, '/images/tecno_spark_black_1795262250150.jpg');
+
+  const externalRejected = resolveCartItemImage({
+    product: makeProduct({
+      images: ['https://images.unsplash.com/photo-1598327105666-5b89351aff97'],
+      colorImages: undefined,
+      variants: [],
+    }),
+    selectedColor: undefined,
+  });
+  assert.equal(externalRejected, '/images/flagship_phone_studio_1796822590299.jpg');
 });
 
 test('aggregateOrderItemQuantities and applyOrderStockDelta handle multiple variants of the same product', () => {
@@ -226,8 +236,8 @@ test('resolveCartItemUnitPrice combines capacity variant price with structured c
   const product = makeProduct({
     price: 190,
     colors: [
-      { id: 'c-1', name: 'Midnight Black', imageUrl: 'https://example.com/black.png' },
-      { id: 'c-2', name: 'Desert Gold', imageUrl: 'https://example.com/gold.png', priceAdjustment: 25 },
+      { id: 'c-1', name: 'Midnight Black', imageUrl: '/images/tecno_spark_black_1795262250150.jpg' },
+      { id: 'c-2', name: 'Desert Gold', imageUrl: '/images/tecno_spark_orange_1795262248472.jpg', priceAdjustment: 25 },
     ],
     variants: [
       { id: 'var-cap-1', name: '256GB', price: 230, stock: 5, sku: 'SKU-256' },
@@ -258,10 +268,10 @@ test('resolveCartItemUnitPrice combines capacity variant price with structured c
     resolveCartItemImage({
       product,
       selectedColor: 'Desert Gold',
-      selectedColorImage: 'https://example.com/gold.png',
+      selectedColorImage: '/images/tecno_spark_orange_1795262248472.jpg',
       selectedVariant: product.variants![0],
     }),
-    'https://example.com/gold.png'
+    '/images/tecno_spark_orange_1795262248472.jpg'
   );
 });
 

@@ -60,14 +60,18 @@ test('buildPdpGalleryItems orders hero image, video preview slot, and secondary 
   const items = buildPdpGalleryItems({
     id: 'prod-n8',
     name: 'ACEFAST N8 NECK EARPHONES WIRELESS',
-    images: ['https://example.com/1.jpg', 'https://example.com/2.jpg', 'https://example.com/3.jpg'],
-    videoUrl: 'https://youtube.com/watch?v=demo',
+    images: [
+      '/images/anc_headphones_studio_1796822590636.jpg',
+      '/images/cat_banner_audio_1794926015357.jpg',
+      '/images/gan_powerbank_studio_1796822590757.jpg',
+    ],
+    videoUrl: '/videos/oppo-reno16-series-5g.mp4',
   });
 
   assert.equal(items.length, 4);
   assert.equal(items[0].kind, 'image');
   assert.equal(items[1].kind, 'video');
-  assert.equal(items[1].videoUrl, 'https://youtube.com/watch?v=demo');
+  assert.equal(items[1].videoUrl, '/videos/oppo-reno16-series-5g.mp4');
   assert.equal(items[2].kind, 'image');
   assert.equal(items[3].kind, 'image');
 });
@@ -76,7 +80,7 @@ test('buildPdpColorSwatches maps miniature thumbnails and formatted price per co
   const swatches = buildPdpColorSwatches(
     {
       colors: ['Black', 'Silver'],
-      images: ['https://example.com/black.jpg'],
+      images: ['/images/tecno_spark_black_1795262250150.jpg'],
     },
     19
   );
@@ -91,31 +95,34 @@ test('buildPdpColorSwatches maps miniature thumbnails and formatted price per co
   const customSwatches = buildPdpColorSwatches(
     {
       colors: ['Desert Titanium', 'White Titanium'],
-      images: ['https://example.com/desert.jpg'],
-      colorImages: { 'White Titanium': 'https://example.com/white-titanium.jpg' },
+      images: ['/images/flagship_phone_studio_1796822590299.jpg'],
+      colorImages: { 'White Titanium': '/images/tecno_spark_gray_1795262247676.jpg' },
       variants: [
         { id: 'var-color-white', name: 'White Titanium', color: 'White Titanium', price: 1299, stock: 3, sku: 'WHT' },
       ],
     },
     1199
   );
-  assert.equal(customSwatches[0].thumbnailUrl, 'https://example.com/desert.jpg');
+  assert.equal(customSwatches[0].thumbnailUrl, '/images/flagship_phone_studio_1796822590299.jpg');
   assert.equal(customSwatches[0].formattedPrice, '$1199');
-  assert.equal(customSwatches[1].thumbnailUrl, 'https://example.com/white-titanium.jpg');
+  assert.equal(customSwatches[1].thumbnailUrl, '/images/tecno_spark_gray_1795262247676.jpg');
   assert.equal(customSwatches[1].isLightTone, false);
   assert.equal(customSwatches[1].formattedPrice, '$1299');
 
   const multiImageLiveSwatches = buildPdpColorSwatches(
     {
       colors: ['Pop Planet White', 'Cosmic Purple'],
-      images: ['https://i.ibb.co/111/white.jpg', 'https://i.ibb.co/222/purple.jpg'],
+      images: [
+        '/images/tecno_spark_gray_1795262247676.jpg',
+        '/images/tecno_spark_burgundy_1795262248491.jpg',
+      ],
       colorImages: {},
     },
     599
   );
-  assert.equal(multiImageLiveSwatches[0].thumbnailUrl, 'https://i.ibb.co/111/white.jpg');
+  assert.equal(multiImageLiveSwatches[0].thumbnailUrl, '/images/tecno_spark_gray_1795262247676.jpg');
   assert.equal(multiImageLiveSwatches[0].isLightTone, false);
-  assert.equal(multiImageLiveSwatches[1].thumbnailUrl, 'https://i.ibb.co/222/purple.jpg');
+  assert.equal(multiImageLiveSwatches[1].thumbnailUrl, '/images/tecno_spark_burgundy_1795262248491.jpg');
   assert.equal(multiImageLiveSwatches[1].isLightTone, false);
 });
 

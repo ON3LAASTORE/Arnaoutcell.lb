@@ -1,4 +1,7 @@
-import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import {
+  DEFAULT_FULL_RES_FALLBACK_IMAGE,
+  resolveFullResolutionImageUrl,
+} from './imageResolutionHelpers';
 
 /**
  * Utility functions for IntersectionObserver image lazy loading and critical above-the-fold prioritization.
@@ -124,12 +127,12 @@ export function isAboveTheFold(options: AboveTheFoldOptions): boolean {
 }
 
 /**
- * Normalizes an image source to its full-resolution original file and provides a reliable fallback if empty.
+ * Normalizes an image source to a local or uploaded image asset and provides a safe local fallback if empty or external.
  */
-export function resolveImageSource(src: string | undefined | null, fallback: string): string {
+export function resolveImageSource(src: string | undefined | null, fallback?: string): string {
   const resolved = resolveFullResolutionImageUrl(src);
   if (!resolved) {
-    return resolveFullResolutionImageUrl(fallback) || fallback;
+    return resolveFullResolutionImageUrl(fallback) || DEFAULT_FULL_RES_FALLBACK_IMAGE;
   }
   return resolved;
 }

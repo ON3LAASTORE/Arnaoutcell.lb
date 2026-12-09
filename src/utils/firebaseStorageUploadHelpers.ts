@@ -122,13 +122,7 @@ export function isPublicProductImageUrl(url: string): boolean {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('/uploads/')) return true;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return Boolean(resolveFullResolutionImageUrl(trimmed));
 }
 
 /**
@@ -145,14 +139,19 @@ export function mapUploadedImageUrlToProductImages(
     return Array.isArray(currentImages) ? [...currentImages] : [];
   }
 
-  const resolvedUrl = resolveFullResolutionImageUrl(trimmedUrl) || trimmedUrl;
-  const maxImages = Math.max(1, Math.min(30, options?.maxImages ?? 30));
-
+  const resolvedUrl = resolveFullResolutionImageUrl(trimmedUrl);
   const existing = Array.isArray(currentImages)
     ? currentImages
         .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
-        .map((img) => resolveFullResolutionImageUrl(img.trim()) || img.trim())
+        .map((img) => resolveFullResolutionImageUrl(img.trim()))
+        .filter((img): img is string => Boolean(img))
     : [];
+
+  if (!resolvedUrl) {
+    return existing;
+  }
+
+  const maxImages = Math.max(1, Math.min(30, options?.maxImages ?? 30));
 
   const withoutPlaceholder =
     resolvedUrl !== DEFAULT_FULL_RES_FALLBACK_IMAGE
@@ -183,7 +182,20 @@ export function buildFirestoreProductImagePatch(
   nextVariants: Product['variants'];
   firestorePatch: Record<string, unknown>;
 } {
-  const resolvedUrl = resolveFullResolutionImageUrl(uploadedUrl.trim()) || uploadedUrl.trim();
+  const resolvedUrl = resolveFullResolutionImageUrl(uploadedUrl.trim());
+  if (!resolvedUrl) {
+    const cleanExisting = sanitizeProductImagesForFirestore(product.images, {
+      maxImagesCount: 30,
+      allowEmpty: !Array.isArray(product.images) || product.images.length === 0,
+    }).images;
+    return {
+      nextImages: cleanExisting,
+      nextColorImages: sanitizeColorImagesForFirestore(product.colorImages).colorImages,
+      nextColors: Array.isArray(product.colors) ? product.colors : [],
+      nextVariants: Array.isArray(product.variants) ? product.variants : [],
+      firestorePatch: { images: cleanExisting },
+    };
+  }
   const nextImages = mapUploadedImageUrlToProductImages(product.images, resolvedUrl, options);
 
   const sanitizedImages = sanitizeProductImagesForFirestore(nextImages, {
@@ -257,7 +269,9 @@ export function buildFirestoreProductImagePatch(
         stock: Number(v.stock) || 0,
         sku: v.sku || '',
         ...(v.color ? { color: v.color } : {}),
-        ...(v.image ? { image: resolveFullResolutionImageUrl(v.image) || v.image } : {}),
+        ...(v.image && resolveFullResolutionImageUrl(v.image)
+          ? { image: resolveFullResolutionImageUrl(v.image) }
+          : {}),
       }));
     }
   }

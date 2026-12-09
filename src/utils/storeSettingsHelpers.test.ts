@@ -19,11 +19,12 @@ test('resolveStoreLogoUrl migrates legacy logo paths to the Full HD profile pict
   assert.equal(resolveStoreLogoUrl('/m-arnaout-cell-logo-4k.png'), '/on-alaa-store-profile.png');
 });
 
-test('resolveStoreLogoUrl preserves custom uploaded profile images and remote URLs', () => {
+test('resolveStoreLogoUrl preserves custom uploaded profile images and local assets while rejecting external URLs', () => {
   const customDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
   assert.equal(resolveStoreLogoUrl(customDataUrl), customDataUrl);
+  assert.equal(resolveStoreLogoUrl('/images/store-banner.jpg'), '/images/store-banner.jpg');
   assert.equal(
     resolveStoreLogoUrl('https://cdn.example.com/custom-profile.png'),
-    'https://cdn.example.com/custom-profile.png'
+    DEFAULT_STORE_PROFILE_PICTURE
   );
 });

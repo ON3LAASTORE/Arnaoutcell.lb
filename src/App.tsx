@@ -11,11 +11,18 @@ import { safeLazy } from './utils/lazyImportHelpers';
 import { getDirectionTransitionClass } from './utils/languageToggleHelpers';
 import { recordStorefrontTrafficEvent } from './services/trafficAnalyticsService';
 import { PermissionDeniedModal } from './components/PermissionDeniedModal';
+import { resolveSnowfallThemeColor } from './utils/snowfallHelpers';
 
 const EmptyOverlayFallback: React.FC = () => null;
 const EmptyScrollLinesFallback: React.FC<{
   showTopIndicator?: boolean;
   showVerticalGuideLines?: boolean;
+}> = () => null;
+const EmptySnowfallFallback: React.FC<{
+  density?: number;
+  color?: string;
+  speed?: number;
+  className?: string;
 }> = () => null;
 
 // Lazy-loaded chrome, overlays, animations, and secondary pages (eliminates render-blocking JS from initial bundle)
@@ -38,6 +45,11 @@ const GsapScrollLines = safeLazy(
   () => import('./components/animations/GsapScrollLines'),
   'GsapScrollLines',
   { fallbackComponent: EmptyScrollLinesFallback }
+);
+const SnowfallOverlay = safeLazy(
+  () => import('./components/animations/SnowfallOverlay'),
+  'SnowfallOverlay',
+  { fallbackComponent: EmptySnowfallFallback }
 );
 const SpecialOffersColumn = safeLazy(
   () => import('./components/SpecialOffersColumn'),
@@ -87,6 +99,7 @@ const AppContent: React.FC = () => {
   const {
     currentView,
     lang,
+    isDarkMode,
     isSwitchingLanguage,
     isCartOpen,
     compareList,
@@ -174,14 +187,25 @@ const AppContent: React.FC = () => {
     >
       <SEOHead />
       {mountScrollLines && (
-        <ChunkErrorBoundary silent label="scroll-lines">
-          <React.Suspense fallback={null}>
-            <GsapScrollLines
-              showTopIndicator={true}
-              showVerticalGuideLines={currentView !== 'product-detail'}
-            />
-          </React.Suspense>
-        </ChunkErrorBoundary>
+        <>
+          <ChunkErrorBoundary silent label="scroll-lines">
+            <React.Suspense fallback={null}>
+              <GsapScrollLines
+                showTopIndicator={true}
+                showVerticalGuideLines={currentView !== 'product-detail'}
+              />
+            </React.Suspense>
+          </ChunkErrorBoundary>
+          <ChunkErrorBoundary silent label="snowfall-overlay">
+            <React.Suspense fallback={null}>
+              <SnowfallOverlay
+                density={55}
+                color={resolveSnowfallThemeColor(isDarkMode)}
+                speed={1}
+              />
+            </React.Suspense>
+          </ChunkErrorBoundary>
+        </>
       )}
       <AnnouncementBar />
       <Navbar />

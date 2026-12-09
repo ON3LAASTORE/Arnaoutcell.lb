@@ -134,6 +134,7 @@ export const CartDrawer: React.FC = () => {
                         {/* Quantity controls */}
                         <div className="flex items-center bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] rounded-lg overflow-hidden">
                           <button
+                            type="button"
                             onClick={() =>
                               updateCartQuantity(
                                 item.product.id,
@@ -171,6 +172,7 @@ export const CartDrawer: React.FC = () => {
                     </div>
 
                     <button
+                      type="button"
                       onClick={() =>
                         removeFromCart(item.product.id, item.selectedColor, item.selectedVariant?.id)
                       }
@@ -191,6 +193,7 @@ export const CartDrawer: React.FC = () => {
                 <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-base">{t.emptyCart}</h3>
                 <p className="text-xs text-[#64748B] dark:text-slate-400 max-w-xs mx-auto">{t.emptyCartSub}</p>
                 <button
+                  type="button"
                   onClick={() => {
                     setIsCartOpen(false);
                     setCurrentView('products');
@@ -216,6 +219,7 @@ export const CartDrawer: React.FC = () => {
 
               <div className="space-y-2">
                 <button
+                  type="button"
                   onClick={handleCheckout}
                   className="w-full py-3.5 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-[#007AFF]/25 transition-all cursor-pointer"
                 >
@@ -224,6 +228,7 @@ export const CartDrawer: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setIsCartOpen(false);
                     setCurrentView('cart');
@@ -235,6 +240,7 @@ export const CartDrawer: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleWhatsAppQuickOrder}
                   className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-50 via-green-50 to-emerald-100 hover:from-emerald-100 hover:to-green-100 dark:from-emerald-950/40 dark:via-emerald-900/40 dark:to-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-sm hover:shadow-md hover:shadow-emerald-500/20 group active:scale-98"
                 >

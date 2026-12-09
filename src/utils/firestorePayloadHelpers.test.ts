@@ -48,9 +48,9 @@ test('enforceFirestoreProductPayloadLimit compacts a 4.58MB Base64 product paylo
   assert.equal(result.payload.sku, 'APL-1795-TEST');
 });
 
-test('enforceFirestoreProductPayloadLimit preserves valid HTTPS images alongside oversized Base64 uploads', () => {
+test('enforceFirestoreProductPayloadLimit preserves valid local/uploaded paths alongside oversized Base64 uploads', () => {
   const hugeBase64 = `data:image/png;base64,${'X'.repeat(3_000_000)}`;
-  const validHttps = 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab';
+  const validLocalPath = '/api/catalog/media/phone-hero.webp';
 
   const result = enforceFirestoreProductPayloadLimit({
     id: 'prod-mixed',
@@ -60,13 +60,13 @@ test('enforceFirestoreProductPayloadLimit preserves valid HTTPS images alongside
     sku: 'SAM-MIX-1',
     price: 750,
     stock: 5,
-    images: [validHttps, hugeBase64],
+    images: [validLocalPath, 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab', hugeBase64],
     description: 'Clean phone',
     isPublished: true,
   });
 
   assert.equal(result.wasCompacted, true);
-  assert.deepEqual(result.payload.images, [validHttps]);
+  assert.deepEqual(result.payload.images, [validLocalPath]);
   assert.equal(result.estimatedBytes <= FIRESTORE_SAFE_PRODUCT_MAX_BYTES, true);
 });
 
@@ -95,13 +95,14 @@ test('enforceFirestoreProductPayloadLimit prunes cumulative medium inline data U
   assert.equal((result.payload.images as string[]).length >= 1, true);
 });
 
-test('sanitizeProductImagesForFirestore deduplicates images and enforces fallback when empty', () => {
+test('sanitizeProductImagesForFirestore deduplicates local images and strips external URLs', () => {
   const sanitized = sanitizeProductImagesForFirestore([
-    'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?w=800&q=80',
+    './images/tecno_spark_black_1795262250150.JPG',
+    '/images/tecno_spark_black_1795262250150.jpg',
     'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
   ]);
   assert.deepEqual(sanitized.images, [
-    'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
+    '/images/tecno_spark_black_1795262250150.jpg',
   ]);
 
   const emptySanitized = sanitizeProductImagesForFirestore([]);
@@ -135,7 +136,7 @@ test('enforceFirestoreProductPayloadLimit compacts oversized Base64 imageUrl ins
     sku: 'APL-SC-1',
     price: 999,
     stock: 4,
-    images: ['https://example.com/main.jpg'],
+    images: ['/images/tecno_spark_burgundy_1795262248491.jpg'],
     colors: [
       {
         id: 'color-1',
@@ -148,7 +149,7 @@ test('enforceFirestoreProductPayloadLimit compacts oversized Base64 imageUrl ins
       {
         id: 'color-2',
         name: 'Black Titanium',
-        imageUrl: 'https://example.com/black.jpg',
+        imageUrl: '/images/tecno_spark_black_1795262250150.jpg',
       },
     ],
     description: 'Flagship phone.',
@@ -164,5 +165,5 @@ test('enforceFirestoreProductPayloadLimit compacts oversized Base64 imageUrl ins
   assert.equal(colors[0].imageUrl, '');
   assert.equal(colors[0].priceAdjustment, 30);
   assert.deepEqual(colors[0].availableCapacities, ['var-cap-256']);
-  assert.equal(colors[1].imageUrl, 'https://example.com/black.jpg');
+  assert.equal(colors[1].imageUrl, '/images/tecno_spark_black_1795262250150.jpg');
 });

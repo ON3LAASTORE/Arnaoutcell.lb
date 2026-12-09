@@ -3211,7 +3211,7 @@ async function startServer() {
       return;
     }
 
-    // 2. If product already has a non-data image path/URL, serve local media file or redirect cleanly
+    // 2. If product already has a local media path under /api/catalog/media/ or public/, serve the file directly
     const origin = resolvePublicOrigin(req);
     const resolvedImages = collectProductSchemaImages(product, origin);
     const firstNonData =
@@ -3231,9 +3231,21 @@ async function startServer() {
       }
     }
 
-    if (firstNonData && /^https?:\/\//i.test(firstNonData) && !firstNonData.includes('/api/seo/og-image/')) {
-      res.redirect(302, firstNonData);
-      return;
+    if (firstNonData) {
+      let localRelPath = firstNonData;
+      if (localRelPath.startsWith(origin)) {
+        localRelPath = localRelPath.slice(origin.length);
+      }
+      if (localRelPath.startsWith('/') && !localRelPath.includes('..') && !localRelPath.includes('/api/seo/og-image/')) {
+        const publicRoot = path.resolve(process.cwd(), 'public');
+        const candidatePath = path.resolve(publicRoot, localRelPath.replace(/^\/+/, '').split('?')[0]);
+        if (candidatePath.startsWith(publicRoot + path.sep) && fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile()) {
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          res.sendFile(candidatePath);
+          return;
+        }
+      }
     }
 
     // 3. Otherwise generate a high-contrast 1200x630 branded SVG social card for this product

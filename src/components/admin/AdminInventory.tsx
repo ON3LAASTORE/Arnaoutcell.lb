@@ -213,9 +213,18 @@ export const AdminInventory: React.FC = () => {
   };
 
   const handleAddPhotoModalUrl = () => {
-    if (!photoModalNewUrl.trim()) return;
-    const resolved =
-      resolveFullResolutionImageUrl(photoModalNewUrl.trim()) || photoModalNewUrl.trim();
+    const trimmed = photoModalNewUrl.trim();
+    if (!trimmed) return;
+    const resolved = resolveFullResolutionImageUrl(trimmed);
+    if (!resolved) {
+      setPhotoModalError(
+        lang === 'ar'
+          ? 'روابط الصور الخارجية غير مسموحة. ارفع صورة من جهازك أو استخدم مسار /images/... أو /api/catalog/media/...'
+          : 'External image URLs are disabled. Upload an image file or enter a local /images/... path.'
+      );
+      return;
+    }
+    setPhotoModalError('');
     setPhotoModalImages((prev) => (prev.includes(resolved) ? prev : [...prev, resolved]));
     setPhotoModalNewUrl('');
   };
@@ -832,11 +841,11 @@ export const AdminInventory: React.FC = () => {
             <ProductImageUploader
               title={
                 lang === 'ar'
-                  ? 'رفع صورة جديدة إلى Firebase Storage (JPG, PNG, WebP)'
-                  : 'Upload Photo to Firebase Storage (JPG, PNG, WebP)'
+                  ? 'رفع صورة جديدة إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
+                  : 'Upload Photo to Local Store Media (JPG, PNG, WebP)'
               }
               lang={lang === 'ar' ? 'ar' : 'en'}
-              uploadMode="firebase"
+              uploadMode="server"
               productId={photoModalProduct?.id}
               resetAfterUpload={true}
               onUploadingChange={setIsUploadingPhoto}
@@ -867,8 +876,12 @@ export const AdminInventory: React.FC = () => {
 
             <div className="flex gap-2">
               <input
-                type="url"
-                placeholder="Or enter image URL (https://...)"
+                type="text"
+                placeholder={
+                  lang === 'ar'
+                    ? 'أو أدخل مسار صورة محلي (/images/...)'
+                    : 'Or enter local image path (/images/...)'
+                }
                 value={photoModalNewUrl}
                 onChange={(e) => setPhotoModalNewUrl(e.target.value)}
                 onKeyDown={(e) => {
@@ -884,7 +897,7 @@ export const AdminInventory: React.FC = () => {
                 onClick={handleAddPhotoModalUrl}
                 className="px-3 py-1.5 bg-white border border-[#DCE5F0] hover:bg-[#EAF3FF] text-[#172033] hover:text-[#007AFF] text-xs font-semibold rounded-xl cursor-pointer"
               >
-                Add URL
+                {lang === 'ar' ? 'إضافة المسار' : 'Add Path'}
               </button>
             </div>
 
