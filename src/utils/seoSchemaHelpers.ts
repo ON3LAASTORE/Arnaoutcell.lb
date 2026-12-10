@@ -414,7 +414,7 @@ export function buildStructuredDataGraph(
           'Sunday',
         ],
         opens: params.storeSettings.openingSchedule?.openTime || '10:00',
-        closes: params.storeSettings.openingSchedule?.closeTime || '01:00',
+        closes: params.storeSettings.openingSchedule?.closeTime || '22:00',
       },
     ],
     paymentAccepted: 'Cash on Delivery, Whish Money',

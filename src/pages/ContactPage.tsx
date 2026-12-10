@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { WhatsApp3DIcon } from '../components/icons/ThreeDIcons';
 import { StoreStatusBadge } from '../components/StoreStatusBadge';
+import { StoreHoursWidget } from '../components/StoreHoursWidget';
 import {
   CHOUF_STORE_DATA,
   buildSendToPhoneUrl,
@@ -121,11 +122,12 @@ export const ContactPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Dynamic Status Card */}
-              <StoreStatusBadge
+              {/* Live Store Hours & Status Widget */}
+              <StoreHoursWidget
                 schedule={storeSettings.openingSchedule}
                 isArabic={isArabic}
-                variant="detailed"
+                variant="contact"
+                testId="contact-store-hours-widget"
               />
 
               {/* Delivery Coverage Highlight Box */}
@@ -210,8 +212,8 @@ export const ContactPage: React.FC = () => {
                   <span className="text-[#64748B] dark:text-slate-400 block font-semibold">
                     {isArabic ? 'ساعات الطلبات وخدمة العملاء:' : 'Online Orders & Support Schedule:'}
                   </span>
-                  <p className="text-xs font-black text-purple-600 dark:text-purple-400">
-                    {isArabic ? 'الطلبات أونلاين: 24/7 (الدعم: 10:00 ص – 1:00 ص)' : 'Online Orders: 24/7 (Support: 10:00 AM – 1:00 AM)'}
+                  <p className="text-xs font-black text-purple-600 dark:text-purple-400 tabular-nums">
+                    {isArabic ? 'يومياً: 10:00 ص – 10:00 م (الطلبات أونلاين: 24/7)' : 'Daily: 10:00 AM – 10:00 PM (Online Orders: 24/7)'}
                   </p>
                   <p className="text-xs font-semibold text-[#172033] dark:text-white">
                     {isArabic ? CHOUF_STORE_DATA.openingHoursAr : CHOUF_STORE_DATA.openingHoursEn}

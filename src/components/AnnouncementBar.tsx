@@ -11,7 +11,7 @@ export const AnnouncementBar: React.FC = () => {
 
   const scheduleInfo = checkStoreOpenStatus(storeSettings.openingSchedule);
   const openDisplay = formatTimeDisplay(storeSettings.openingSchedule?.openTime || '10:00', lang);
-  const closeDisplay = formatTimeDisplay(storeSettings.openingSchedule?.closeTime || '01:00', lang);
+  const closeDisplay = formatTimeDisplay(storeSettings.openingSchedule?.closeTime || '22:00', lang);
   const text = lang === 'ar' ? bar.textAr || bar.textEn : bar.textEn;
 
   return (
@@ -46,7 +46,7 @@ export const AnnouncementBar: React.FC = () => {
               </span>
               <span className="text-white/60">•</span>
               <Clock className="w-3.5 h-3.5 text-white/90" />
-              <span className="font-medium text-[11px] text-white/95" dir="ltr">
+              <span className="font-medium text-[11px] text-white/95" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 {`${openDisplay} – ${closeDisplay}`}
               </span>
             </div>

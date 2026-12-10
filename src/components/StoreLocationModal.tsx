@@ -203,8 +203,8 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({ isOpen, 
               </p>
               <p className="text-[11px] text-[#64748B] dark:text-slate-400">
                 {isArabic
-                  ? 'خدمة العملاء، الاستشارات التقنية، ومتابعة شحنات التوصيل يومياً من 10:00 ص حتى 1:00 بعد منتصف الليل.'
-                  : 'Customer support, tech inquiries, and courier tracking are active daily from 10:00 AM until 1:00 AM.'}
+                  ? 'خدمة العملاء، الاستشارات التقنية، ومتابعة شحنات التوصيل يومياً من 10:00 ص حتى 10:00 م.'
+                  : 'Customer support, tech inquiries, and courier tracking are active daily from 10:00 AM until 10:00 PM.'}
               </p>
             </div>
           </div>

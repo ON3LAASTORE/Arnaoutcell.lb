@@ -153,11 +153,11 @@ export const LazyImage: React.FC<LazyImageProps> = ({
     () =>
       resolveImageLoadingConfig(
         priority,
-        explicitLoading,
+        explicitLoading ?? (isInView ? 'eager' : undefined),
         explicitDecoding,
         explicitFetchPriority
       ),
-    [priority, explicitLoading, explicitDecoding, explicitFetchPriority]
+    [priority, isInView, explicitLoading, explicitDecoding, explicitFetchPriority]
   );
 
   // Sync active image source only when primaryCandidate actually changes or element enters view

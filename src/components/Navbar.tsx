@@ -386,12 +386,16 @@ export const Navbar: React.FC = () => {
 
               <button
                 type="button"
-                onClick={toggleDarkMode}
+                data-testid="theme-toggle-button"
+                onClick={(e) => toggleDarkMode(e.currentTarget)}
                 aria-label={isDarkMode ? t.lightMode : t.darkMode}
+                aria-pressed={isDarkMode}
                 title={isDarkMode ? t.lightMode : t.darkMode}
-                className="hover:text-white transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.08] active:scale-90 transition-all duration-200 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2]"
               >
-                {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+                <span key={isDarkMode ? 'sun' : 'moon'} className="oaa-theme-icon-pop">
+                  {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+                </span>
               </button>
 
               <button
@@ -481,11 +485,15 @@ export const Navbar: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={toggleDarkMode}
+                data-testid="mobile-theme-toggle-button"
+                onClick={(e) => toggleDarkMode(e.currentTarget)}
                 aria-label={isDarkMode ? t.lightMode : t.darkMode}
-                className="text-slate-200 hover:text-white cursor-pointer"
+                aria-pressed={isDarkMode}
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-200 hover:text-white hover:bg-white/[0.08] active:scale-90 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2]"
               >
-                {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                <span key={isDarkMode ? 'mobile-sun' : 'mobile-moon'} className="oaa-theme-icon-pop">
+                  {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                </span>
               </button>
               <button
                 type="button"

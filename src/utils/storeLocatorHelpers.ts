@@ -5,7 +5,7 @@
  * ON AlAA STORE — Online Store based in Chouf, Lebanon
  * Delivery Coverage: Available to All Lebanon
  * Phone / WhatsApp: 70773067 (+961 70 773 067)
- * Schedule: 10:00 AM – 1:00 AM Daily (15 Hours)
+ * Schedule: 10:00 AM – 10:00 PM Daily (12 Hours)
  */
 
 export interface StoreLocationData {
@@ -54,11 +54,11 @@ export const CHOUF_STORE_DATA: StoreLocationData = {
   whatsapp: '96170773067',
   plusCode: 'Chouf, Lebanon',
   plusCodeUrl: 'https://wa.me/96170773067',
-  operatingDuration: 'Open Daily (10:00 AM – 1:00 AM)',
-  operatingDurationEn: 'Online Orders & Support: 10:00 AM – 1:00 AM Daily',
-  operatingDurationAr: 'الطلبات أونلاين والدعم: 10:00 صباحاً – 1:00 بعد منتصف الليل يومياً',
-  openingHoursEn: '10:00 AM – 1:00 AM Daily (Online Orders & Lebanon-Wide Delivery)',
-  openingHoursAr: '10:00 صباحاً – 1:00 بعد منتصف الليل (طلبات أونلاين وتوصيل لجميع مناطق لبنان)',
+  operatingDuration: 'Open Daily (10:00 AM – 10:00 PM)',
+  operatingDurationEn: 'Online Orders & Support: 10:00 AM – 10:00 PM Daily',
+  operatingDurationAr: 'الطلبات أونلاين والدعم: 10:00 صباحاً – 10:00 مساءً يومياً',
+  openingHoursEn: '10:00 AM – 10:00 PM Daily (Online Orders & Lebanon-Wide Delivery)',
+  openingHoursAr: '10:00 صباحاً – 10:00 مساءً يومياً (طلبات أونلاين وتوصيل لجميع مناطق لبنان)',
   latitude: 33.6967,
   longitude: 35.5817,
   googleMapsUrl: 'https://wa.me/96170773067',
@@ -106,8 +106,8 @@ export function buildSendToPhoneUrl(
   const targetNumber = cleanNumber.startsWith('961') ? cleanNumber : `961${cleanNumber.startsWith('0') ? cleanNumber.slice(1) : cleanNumber}`;
   
   const bodyText = isArabic
-    ? `📍 متجر ON AlAA الإلكتروني:\n• مقرنا: الشوف، جبل لبنان\n• التوصيل: متاح لجميع المناطق اللبنانية\n• دوام الطلبات والدعم: 10:00 ص – 1:00 ص يومياً\n• هاتف / واتساب: 70773067 (96170773067+)\n• رابط التواصل والطلب: https://wa.me/96170773067`
-    : `📍 ON AlAA STORE — Online Store:\n• Based in: Chouf, Mount Lebanon\n• Delivery: Available to All Lebanon\n• Orders & Support: 10:00 AM – 1:00 AM Daily\n• Phone / WhatsApp: 70773067 (+961 70 773067)\n• Chat & Order: https://wa.me/96170773067`;
+    ? `📍 متجر ON AlAA الإلكتروني:\n• مقرنا: الشوف، جبل لبنان\n• التوصيل: متاح لجميع المناطق اللبنانية\n• دوام الطلبات والدعم: 10:00 ص – 10:00 م يومياً\n• هاتف / واتساب: 70773067 (96170773067+)\n• رابط التواصل والطلب: https://wa.me/96170773067`
+    : `📍 ON AlAA STORE — Online Store:\n• Based in: Chouf, Mount Lebanon\n• Delivery: Available to All Lebanon\n• Orders & Support: 10:00 AM – 10:00 PM Daily\n• Phone / WhatsApp: 70773067 (+961 70 773067)\n• Chat & Order: https://wa.me/96170773067`;
 
   if (type === 'sms') {
     return `sms:+${targetNumber}?body=${encodeURIComponent(bodyText)}`;
@@ -139,13 +139,13 @@ export function buildLocationShareData(isArabic = false): {
     ? `📍 ${title}\n` +
       `📌 المقر: الشوف، جبل لبنان\n` +
       `🚚 التوصيل: متاح لجميع المناطق اللبنانية\n` +
-      `⏰ الدوام: خدمة العملاء والطلبات من 10:00 ص إلى 1:00 ص يومياً\n` +
+      `⏰ الدوام: خدمة العملاء والطلبات من 10:00 ص إلى 10:00 م يومياً\n` +
       `📞 هاتف: 70773067 (+961 70 773067)\n` +
       `📲 واتساب مباشر: https://wa.me/96170773067`
     : `📍 ${title}\n` +
       `📌 Hub: Chouf, Mount Lebanon\n` +
       `🚚 Delivery: Available to All Lebanon\n` +
-      `⏰ Hours: Customer Support & Orders: 10:00 AM – 1:00 AM Daily\n` +
+      `⏰ Hours: Customer Support & Orders: 10:00 AM – 10:00 PM Daily\n` +
       `📞 Phone: 70773067 (+961 70 773067)\n` +
       `📲 WhatsApp Direct: https://wa.me/96170773067`;
 

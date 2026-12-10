@@ -1,5 +1,367 @@
 [
   {
+    "id": "audit-1796926459924-4acdx4",
+    "action": "product_updated",
+    "titleEn": "Updated product: Hoco Q26 \"Joy\" Magnetic Wireless Charging Ultra-Slim Power Bank",
+    "titleAr": "تم تحديث المنتج: Hoco Q26 \"Joy\" Magnetic Wireless Charging Ultra-Slim Power Bank",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Hoco Q26 \"Joy\" Magnetic Wireless Charging Ultra-Slim Power Bank (prod-yesido-c100)",
+    "details": "Modified specifications/media for Hoco item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-10T18:14:19.924Z"
+  },
+  {
+    "id": "audit-1796899616561-bdaurb",
+    "action": "product_updated",
+    "titleEn": "Updated product: Lifestyle Birch 300 Wooden LED Flashlight",
+    "titleAr": "تم تحديث المنتج: Porodo Lifestyle Birch 300 Wooden LED Flashlight",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Lifestyle Birch 300 Wooden LED Flashlight (prod-1796065454986)",
+    "details": "Modified specifications/media for Porodo item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-10T10:46:56.561Z"
+  },
+  {
+    "id": "audit-1796899267908-33j5su",
+    "action": "product_updated",
+    "titleEn": "Updated product: Samsung Galaxy S26 Ultra",
+    "titleAr": "تم تحديث المنتج: Samsung Galaxy S26 Ultra",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Samsung Galaxy S26 Ultra (prod-1795961457069)",
+    "details": "Modified specifications/media for Samsung item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-10T10:41:07.908Z"
+  },
+  {
+    "id": "audit-1796899138020-jqltwv",
+    "action": "product_updated",
+    "titleEn": "Updated product: DUAL MODE HIGH PRESSURE WASHER",
+    "titleAr": "تم تحديث المنتج: DUAL MODE HIGH PRESSURE WASHER",
+    "category": "catalog",
+    "severity": "info",
+    "target": "DUAL MODE HIGH PRESSURE WASHER (prod-1796064737971)",
+    "details": "Modified specifications/media for Porodo item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-10T10:38:58.020Z"
+  },
+  {
+    "id": "audit-1796899097388-stvqwm",
+    "action": "product_updated",
+    "titleEn": "Updated product: Apple Watch Series 11 - 46mm",
+    "titleAr": "تم تحديث المنتج: Apple Watch Series 11 - 46mm",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Apple Watch Series 11 - 46mm (prod-1796878967283)",
+    "details": "Modified specifications/media for Apple item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-10T10:38:17.388Z"
+  },
+  {
+    "id": "audit-1796898692033-747mcg",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:32.033Z"
+  },
+  {
+    "id": "audit-1796898685225-j6m6yo",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:25.225Z"
+  },
+  {
+    "id": "audit-1796898681662-kgtyl2",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:21.662Z"
+  },
+  {
+    "id": "audit-1796898679119-93htr7",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:19.119Z"
+  },
+  {
+    "id": "audit-1796898675165-hqrko5",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:15.164Z"
+  },
+  {
+    "id": "audit-1796898667618-0du1rx",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:07.618Z"
+  },
+  {
+    "id": "audit-1796898660905-o6itiu",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:31:00.905Z"
+  },
+  {
+    "id": "audit-1796898658205-fg6nx3",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:58.205Z"
+  },
+  {
+    "id": "audit-1796898652253-i5e1w5",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:52.253Z"
+  },
+  {
+    "id": "audit-1796898648349-b5pchk",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:48.349Z"
+  },
+  {
+    "id": "audit-1796898643131-vgr9m4",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:43.131Z"
+  },
+  {
+    "id": "audit-1796898640162-3d4q94",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:40.162Z"
+  },
+  {
+    "id": "audit-1796898633531-xoyoj9",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:33.531Z"
+  },
+  {
+    "id": "audit-1796898632162-20z295",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:32.162Z"
+  },
+  {
+    "id": "audit-1796898628114-fixee4",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:28.114Z"
+  },
+  {
+    "id": "audit-1796898618486-jzspu5",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T10:30:18.486Z"
+  },
+  {
     "id": "audit-1796824465261-9u3pwh",
     "action": "auth_login_success",
     "titleEn": "Administrator signed in (admin)",

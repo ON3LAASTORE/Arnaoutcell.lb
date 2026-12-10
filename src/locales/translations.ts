@@ -118,7 +118,7 @@ export const translations = {
     manageContent: 'Banners & Media',
     storeSettings: 'Store Settings',
     logout: 'Sign Out',
-    hoursInfo: 'Monday – Sunday: 10:00 AM – 1:00 AM',
+    hoursInfo: 'Monday – Sunday: 10:00 AM – 10:00 PM',
   },
   ar: {
     storeName: 'أون علاء ستور',
@@ -239,6 +239,6 @@ export const translations = {
     manageContent: 'البانرات والوسائط',
     storeSettings: 'إعدادات المتجر والتوصيل',
     logout: 'تسجيل الخروج',
-    hoursInfo: 'الإثنين – الأحد: 10:00 ص – 1:00 ص',
+    hoursInfo: 'الإثنين – الأحد: 10:00 ص – 10:00 م',
   },
 };

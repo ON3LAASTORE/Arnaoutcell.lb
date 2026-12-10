@@ -69,15 +69,15 @@ export function getFooterPolicyLinks(lang: 'en' | 'ar'): FooterPolicyLink[] {
 export function getFooterOpeningHours(lang: 'en' | 'ar'): FooterOpeningHourRow[] {
   if (lang === 'ar') {
     return [
-      { dayLabel: 'الإثنين - الجمعة', hoursLabel: '09:30 - 19:00' },
-      { dayLabel: 'السبت', hoursLabel: '09:30 - 18:00' },
-      { dayLabel: 'الأحد', hoursLabel: 'مفتوح — حصرياً في أيام العطل', isSpecial: true },
+      { dayLabel: 'الإثنين – الأحد (يومياً)', hoursLabel: '10:00 ص – 10:00 م' },
+      { dayLabel: 'الدعم والشحن', hoursLabel: '10:00 ص – 10:00 م' },
+      { dayLabel: 'الطلبات أونلاين', hoursLabel: 'متاح 24/7 يومياً', isSpecial: true },
     ];
   }
 
   return [
-    { dayLabel: 'Mon - Fri', hoursLabel: '09:30 - 19:00' },
-    { dayLabel: 'Sat', hoursLabel: '09:30 - 18:00' },
-    { dayLabel: 'Sun', hoursLabel: 'Opened - Exclusively on Holidays', isSpecial: true },
+    { dayLabel: 'Monday – Sunday (Daily)', hoursLabel: '10:00 AM – 10:00 PM' },
+    { dayLabel: 'Support & Dispatch', hoursLabel: '10:00 AM – 10:00 PM' },
+    { dayLabel: 'Online Orders', hoursLabel: '24/7 Available', isSpecial: true },
   ];
 }

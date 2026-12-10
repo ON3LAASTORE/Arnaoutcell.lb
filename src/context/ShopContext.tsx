@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Product,
   Category,
@@ -54,6 +55,13 @@ import {
   persistStoredLanguage,
   syncLanguageSettingImmediately,
 } from '../utils/languageToggleHelpers';
+import {
+  THEME_STORAGE_KEY,
+  THEME_TRANSITION_DURATION_MS,
+  ThemeTransitionSource,
+  applyDocumentThemeClass,
+  createThemeTransitionController,
+} from '../utils/themeTransitionHelpers';
 import { ProductCollectionPreset } from '../utils/navbarMenuHelpers';
 import { extractResetTokenFromLocation } from '../services/authService';
 import {
@@ -193,8 +201,9 @@ interface ShopContextType {
 
   // Theme / Dark Mode
   isDarkMode: boolean;
-  toggleDarkMode: () => void;
-  setDarkMode: (dark: boolean) => void;
+  isSwitchingTheme: boolean;
+  toggleDarkMode: (source?: ThemeTransitionSource) => void;
+  setDarkMode: (dark: boolean, source?: ThemeTransitionSource) => void;
 }
 
 const ShopContext = createContext<ShopContextType | undefined>(undefined);
@@ -217,7 +226,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('arnaout_theme');
+        const saved = localStorage.getItem(THEME_STORAGE_KEY);
         if (saved) return saved === 'dark';
         return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       } catch {
@@ -226,23 +235,82 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     return false;
   });
+  const [isSwitchingTheme, setIsSwitchingTheme] = useState<boolean>(false);
+  const isDarkModeRef = useRef<boolean>(isDarkMode);
+  isDarkModeRef.current = isDarkMode;
+  const themeTransitionControllerRef = useRef(
+    createThemeTransitionController(THEME_TRANSITION_DURATION_MS)
+  );
 
-  // Synchronize document.documentElement 'dark' class
+  // Synchronize document.documentElement 'dark' class on mount / state updates
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      const root = document.documentElement;
-      if (isDarkMode) {
-        root.classList.add('dark');
-        safeStorageSetItem(typeof window !== 'undefined' ? window.localStorage : null, 'arnaout_theme', 'dark');
-      } else {
-        root.classList.remove('dark');
-        safeStorageSetItem(typeof window !== 'undefined' ? window.localStorage : null, 'arnaout_theme', 'light');
-      }
+      applyDocumentThemeClass(
+        isDarkMode,
+        document.documentElement,
+        typeof window !== 'undefined' ? window.localStorage : null
+      );
     }
   }, [isDarkMode]);
 
-  const toggleDarkMode = () => setIsDarkMode((prev) => !prev);
-  const setDarkMode = (dark: boolean) => setIsDarkMode(dark);
+  useEffect(() => {
+    const controller = themeTransitionControllerRef.current;
+    return () => {
+      if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+        controller.cleanup(document, window);
+      }
+    };
+  }, []);
+
+  const setDarkMode = useCallback((dark: boolean, source?: ThemeTransitionSource) => {
+    const nextDark = Boolean(dark);
+    if (nextDark === isDarkModeRef.current) {
+      if (typeof document !== 'undefined') {
+        applyDocumentThemeClass(
+          nextDark,
+          document.documentElement,
+          typeof window !== 'undefined' ? window.localStorage : null
+        );
+      }
+      return;
+    }
+
+    isDarkModeRef.current = nextDark;
+
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      setIsDarkMode(nextDark);
+      return;
+    }
+
+    themeTransitionControllerRef.current.run({
+      nextIsDark: nextDark,
+      source,
+      doc: document,
+      win: window,
+      storage: window.localStorage,
+      applyUpdate: () => {
+        try {
+          flushSync(() => {
+            setIsDarkMode(nextDark);
+            setIsSwitchingTheme(true);
+          });
+        } catch {
+          setIsDarkMode(nextDark);
+          setIsSwitchingTheme(true);
+        }
+      },
+      onSettled: () => {
+        setIsSwitchingTheme(false);
+      },
+    });
+  }, []);
+
+  const toggleDarkMode = useCallback(
+    (source?: ThemeTransitionSource) => {
+      setDarkMode(!isDarkModeRef.current, source);
+    },
+    [setDarkMode]
+  );
 
   const [products, setProducts] = useState<Product[]>([]);
   const [offers, setOffers] = useState<Product[]>([]);
@@ -301,6 +369,11 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const setCurrentView = useCallback((view: string) => {
     setCurrentViewState(view);
+    setQuickViewProductState(null);
+    setIsCartOpen(false);
+    setIsCompareModalOpen(false);
+    setIsQrScannerOpen(false);
+    setIsQuickSearchOpen(false);
     if (view !== 'product-detail') {
       setSelectedProductColor(null);
       setActiveDetailProductOverride(null);
@@ -539,6 +612,11 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSelectedVariantId(null);
           setSelectedProductColor(null);
           setActiveDetailProductOverride(null);
+          setQuickViewProductState(null);
+          setIsCartOpen(false);
+          setIsCompareModalOpen(false);
+          setIsQrScannerOpen(false);
+          setIsQuickSearchOpen(false);
           setSelectedCategorySlug(parsed.categorySlug);
           setSelectedBrandName(parsed.brandName);
           setSearchQueryState(parsed.searchQuery || '');
@@ -1193,6 +1271,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         submitOrder,
         generateWhatsAppOrderUrl,
         isDarkMode,
+        isSwitchingTheme,
         toggleDarkMode,
         setDarkMode,
       }}

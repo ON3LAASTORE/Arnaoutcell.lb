@@ -145,13 +145,13 @@ export const SpecialOffersColumn: React.FC<SpecialOffersColumnProps> = ({
         {/* Dynamic Offer Products Grid */}
         {filteredOffers.length > 0 ? (
           <ReactBitsColumns columns={4} showDividers={false}>
-            {filteredOffers.map((product) => (
+            {filteredOffers.map((product, idx) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 layout="grid"
                 showOfferDetails={true}
-                priority={false}
+                priority={idx < 4}
               />
             ))}
           </ReactBitsColumns>

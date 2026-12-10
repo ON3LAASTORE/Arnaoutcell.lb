@@ -3,6 +3,7 @@ import { useShop } from '../context/ShopContext';
 import { Phone, MapPin, ShieldCheck, ChevronRight } from 'lucide-react';
 import { StoreLogo } from './StoreLogo';
 import { NewsletterFooterSection } from './NewsletterFooterSection';
+import { StoreHoursWidget } from './StoreHoursWidget';
 import {
   getFooterPhones,
   getFooterLocations,
@@ -110,28 +111,37 @@ export const Footer: React.FC = () => {
             </ul>
           </nav>
 
-          {/* Column 3 (Right): Physical Store Opening Hours */}
-          <div className="md:col-span-2 lg:col-span-1">
-            <h3 className="text-base font-bold text-white tracking-tight mb-1.5">
-              {isArabic ? 'ساعات عمل المتجر الفعلي' : 'Physical Store Opening Hours'}
-            </h3>
-            <p className="text-[13.5px] text-[#9CA3AF] mb-5">
-              {isArabic
-                ? 'يسعدنا دائماً خدمتكم واستقبالكم في متجرنا'
-                : 'We will be glad to serve you at our Shop'}
-            </p>
+          {/* Column 3 (Right): Physical Store Opening Hours & Live Status Widget */}
+          <div className="md:col-span-2 lg:col-span-1 space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-white tracking-tight mb-1.5">
+                {isArabic ? 'ساعات عمل المتجر والحالة المباشرة' : 'Store Opening Hours & Live Status'}
+              </h3>
+              <p className="text-[13.5px] text-[#9CA3AF]">
+                {isArabic
+                  ? 'نستقبلكم ونخدمكم يومياً من 10:00 صباحاً حتى 10:00 مساءً بتوقيت لبنان'
+                  : 'Open daily 10:00 AM to 10:00 PM Lebanon time to serve you'}
+              </p>
+            </div>
+
+            <StoreHoursWidget
+              schedule={storeSettings.openingSchedule}
+              isArabic={isArabic}
+              variant="footer"
+              testId="footer-store-hours-widget"
+            />
 
             <ul className="divide-y divide-white/[0.08] border-t border-b border-white/[0.08]">
               {openingHours.map((row) => (
                 <li
                   key={row.dayLabel}
-                  className="py-3.5 flex items-center justify-between gap-4 text-[13.5px]"
+                  className="py-3 flex items-center justify-between gap-4 text-[13px]"
                 >
                   <span className="font-semibold text-white whitespace-nowrap shrink-0">
                     {row.dayLabel}:
                   </span>
                   <span
-                    dir={row.isSpecial ? (isArabic ? 'rtl' : 'ltr') : 'ltr'}
+                    dir={isArabic ? 'rtl' : 'ltr'}
                     className={`tabular-nums text-right rtl:text-left ${
                       row.isSpecial ? 'text-[#38BDF8] font-medium' : 'text-[#D1D5DB]'
                     }`}

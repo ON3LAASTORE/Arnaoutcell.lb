@@ -3,11 +3,14 @@
  * 
  * Target Schedule:
  * ON AlAA STORE — Online Store based in Chouf, Lebanon
- * Open daily 10:00 AM – 01:00 AM next day (15 hours continuous, 7 days a week)
+ * Open daily 10:00 AM – 10:00 PM (12 hours continuous, 7 days a week)
  * Timezone: Asia/Beirut (Lebanon Standard Time / Daylight Time)
  */
 
-import type { StoreOpeningSchedule } from '../types/index.ts';
+import type { StoreHolidayHourEntry, StoreOpeningSchedule } from '../types/index.ts';
+
+export const DEFAULT_STORE_OPEN_TIME = '10:00';
+export const DEFAULT_STORE_CLOSE_TIME = '22:00';
 
 export interface ScheduleCalculationResult {
   isOpen: boolean;
@@ -151,8 +154,8 @@ export function checkStoreOpenStatus(
   schedule?: Partial<StoreOpeningSchedule>,
   now: Date = new Date()
 ): ScheduleCalculationResult {
-  const openTime = schedule?.openTime || '10:00';
-  const closeTime = schedule?.closeTime || '01:00';
+  const openTime = schedule?.openTime || DEFAULT_STORE_OPEN_TIME;
+  const closeTime = schedule?.closeTime || DEFAULT_STORE_CLOSE_TIME;
   const timezone = schedule?.timezone || 'Asia/Beirut';
   const daysOpenEn = schedule?.daysOpenEn || 'Monday – Sunday';
   const daysOpenAr = schedule?.daysOpenAr || 'الإثنين – الأحد';
@@ -263,11 +266,11 @@ export function checkStoreOpenStatus(
 }
 
 /**
- * Migrates any legacy 8:00 AM / 17-hour schedule strings persisted in storage to 10:00 AM – 1:00 AM.
+ * Migrates any legacy 8:00 AM / 01:00 AM / 15-hour / 17-hour schedule strings persisted in storage to 10:00 AM – 10:00 PM daily.
  */
 export function hasLegacyScheduleText(text?: string): boolean {
   if (!text) return false;
-  return /8:00|08:00|17\s*(hours?|hrs?|ساعة)|saida/i.test(text);
+  return /8:00|08:00|09:30|1:00\s*(AM|ص)|01:00|بعد منتصف الليل|1[57]\s*(hours?|hrs?|ساعة)|saida/i.test(text);
 }
 
 export function migrateOpeningSchedule(
@@ -277,6 +280,9 @@ export function migrateOpeningSchedule(
   if (!savedSchedule) return defaultSchedule;
 
   const isLegacyOpenTime = savedSchedule.openTime === '08:00' || savedSchedule.openTime === '8:00';
+  const isLegacyCloseTime =
+    (savedSchedule.closeTime === '01:00' || savedSchedule.closeTime === '1:00') &&
+    defaultSchedule.closeTime === DEFAULT_STORE_CLOSE_TIME;
   const hasLegacyMsg =
     hasLegacyScheduleText(savedSchedule.customMessageEn) ||
     hasLegacyScheduleText(savedSchedule.customMessageAr);
@@ -285,7 +291,7 @@ export function migrateOpeningSchedule(
     ...defaultSchedule,
     ...savedSchedule,
     openTime: isLegacyOpenTime ? defaultSchedule.openTime : (savedSchedule.openTime || defaultSchedule.openTime),
-    closeTime: savedSchedule.closeTime || defaultSchedule.closeTime,
+    closeTime: isLegacyCloseTime ? defaultSchedule.closeTime : (savedSchedule.closeTime || defaultSchedule.closeTime),
     customMessageEn: hasLegacyMsg
       ? defaultSchedule.customMessageEn
       : (savedSchedule.customMessageEn || defaultSchedule.customMessageEn),
@@ -293,4 +299,147 @@ export function migrateOpeningSchedule(
       ? defaultSchedule.customMessageAr
       : (savedSchedule.customMessageAr || defaultSchedule.customMessageAr),
   };
+}
+
+export interface StoreHoursWidgetViewModel {
+  isOpen: boolean;
+  statusTitle: string;
+  statusShortLabel: string;
+  countdownText: string;
+  hoursRangeText: string;
+  daysRangeText: string;
+  durationLabel: string;
+  lebanonTimeText: string;
+  openDisplay: string;
+  closeDisplay: string;
+  onlineOrdersLabel: string;
+  timezoneLabel: string;
+}
+
+export function resolveStoreHoursWidgetData(
+  schedule?: Partial<StoreOpeningSchedule>,
+  lang: 'en' | 'ar' = 'en',
+  now: Date = new Date()
+): StoreHoursWidgetViewModel {
+  const openTime = schedule?.openTime || DEFAULT_STORE_OPEN_TIME;
+  const closeTime = schedule?.closeTime || DEFAULT_STORE_CLOSE_TIME;
+  const normalized: Partial<StoreOpeningSchedule> = {
+    ...schedule,
+    openTime,
+    closeTime,
+    daysOpenEn: schedule?.daysOpenEn || 'Monday – Sunday',
+    daysOpenAr: schedule?.daysOpenAr || 'الإثنين – الأحد',
+    timezone: schedule?.timezone || 'Asia/Beirut',
+  };
+  const calc = checkStoreOpenStatus(normalized, now);
+  const openDisplay = formatTimeDisplay(openTime, lang);
+  const closeDisplay = formatTimeDisplay(closeTime, lang);
+  const hoursRangeText = `${openDisplay} – ${closeDisplay}`;
+  const isArabic = lang === 'ar';
+
+  return {
+    isOpen: calc.isOpen,
+    statusTitle: isArabic
+      ? calc.isOpen
+        ? 'مفتوح الآن • نستقبل طلباتكم واستفساراتكم'
+        : 'مغلق حالياً • العمل يومياً 10:00 ص – 10:00 م'
+      : calc.isOpen
+        ? 'Open Now • Store & Support Active'
+        : 'Closed Now • Open Daily 10:00 AM – 10:00 PM',
+    statusShortLabel: isArabic
+      ? calc.isOpen
+        ? 'مفتوح الآن'
+        : 'مغلق الآن'
+      : calc.isOpen
+        ? 'OPEN NOW'
+        : 'CLOSED NOW',
+    countdownText: isArabic ? calc.timeRemainingTextAr : calc.timeRemainingTextEn,
+    hoursRangeText,
+    daysRangeText: isArabic
+      ? `${normalized.daysOpenAr} (يومياً)`
+      : `${normalized.daysOpenEn} (Daily)`,
+    durationLabel: isArabic
+      ? `${calc.durationHours} ساعة يومياً`
+      : `${calc.durationHours} Hours Daily`,
+    lebanonTimeText: isArabic
+      ? `توقيت بيروت: ${calc.currentLebanonTimeFormatted}`
+      : `Beirut Time: ${calc.currentLebanonTimeFormatted}`,
+    openDisplay,
+    closeDisplay,
+    onlineOrdersLabel: isArabic
+      ? 'الطلبات أونلاين متاحة 24/7'
+      : 'Online Orders: 24/7',
+    timezoneLabel: normalized.timezone || 'Asia/Beirut',
+  };
+}
+
+export interface ResolvedHolidayHourRow {
+  id: string;
+  title: string;
+  hours: string;
+  statusTag: string;
+  isClosed: boolean;
+}
+
+export const DEFAULT_SPECIAL_HOLIDAY_HOURS: StoreHolidayHourEntry[] = [
+  {
+    id: 'public-holidays',
+    titleEn: 'Public & National Holidays',
+    titleAr: 'العطل الرسمية والوطنية',
+    hoursEn: '12:00 PM – 8:00 PM',
+    hoursAr: '12:00 م – 8:00 م',
+    statusTagEn: 'Holiday Hours',
+    statusTagAr: 'دوام العطل',
+    isClosed: false,
+  },
+  {
+    id: 'eve-holidays',
+    titleEn: "Christmas & New Year's Eve",
+    titleAr: 'عشية الميلاد ورأس السنة',
+    hoursEn: '10:00 AM – 6:00 PM',
+    hoursAr: '10:00 ص – 6:00 م',
+    statusTagEn: 'Early Close',
+    statusTagAr: 'إغلاق مبكر',
+    isClosed: false,
+  },
+  {
+    id: 'eid-day-1',
+    titleEn: 'Eid Al-Fitr & Eid Al-Adha (Day 1)',
+    titleAr: 'أول أيام عيد الفطر والأضحى',
+    hoursEn: 'Closed (Online 24/7)',
+    hoursAr: 'مغلق — أونلاين 24/7',
+    statusTagEn: 'Closed',
+    statusTagAr: 'مغلق',
+    isClosed: true,
+  },
+  {
+    id: 'eid-days-2-3',
+    titleEn: 'Eid Days 2–3 & Holiday Weekends',
+    titleAr: 'أيام العيد ٢–٣ وعطل نهاية الأسبوع',
+    hoursEn: '11:00 AM – 10:00 PM',
+    hoursAr: '11:00 ص – 10:00 م',
+    statusTagEn: 'Open',
+    statusTagAr: 'مفتوح',
+    isClosed: false,
+  },
+];
+
+export function resolveSpecialHolidayHours(
+  schedule?: Partial<StoreOpeningSchedule>,
+  lang: 'en' | 'ar' = 'en'
+): ResolvedHolidayHourRow[] {
+  const source =
+    Array.isArray(schedule?.holidayHours) && schedule.holidayHours.length > 0
+      ? schedule.holidayHours
+      : DEFAULT_SPECIAL_HOLIDAY_HOURS;
+
+  const isArabic = lang === 'ar';
+
+  return source.map((item) => ({
+    id: item.id,
+    title: isArabic ? item.titleAr : item.titleEn,
+    hours: isArabic ? item.hoursAr : item.hoursEn,
+    statusTag: isArabic ? item.statusTagAr : item.statusTagEn,
+    isClosed: Boolean(item.isClosed),
+  }));
 }

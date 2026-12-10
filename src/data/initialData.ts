@@ -1064,16 +1064,16 @@ export const INITIAL_STORE_SETTINGS: StoreSettings = {
   whatsapp: '96170773067', // formatted for wa.me link
   locationEn: 'Online Store — Based in Chouf • Delivery Available to All Lebanon',
   locationAr: 'متجر إلكتروني — مقره الشوف • التوصيل متاح لجميع مناطق لبنان',
-  openingHoursEn: 'Online Orders: 24/7 | Customer Support & Delivery: 10:00 AM – 1:00 AM',
-  openingHoursAr: 'الطلبات أونلاين: 24/7 | خدمة العملاء والشحن: 10:00 ص – 1:00 ص',
+  openingHoursEn: 'Monday – Sunday: 10:00 AM – 10:00 PM Daily',
+  openingHoursAr: 'الإثنين – الأحد: 10:00 ص – 10:00 م يومياً',
   openingSchedule: {
     openTime: '10:00',
-    closeTime: '01:00',
+    closeTime: '22:00',
     daysOpenEn: 'Monday – Sunday',
     daysOpenAr: 'الإثنين – الأحد',
     displayHours: true,
-    customMessageEn: 'OPEN EVERY DAY (10:00 AM – 1:00 AM)',
-    customMessageAr: 'مفتوح يومياً (10:00 ص – 1:00 ص)',
+    customMessageEn: 'OPEN EVERY DAY (10:00 AM – 10:00 PM)',
+    customMessageAr: 'مفتوح يومياً (10:00 ص – 10:00 م)',
     timezone: 'Asia/Beirut',
   },
   announcementBar: {

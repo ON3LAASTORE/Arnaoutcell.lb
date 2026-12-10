@@ -130,7 +130,7 @@
     height: auto;
   }
 
-  .dark body, html.dark body {
+  html.dark, .dark body, html.dark body {
     background-color: #0A0F1D;
     color: #F8FAFC;
   }
@@ -2051,3 +2051,89 @@
   }
 }
 
+/* Smooth Light / Dark Theme Switch Animations */
+@keyframes oaa-theme-radial-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-transition-x, 50vw) var(--theme-transition-y, 50vh));
+  }
+  to {
+    clip-path: circle(var(--theme-transition-r, 150vmax) at var(--theme-transition-x, 50vw) var(--theme-transition-y, 50vh));
+  }
+}
+
+@keyframes oaa-theme-icon-pop {
+  0% {
+    opacity: 0.35;
+    transform: rotate(-42deg) scale(0.68);
+  }
+  65% {
+    opacity: 1;
+    transform: rotate(8deg) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+::view-transition-image-pair(root) {
+  isolation: isolate;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: oaa-theme-radial-reveal 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.oaa-vt-active,
+html.oaa-vt-active *,
+html.oaa-vt-active *::before,
+html.oaa-vt-active *::after {
+  transition: none !important;
+}
+
+html.oaa-theme-transitioning,
+html.oaa-theme-transitioning *,
+html.oaa-theme-transitioning *::before,
+html.oaa-theme-transitioning *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 380ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transition-delay: 0ms !important;
+}
+
+.oaa-theme-icon-pop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  animation: oaa-theme-icon-pop 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  html,
+  body,
+  html.oaa-theme-transitioning,
+  html.oaa-theme-transitioning *,
+  html.oaa-theme-transitioning *::before,
+  html.oaa-theme-transitioning *::after,
+  .oaa-theme-icon-pop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

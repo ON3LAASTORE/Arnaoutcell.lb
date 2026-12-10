@@ -47,20 +47,21 @@ describe('footerContentHelpers', () => {
     assert.equal(arLinks.length, 6);
   });
 
-  it('returns structured physical store opening hours for Mon-Fri, Sat, and Sun', () => {
+  it('returns structured store opening hours for 10:00 AM – 10:00 PM daily in English and Arabic', () => {
     const enHours = getFooterOpeningHours('en');
     assert.deepEqual(enHours, [
-      { dayLabel: 'Mon - Fri', hoursLabel: '09:30 - 19:00' },
-      { dayLabel: 'Sat', hoursLabel: '09:30 - 18:00' },
+      { dayLabel: 'Monday – Sunday (Daily)', hoursLabel: '10:00 AM – 10:00 PM' },
+      { dayLabel: 'Support & Dispatch', hoursLabel: '10:00 AM – 10:00 PM' },
       {
-        dayLabel: 'Sun',
-        hoursLabel: 'Opened - Exclusively on Holidays',
+        dayLabel: 'Online Orders',
+        hoursLabel: '24/7 Available',
         isSpecial: true,
       },
     ]);
 
     const arHours = getFooterOpeningHours('ar');
     assert.equal(arHours.length, 3);
-    assert.equal(arHours[0].hoursLabel, '09:30 - 19:00');
+    assert.equal(arHours[0].hoursLabel, '10:00 ص – 10:00 م');
+    assert.equal(arHours[2].isSpecial, true);
   });
 });

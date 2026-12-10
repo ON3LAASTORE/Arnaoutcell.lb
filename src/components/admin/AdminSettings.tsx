@@ -96,22 +96,22 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
   // Store Schedule & Opening Hours
   const initialSchedule: StoreOpeningSchedule = storeSettings.openingSchedule || {
     openTime: '10:00',
-    closeTime: '01:00',
+    closeTime: '22:00',
     daysOpenEn: 'Monday – Sunday',
     daysOpenAr: 'الإثنين – الأحد',
     displayHours: true,
-    customMessageEn: 'OPEN EVERY DAY — 15 HOURS DAILY',
-    customMessageAr: 'مفتوح يومياً — 15 ساعة يومياً',
+    customMessageEn: 'OPEN EVERY DAY — 12 HOURS DAILY',
+    customMessageAr: 'مفتوح يومياً — 12 ساعة يومياً',
     timezone: 'Asia/Beirut',
   };
 
   const [openTime, setOpenTime] = useState(initialSchedule.openTime || '10:00');
-  const [closeTime, setCloseTime] = useState(initialSchedule.closeTime || '01:00');
+  const [closeTime, setCloseTime] = useState(initialSchedule.closeTime || '22:00');
   const [daysOpenEn, setDaysOpenEn] = useState(initialSchedule.daysOpenEn || 'Monday – Sunday');
   const [daysOpenAr, setDaysOpenAr] = useState(initialSchedule.daysOpenAr || 'الإثنين – الأحد');
   const [displayHours, setDisplayHours] = useState(initialSchedule.displayHours ?? true);
-  const [customMessageEn, setCustomMessageEn] = useState(initialSchedule.customMessageEn || 'OPEN EVERY DAY (10:00 AM – 1:00 AM)');
-  const [customMessageAr, setCustomMessageAr] = useState(initialSchedule.customMessageAr || 'مفتوح يومياً (10:00 ص – 1:00 ص)');
+  const [customMessageEn, setCustomMessageEn] = useState(initialSchedule.customMessageEn || 'OPEN EVERY DAY (10:00 AM – 10:00 PM)');
+  const [customMessageAr, setCustomMessageAr] = useState(initialSchedule.customMessageAr || 'مفتوح يومياً (10:00 ص – 10:00 م)');
   const [timezone, setTimezone] = useState(initialSchedule.timezone || 'Asia/Beirut');
 
   // General Store Info State
@@ -277,8 +277,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
       whatsapp: whatsapp.trim(),
       locationEn: locationEn.trim(),
       locationAr: locationAr.trim(),
-      openingHoursEn: formattedEn || 'Monday – Sunday: 10:00 AM – 1:00 AM',
-      openingHoursAr: formattedAr || 'الإثنين – الأحد: 10:00 ص – 1:00 ص',
+      openingHoursEn: formattedEn || 'Monday – Sunday: 10:00 AM – 10:00 PM',
+      openingHoursAr: formattedAr || 'الإثنين – الأحد: 10:00 ص – 10:00 م',
       openingSchedule: newOpeningSchedule,
       deliveryZones: zones,
     };
@@ -426,8 +426,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
           </h1>
           <p className="text-xs text-[#64748B] mt-1">
             {lang === 'ar'
-              ? 'إدارة شعار المحل، الاسم الرسمي، أوقات العمل اليومية (10:00 ص – 1:00 ص)، وكلمات المرور المشفرة.'
-              : 'Upload and manage your store logo, official display name, daily opening schedule (10:00 AM – 1:00 AM), and security.'}
+              ? 'إدارة شعار المحل، الاسم الرسمي، أوقات العمل اليومية (10:00 ص – 10:00 م)، وكلمات المرور المشفرة.'
+              : 'Upload and manage your store logo, official display name, daily opening schedule (10:00 AM – 10:00 PM), and security.'}
           </p>
         </div>
 
@@ -749,12 +749,12 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
               <div>
                 <h3 className="font-bold text-[#172033] text-base flex items-center gap-2">
                   <Clock className="w-5 h-5 text-[#007AFF]" />
-                  <span>{lang === 'ar' ? 'ساعات العمل والجدول الزمني (Store Opening Hours)' : 'Store Opening Schedule (10:00 AM – 1:00 AM)'}</span>
+                  <span>{lang === 'ar' ? 'ساعات العمل والجدول الزمني (Store Opening Hours)' : 'Store Opening Schedule (10:00 AM – 10:00 PM)'}</span>
                 </h3>
                 <p className="text-xs text-[#64748B] mt-0.5">
                   {lang === 'ar'
-                    ? 'جدول العمل: الإثنين – الأحد من 10:00 صباحاً حتى 1:00 فجراً (15 ساعة متواصلة يومياً مع دعم منتصف الليل).'
-                    : 'Configured schedule: Monday – Sunday: 10:00 AM – 1:00 AM (15 continuous daily operating hours).'}
+                    ? 'جدول العمل: الإثنين – الأحد من 10:00 صباحاً حتى 10:00 مساءً (12 ساعة متواصلة يومياً).'
+                    : 'Configured schedule: Monday – Sunday: 10:00 AM – 10:00 PM (12 continuous daily operating hours).'}
                 </p>
               </div>
 
@@ -817,7 +817,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
               {/* Closing Time */}
               <div>
                 <label className="text-xs text-[#172033] font-semibold block mb-1">
-                  {lang === 'ar' ? 'وقت الإغلاق (Closing Time)' : 'Closing Time (e.g. 01:00 = 1:00 AM next day)'}
+                  {lang === 'ar' ? 'وقت الإغلاق (Closing Time)' : 'Closing Time (e.g. 22:00 = 10:00 PM)'}
                   <span className="text-[#007AFF] ml-1">*</span>
                 </label>
                 <input
@@ -826,7 +826,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
                   value={closeTime}
                   onChange={(e) => setCloseTime(e.target.value)}
                   className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] font-mono font-bold focus:outline-none focus:border-[#007AFF]"
-                  placeholder="01:00"
+                  placeholder="22:00"
                 />
               </div>
 
@@ -868,7 +868,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
                   value={customMessageEn}
                   onChange={(e) => setCustomMessageEn(e.target.value)}
                   className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
-                  placeholder="OPEN EVERY DAY (10:00 AM – 1:00 AM)"
+                  placeholder="OPEN EVERY DAY (10:00 AM – 10:00 PM)"
                 />
               </div>
 
@@ -882,7 +882,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onNavigateTab }) =
                   value={customMessageAr}
                   onChange={(e) => setCustomMessageAr(e.target.value)}
                   className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
-                  placeholder="مفتوح يومياً (10:00 ص – 1:00 ص)"
+                  placeholder="مفتوح يومياً (10:00 ص – 10:00 م)"
                 />
               </div>
             </div>

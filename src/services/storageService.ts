@@ -1228,7 +1228,7 @@ export function saveStoreSettings(
       category: 'settings',
       severity: 'info',
       target: settings.storeName || 'ON ALAA STORE',
-      details: `Phone: ${settings.phone || '—'} • Hours: ${settings.openingSchedule?.openTime || '10:00'}–${settings.openingSchedule?.closeTime || '01:00'} • Zones: ${settings.deliveryZones?.length || 0}`,
+      details: `Phone: ${settings.phone || '—'} • Hours: ${settings.openingSchedule?.openTime || '10:00'}–${settings.openingSchedule?.closeTime || '22:00'} • Zones: ${settings.deliveryZones?.length || 0}`,
     }).catch(() => {});
   }
 

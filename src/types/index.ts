@@ -261,15 +261,27 @@ export interface DeliveryZone {
   estimatedDays: string;
 }
 
+export interface StoreHolidayHourEntry {
+  id: string;
+  titleEn: string;
+  titleAr: string;
+  hoursEn: string;
+  hoursAr: string;
+  statusTagEn: string;
+  statusTagAr: string;
+  isClosed?: boolean;
+}
+
 export interface StoreOpeningSchedule {
   openTime: string; // e.g. "10:00"
-  closeTime: string; // e.g. "01:00"
+  closeTime: string; // e.g. "22:00"
   daysOpenEn: string; // e.g. "Monday – Sunday"
   daysOpenAr: string; // e.g. "الإثنين – الأحد"
   displayHours: boolean;
-  customMessageEn: string; // e.g. "OPEN EVERY DAY — 15 HOURS DAILY"
-  customMessageAr: string; // e.g. "مفتوح يومياً — 15 ساعة يومياً"
+  customMessageEn: string; // e.g. "OPEN EVERY DAY (10:00 AM – 10:00 PM)"
+  customMessageAr: string; // e.g. "مفتوح يومياً (10:00 ص – 10:00 م)"
   timezone: string; // e.g. "Asia/Beirut"
+  holidayHours?: StoreHolidayHourEntry[];
 }
 
 export interface StoreSettings {
