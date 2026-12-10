@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { ShopProvider, useShop } from './context/ShopContext';
 import { AdminProvider } from './context/AdminContext';
 import { AnnouncementBar } from './components/AnnouncementBar';
@@ -274,6 +275,7 @@ export default function App() {
       <AdminProvider>
         <AppContent />
         <PermissionDeniedModal />
+        <Analytics />
       </AdminProvider>
     </ShopProvider>
   );
