@@ -4,6 +4,7 @@ import { AdminProvider } from './context/AdminContext';
 import { AnnouncementBar } from './components/AnnouncementBar';
 import { Navbar } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
+import { SpecialOffersColumn } from './components/SpecialOffersColumn';
 import { SEOHead } from './components/SEOHead';
 import { DeferredSection } from './components/DeferredSection';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
@@ -51,12 +52,12 @@ const SnowfallOverlay = safeLazy(
   'SnowfallOverlay',
   { fallbackComponent: EmptySnowfallFallback }
 );
-const SpecialOffersColumn = safeLazy(
-  () => import('./components/SpecialOffersColumn'),
-  'SpecialOffersColumn'
-);
 const AdminPage = safeLazy(() => import('./pages/AdminPage'), 'AdminPage');
 const ProductsPage = safeLazy(() => import('./pages/ProductsPage'), 'ProductsPage');
+const Phone3DShowcasePage = safeLazy(
+  () => import('./pages/Phone3DShowcasePage'),
+  'Phone3DShowcasePage'
+);
 const ProductDetailPage = safeLazy(
   () => import('./pages/ProductDetailPage'),
   'ProductDetailPage'
@@ -219,6 +220,7 @@ const AppContent: React.FC = () => {
           <ChunkErrorBoundary resetKey={currentView} label={`route-${currentView}`}>
             <React.Suspense fallback={<FastSpinner />}>
               {currentView === 'products' && <ProductsPage />}
+              {currentView === '3d-showcase' && <Phone3DShowcasePage />}
               {currentView === 'product-detail' && <ProductDetailPage />}
               {currentView === 'categories' && <CategoriesPage />}
               {currentView === 'brands' && <BrandsPage />}

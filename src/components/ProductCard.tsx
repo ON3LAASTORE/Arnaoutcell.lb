@@ -26,6 +26,7 @@ import { NotifyMeControl } from './NotifyMeControl';
 import { buildProductImageCandidates } from '../utils/localAssetRecovery';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 
+
 interface ProductCardProps {
   product: Product;
   layout?: 'grid' | 'column' | 'horizontal';

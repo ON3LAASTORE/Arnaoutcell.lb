@@ -14,6 +14,7 @@ import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 import { resolveCatalogProductAliasId } from '../utils/catalogMergeHelpers';
 
+
 export const ProductDetailPage: React.FC = () => {
   const {
     lang,
@@ -289,31 +290,33 @@ export const ProductDetailPage: React.FC = () => {
   return (
     <div className="py-8 md:py-12 bg-[#FFFFFF] dark:bg-[#0B1120] min-h-[100dvh] w-full transition-colors duration-200">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Clean Minimal Breadcrumb */}
-        <nav
-          aria-label="Breadcrumb"
-          className="flex items-center gap-2 text-xs text-[#64748B] dark:text-slate-400 mb-8 overflow-x-auto whitespace-nowrap pb-1"
-        >
-          <button
-            type="button"
-            onClick={() => setCurrentView('home')}
-            className="hover:text-[#0A0F2C] dark:hover:text-white cursor-pointer transition-colors"
+        {/* Clean Minimal Breadcrumb + 3D Stage Shortcut for Mobile Phones */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-2 text-xs text-[#64748B] dark:text-slate-400 overflow-x-auto whitespace-nowrap pb-1"
           >
-            {lang === 'ar' ? 'الرئيسية' : 'Home'}
-          </button>
-          <span aria-hidden="true">/</span>
-          <button
-            type="button"
-            onClick={handleCategoryNavigation}
-            className="hover:text-[#0A0F2C] dark:hover:text-white cursor-pointer transition-colors"
-          >
-            {product.category}
-          </button>
-          <span aria-hidden="true">/</span>
-          <span className="text-[#0A0F2C] dark:text-slate-200 font-semibold truncate max-w-xs">
-            {product.brand}
-          </span>
-        </nav>
+            <button
+              type="button"
+              onClick={() => setCurrentView('home')}
+              className="hover:text-[#0A0F2C] dark:hover:text-white cursor-pointer transition-colors"
+            >
+              {lang === 'ar' ? 'الرئيسية' : 'Home'}
+            </button>
+            <span aria-hidden="true">/</span>
+            <button
+              type="button"
+              onClick={handleCategoryNavigation}
+              className="hover:text-[#0A0F2C] dark:hover:text-white cursor-pointer transition-colors"
+            >
+              {product.category}
+            </button>
+            <span aria-hidden="true">/</span>
+            <span className="text-[#0A0F2C] dark:text-slate-200 font-semibold truncate max-w-xs">
+              {product.brand}
+            </span>
+          </nav>
+        </div>
 
         {/* Above-the-Fold Clean Minimalist Luxury Product Showcase */}
         <ProductLuxuryShowcase

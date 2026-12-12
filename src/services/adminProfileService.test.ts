@@ -95,5 +95,12 @@ test('buildAdminUserFromFirebaseUser resolves Alaa as super_admin with full_stoc
   assert.equal(resolvedAdminWithoutDoc.role, 'super_admin');
   assert.equal(resolvedAdminWithoutDoc.permissions?.includes('full_stock'), true);
   assert.equal(resolvedAdminWithoutDoc.permissions?.includes('full_admin'), true);
+
+  const randomCustomerFb = makeMockFirebaseUser({
+    uid: 'uid-random-customer',
+    email: 'customer@example.com',
+    displayName: 'Random Shopper',
+  });
+  assert.equal(buildAdminUserFromFirebaseUser(randomCustomerFb, null), null);
 });
 

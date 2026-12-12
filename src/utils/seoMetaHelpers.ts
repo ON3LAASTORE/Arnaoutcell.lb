@@ -167,6 +167,7 @@ const KNOWN_POLICY_VIEWS = new Set([
 
 const KNOWN_DIRECT_PATH_VIEWS = new Set([
   'products',
+  '3d-showcase',
   'categories',
   'brands',
   'offers',
@@ -366,7 +367,10 @@ export function parseDynamicNavigationLocation(locationLike: {
     sharedWishlist.fallbackItemIds.length > 0 ? sharedWishlist.fallbackItemIds.join(',') : null;
 
   const rawSegment = normalizedPath.replace(/^\//, '').toLowerCase();
-  const singleSegment = rawSegment === 'policy-shipping' ? 'policy-delivery' : rawSegment;
+  const singleSegment =
+    rawSegment === 'policy-shipping' || rawSegment === 'policies'
+      ? 'policy-delivery'
+      : rawSegment;
   if (
     KNOWN_DIRECT_PATH_VIEWS.has(singleSegment) ||
     KNOWN_POLICY_VIEWS.has(singleSegment)
@@ -1059,13 +1063,26 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
       canonicalUrl = `${cleanOrigin}/videos`;
       break;
 
+    case '3d-showcase':
+      pageTitle =
+        params.lang === 'ar'
+          ? `استوديو استعراض الهواتف ثلاثي الأبعاد 3D | ${storeName}`
+          : `Interactive 3D Mobile Phones Showcase | ${storeName}`;
+      metaDescription = truncateMetaDescription(
+        params.lang === 'ar'
+          ? `استكشف أحدث الهواتف الذكية بتقنية ثلاثية الأبعاد 3D في ${storeName} مع مقارنة الألوان والأسعار المباشرة بالدولار والليرة وتوصيل لجميع لبنان.`
+          : `Inspect live Mobile Phones in interactive 3D at ${storeName} — switch colors, storage capacities, and order with fast delivery across Lebanon.`
+      );
+      canonicalUrl = `${cleanOrigin}/3d-showcase`;
+      break;
+
     case 'services':
       pageTitle =
         params.lang === 'ar'
           ? `خدمات Touch وAlfa وWhish Money | ${storeName}`
           : `Touch Telecom & Whish Money Hub | ${storeName}`;
       metaDescription = truncateMetaDescription(
-        `Official telecom and Whish Money support at ${storeName} (Chouf): Touch & Alfa line renewal and digital wallet help open 10:00 AM – 1:00 AM.`
+        `Official telecom and Whish Money support at ${storeName} (Chouf): Touch & Alfa line renewal and digital wallet help open 10:00 AM – 10:00 PM.`
       );
       canonicalUrl = `${cleanOrigin}/services`;
       break;
@@ -1116,7 +1133,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
     case 'contact':
       pageTitle = `Contact Online Store (Chouf) | ${storeName} (70 773 067)`;
       metaDescription = truncateMetaDescription(
-        `Contact ${storeName} in Chouf for Lebanon-wide tech delivery. Open 10:00 AM – 1:00 AM daily. Call or WhatsApp 70 773 067.`
+        `Contact ${storeName} in Chouf for Lebanon-wide tech delivery. Open 10:00 AM – 10:00 PM daily. Call or WhatsApp 70 773 067.`
       );
       canonicalUrl = `${cleanOrigin}/contact`;
       break;

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { useAdmin } from '../context/AdminContext';
 import { useShop } from '../context/ShopContext';
 import { AdminLogin } from '../components/admin/AdminLogin';
@@ -6,7 +7,8 @@ import { AdminLayout } from '../components/admin/AdminLayout';
 import { AdminOverview } from '../components/admin/AdminOverview';
 import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 import { safeLazy } from '../utils/lazyImportHelpers';
-import { auth } from '../firebase';
+import { resolveAdminRouteGate } from '../utils/firebaseAuthHelpers';
+import { firebaseApp } from '../firebase';
 import { saveCategories, saveProducts } from '../services/storageService';
 import {
   seedInitialProductsToCloud,
@@ -36,6 +38,8 @@ const AdminCustomers = safeLazy(() => import('../components/admin/AdminCustomers
 const AdminActivityLog = safeLazy(() => import('../components/admin/AdminActivityLog'), 'AdminActivityLog');
 const AdminSettings = safeLazy(() => import('../components/admin/AdminSettings'), 'AdminSettings');
 
+const auth = getAuth(firebaseApp);
+
 const AdminTabSpinner: React.FC = () => (
   <div className="flex items-center justify-center min-h-[40vh] w-full">
     <div className="w-8 h-8 rounded-full border-3 border-[#007AFF] border-t-transparent animate-spin" />
@@ -47,22 +51,37 @@ export const AdminPage: React.FC = () => {
   const { refreshData } = useShop();
   const [activeTab, setActiveTab] = useState('overview');
   const [targetProductId, setTargetProductId] = useState<string | undefined>(undefined);
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUserActive, setFirebaseUserActive] = useState<boolean>(() => Boolean(auth.currentUser));
+
+  // Route guard using Firebase Auth state listener: redirects/gates unauthenticated users to Login Portal
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseUserActive(Boolean(fbUser));
+      setAuthReady(true);
+      if (!fbUser) {
+        setActiveTab('overview');
+        setTargetProductId(undefined);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const fullyAuthenticated = isAuthenticated && firebaseUserActive;
 
   const canSeedProducts =
-    isAuthenticated &&
-    Boolean(auth.currentUser) &&
+    fullyAuthenticated &&
     hasRole(['super_admin']) &&
     hasPermission('full_stock');
   const canSeedCategories =
-    isAuthenticated &&
-    Boolean(auth.currentUser) &&
+    fullyAuthenticated &&
     (hasRole(['super_admin', 'product_manager']) ||
       hasPermission(['full_stock', 'manage_categories']));
 
   // Isolated Admin real-time sync: only runs while Admin Dashboard is mounted & authenticated,
   // preserving storefront read quota and cleanly unsubscribing on unmount.
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!fullyAuthenticated) return;
 
     const unsubscribeProducts = subscribeToLiveProducts(
       (liveProducts) => {
@@ -96,7 +115,7 @@ export const AdminPage: React.FC = () => {
       unsubscribeProducts();
       unsubscribeCategories();
     };
-  }, [isAuthenticated, canSeedProducts, canSeedCategories, refreshData]);
+  }, [fullyAuthenticated, canSeedProducts, canSeedCategories, refreshData]);
 
   const handleShareProduct = (productId: string) => {
     setTargetProductId(productId);
@@ -151,11 +170,13 @@ export const AdminPage: React.FC = () => {
     setActiveTab(tab);
   };
 
-  if (!isAuthenticated && loading) {
+  const routeGate = resolveAdminRouteGate(fullyAuthenticated, loading || !authReady);
+
+  if (routeGate === 'loading') {
     return <AdminTabSpinner />;
   }
 
-  if (!isAuthenticated) {
+  if (routeGate === 'login') {
     return <AdminLogin />;
   }
 

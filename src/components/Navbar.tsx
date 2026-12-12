@@ -269,6 +269,20 @@ export const Navbar: React.FC = () => {
                             </button>
                           </div>
                           <div className="grid grid-cols-1 gap-0.5 max-h-80 overflow-y-auto">
+                            <button
+                              type="button"
+                              data-testid="nav-3d-showcase-link"
+                              onClick={() => {
+                                setCurrentView('3d-showcase');
+                                setCategoriesDropdownOpen(false);
+                              }}
+                              className="w-full text-left rtl:text-right px-3 py-2 rounded-lg text-[13px] font-semibold text-[#38BDF8] bg-[#007AFF]/10 hover:bg-[#007AFF]/20 transition-colors cursor-pointer flex items-center justify-between mb-1"
+                            >
+                              <span className="truncate">
+                                {isArabic ? 'استوديو الهواتف 3D التفاعلي' : '3D Mobile Phones Showcase'}
+                              </span>
+                              <span className="text-[11px] font-mono">3D →</span>
+                            </button>
                             {categories.slice(0, 10).map((cat) => (
                               <button
                                 key={cat.id}

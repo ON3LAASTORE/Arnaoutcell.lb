@@ -1,115 +1,45 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 import { HeroSection } from '../components/HeroSection';
+import { SpecialOffersColumn } from '../components/SpecialOffersColumn';
+import { CategoryGrid } from '../components/CategoryGrid';
+import { BrandCarousel } from '../components/BrandCarousel';
+import { RecentlyViewedSection } from '../components/RecentlyViewedSection';
+import { VideoShowcase } from '../components/VideoShowcase';
+import { ServiceSection } from '../components/ServiceSection';
+import { CustomerTrust } from '../components/CustomerTrust';
+import { TestimonialsSlider } from '../components/TestimonialsSlider';
+import { StoreLocatorSection } from '../components/StoreLocatorSection';
 import { DeferredSection } from '../components/DeferredSection';
-import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
-import { ReactBitsBackground } from '../components/animations/ReactBitsBackground';
-import { safeLazy } from '../utils/lazyImportHelpers';
-import { useShop } from '../context/ShopContext';
-
-// Lazy-load all below-the-fold sections so initial page load only parses & hydrates the above-the-fold LCP shell
-const SpecialOffersColumn = safeLazy(
-  () => import('../components/SpecialOffersColumn'),
-  'SpecialOffersColumn'
-);
-const RecentlyViewedSection = safeLazy(
-  () => import('../components/RecentlyViewedSection'),
-  'RecentlyViewedSection'
-);
-const CategoryGrid = safeLazy(() => import('../components/CategoryGrid'), 'CategoryGrid');
-const BrandCarousel = safeLazy(() => import('../components/BrandCarousel'), 'BrandCarousel');
-const VideoShowcase = safeLazy(() => import('../components/VideoShowcase'), 'VideoShowcase');
-const TestimonialsSlider = safeLazy(
-  () => import('../components/TestimonialsSlider'),
-  'TestimonialsSlider'
-);
-const StoreLocatorSection = safeLazy(
-  () => import('../components/StoreLocatorSection'),
-  'StoreLocatorSection'
-);
-const ServiceSection = safeLazy(() => import('../components/ServiceSection'), 'ServiceSection');
-const CustomerTrust = safeLazy(() => import('../components/CustomerTrust'), 'CustomerTrust');
-
-const OffersSkeleton: React.FC = () => (
-  <div
-    aria-hidden="true"
-    className="min-h-[3980px] py-14 md:py-20 bg-[#F5F8FC] dark:bg-[#070C16] border-b border-[#DCE5F0] dark:border-[#1E293B]"
-  >
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 animate-pulse space-y-8">
-      <div className="h-10 w-72 rounded-xl bg-[#EAF3FF] dark:bg-[#111A2E]" />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-80 rounded-2xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B]"
-          />
-        ))}
-      </div>
-    </div>
-  </div>
-);
 
 export const HomePage: React.FC = () => {
-  const {
-    categories,
-    products,
-    categoriesLoading,
-    categoriesError,
-    refreshCategories,
-    selectCategory,
-  } = useShop();
-
-  const handleRetryCategories = useCallback(() => {
-    void refreshCategories(true);
-  }, [refreshCategories]);
-
   return (
-    <ReactBitsBackground variant="combined" className="min-h-[100dvh]">
+    <div className="min-h-[100dvh] w-full">
       <HeroSection />
-
-      <ChunkErrorBoundary label="special-offers">
-        <React.Suspense fallback={<OffersSkeleton />}>
-          <SpecialOffersColumn />
-        </React.Suspense>
-      </ChunkErrorBoundary>
-
-      <DeferredSection minHeight={355}>
-        <RecentlyViewedSection />
+      <SpecialOffersColumn />
+      <DeferredSection minHeight={640} rootMargin="900px 0px" sectionId="deferred-categories">
+        <CategoryGrid />
       </DeferredSection>
-
-      <DeferredSection minHeight={1060}>
-        <CategoryGrid
-          categories={categories}
-          products={products}
-          isLoading={categoriesLoading && categories.length === 0}
-          error={categoriesError}
-          onRetry={handleRetryCategories}
-          onSelectCategory={selectCategory}
-        />
-      </DeferredSection>
-
-      <DeferredSection minHeight={827}>
+      <DeferredSection minHeight={480} rootMargin="900px 0px" sectionId="deferred-brands">
         <BrandCarousel />
       </DeferredSection>
-
-      <DeferredSection minHeight={763}>
+      <DeferredSection minHeight={360} rootMargin="900px 0px" sectionId="deferred-recently-viewed">
+        <RecentlyViewedSection />
+      </DeferredSection>
+      <DeferredSection minHeight={480} rootMargin="900px 0px" sectionId="deferred-videos">
         <VideoShowcase />
       </DeferredSection>
-
-      <DeferredSection minHeight={761}>
-        <TestimonialsSlider />
-      </DeferredSection>
-
-      <DeferredSection minHeight={1134}>
-        <StoreLocatorSection />
-      </DeferredSection>
-
-      <DeferredSection minHeight={936}>
+      <DeferredSection minHeight={460} rootMargin="900px 0px" sectionId="deferred-services">
         <ServiceSection />
       </DeferredSection>
-
-      <DeferredSection minHeight={623}>
+      <DeferredSection minHeight={420} rootMargin="900px 0px" sectionId="deferred-trust">
         <CustomerTrust />
       </DeferredSection>
-    </ReactBitsBackground>
+      <DeferredSection minHeight={440} rootMargin="900px 0px" sectionId="deferred-testimonials">
+        <TestimonialsSlider />
+      </DeferredSection>
+      <DeferredSection minHeight={520} rootMargin="900px 0px" sectionId="deferred-locator">
+        <StoreLocatorSection />
+      </DeferredSection>
+    </div>
   );
 };

@@ -12,6 +12,7 @@ import {
 import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
+  markFirestoreQuotaExceeded,
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 
@@ -227,6 +228,7 @@ export async function subscribeToPriceDropAlert(
     }
 
     if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreQuotaExceeded({ storage: deps.storage });
       console.warn('Firestore price drop alert blocked by quota limit:', err);
       return {
         success: false,

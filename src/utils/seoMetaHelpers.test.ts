@@ -305,4 +305,25 @@ test('parseDynamicNavigationLocation and buildRouteSeoMetadata resolve /policy-w
 
   const shippingParsed = parseDynamicNavigationLocation({ pathname: '/policy-shipping' });
   assert.equal(shippingParsed.view, 'policy-delivery');
+
+  const policiesIndexParsed = parseDynamicNavigationLocation({ pathname: '/policies' });
+  assert.equal(policiesIndexParsed.view, 'policy-delivery');
+
+  const showcaseParsed = parseDynamicNavigationLocation({ pathname: '/3d-showcase' });
+  assert.equal(showcaseParsed.view, '3d-showcase');
+  assert.equal(buildDynamicNavigationPath({ currentView: '3d-showcase' }), '/3d-showcase');
+  const showcaseSeo = buildRouteSeoMetadata({
+    currentView: '3d-showcase',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(showcaseSeo.canonicalUrl, `${origin}/3d-showcase`);
+  assert.equal(showcaseSeo.robots, 'index, follow');
+  assert.match(showcaseSeo.pageTitle, /3D Mobile Phones Showcase/i);
 });
+

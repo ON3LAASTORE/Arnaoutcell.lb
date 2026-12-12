@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogProducts } from './catalogMergeHelpers';
+import { mergeCatalogProducts, mergeSupplementalStoredProducts } from './catalogMergeHelpers';
 import type { Product } from '../types';
 
 function makeProduct(id: string, overrides: Partial<Product> = {}): Product {
@@ -181,4 +181,37 @@ test('mergeCatalogProducts merges recovered media into live cloud record without
     merged[0].colorImages?.Black,
     '/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg'
   );
+});
+
+test('mergeSupplementalStoredProducts merges non-deleted server overlay and cached items while keeping existing local stock', () => {
+  const result = mergeSupplementalStoredProducts({
+    storedProducts: [
+      makeProduct('seed-1', { stock: 4 }),
+      makeProduct('deleted-local', { stock: 2 }),
+    ],
+    cachedProducts: [makeProduct('cloud-cached-1', { stock: 7 })],
+    serverRecords: [
+      {
+        product: makeProduct('prod-overlay-1', { stock: 15 }),
+        updatedAtMs: 9000,
+        syncedToFirestore: false,
+      },
+      {
+        product: makeProduct('seed-1', { stock: 99 }),
+        updatedAtMs: 5000,
+        syncedToFirestore: false,
+      },
+    ],
+    initialProducts: [makeProduct('seed-1', { stock: 10 }), makeProduct('seed-2', { stock: 6 })],
+    deletedIds: ['deleted-local'],
+  });
+
+  assert.equal(result.changed, true);
+  assert.deepEqual(
+    result.products.map((p) => p.id),
+    ['prod-overlay-1', 'seed-1', 'cloud-cached-1', 'seed-2']
+  );
+  // Preserves deducted stock in storedProducts rather than clobbering with server/initial seed
+  assert.equal(result.products.find((p) => p.id === 'seed-1')?.stock, 4);
+  assert.equal(result.products.find((p) => p.id === 'prod-overlay-1')?.stock, 15);
 });

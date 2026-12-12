@@ -228,12 +228,12 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       try {
         const saved = localStorage.getItem(THEME_STORAGE_KEY);
         if (saved) return saved === 'dark';
-        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        return true;
       } catch {
-        return false;
+        return true;
       }
     }
-    return false;
+    return true;
   });
   const [isSwitchingTheme, setIsSwitchingTheme] = useState<boolean>(false);
   const isDarkModeRef = useRef<boolean>(isDarkMode);
@@ -658,6 +658,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (hydrated.changed) {
           setProducts(hydrated.products);
           setOffers(deriveSpecialOfferProducts(hydrated.products));
+          saveProducts(hydrated.products);
         }
         return initializeStorefrontData();
       })
@@ -666,7 +667,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (snapshot.products.length > 0) {
           setProducts(snapshot.products);
           setOffers(snapshot.offers);
-          if (!snapshot.fromCache) {
+          if (!snapshot.fromCache || snapshot.products.length !== bootProducts.length) {
             saveProducts(snapshot.products);
           }
         }
@@ -1116,7 +1117,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   );
 
   const submitOrder = (orderData: Omit<Order, 'id' | 'orderDate' | 'statusHistory'>): Order => {
-    const order = createOrderStorage(orderData);
+    const order = createOrderStorage(orderData, products);
     setLastCompletedOrder(order);
     clearCart();
     refreshData(); // Refresh product stocks

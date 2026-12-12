@@ -880,11 +880,13 @@ async function startServer() {
       const projectId = resolveFirebaseProjectId();
       const claims = await verifyFirebaseAdminIdToken(idToken, projectId);
       const claimEmail = claims?.email?.toLowerCase();
+      const configuredAdminEmail = process.env.VITE_ADMIN_EMAIL?.trim().toLowerCase();
       const isAuthorizedFirebaseAdmin =
         claimEmail === 'optimatech.lb@gmail.com' ||
         claimEmail === 'alaa@onalaastore.com' ||
         claimEmail === 'admin@arnaoutcell.com' ||
-        claimEmail === 'admin@onalaastore.com';
+        claimEmail === 'admin@onalaastore.com' ||
+        (Boolean(configuredAdminEmail) && claimEmail === configuredAdminEmail);
 
       if (!claims || !isAuthorizedFirebaseAdmin) {
         res.status(403).json({ success: false, error: 'Unauthorized Firebase administrator account.' });
@@ -905,7 +907,7 @@ async function startServer() {
         token,
         email: claims.email,
         role: 'super_admin',
-        ...(claimEmail === 'alaa@onalaastore.com'
+        ...(claimEmail === 'alaa@onalaastore.com' || (Boolean(configuredAdminEmail) && claimEmail === configuredAdminEmail)
           ? {
               user: {
                 id: claims.sub || 'admin-alaa',

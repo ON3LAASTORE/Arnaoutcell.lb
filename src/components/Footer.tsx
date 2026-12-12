@@ -165,6 +165,17 @@ export const Footer: React.FC = () => {
           <div className="flex items-center gap-4">
             <button
               type="button"
+              data-testid="footer-3d-showcase-btn"
+              onClick={() => handleNavigate('3d-showcase')}
+              className="text-[#38BDF8] hover:text-white font-medium transition-colors cursor-pointer"
+            >
+              {isArabic ? 'استوديو الهواتف 3D' : '3D Phones Studio'}
+            </button>
+            <span aria-hidden="true" className="text-white/20">
+              |
+            </span>
+            <button
+              type="button"
               onClick={() => handleNavigate('track-order')}
               className="text-[#CBD5E1] hover:text-white transition-colors cursor-pointer"
             >

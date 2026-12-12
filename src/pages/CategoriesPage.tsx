@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useShop } from '../context/ShopContext';
-import { Layers, Search, ArrowRight } from 'lucide-react';
+import { Layers, Search, ArrowRight, Box } from 'lucide-react';
 
 export const CategoriesPage: React.FC = () => {
-  const { lang, categories, selectCategory, products } = useShop();
+  const { lang, categories, selectCategory, setCurrentView, products } = useShop();
   const [search, setSearch] = useState('');
 
   const filtered = categories.filter(
@@ -43,6 +43,34 @@ export const CategoriesPage: React.FC = () => {
             />
           </div>
         </div>
+
+        {/* Interactive Mobile Phones 3D Showcase Spotlight */}
+        <button
+          type="button"
+          data-testid="categories-3d-showcase-cta"
+          onClick={() => setCurrentView('3d-showcase')}
+          className="w-full mb-8 p-5 rounded-2xl bg-[#0B1120] border border-[#1E293B] hover:border-[#38BDF8] text-left rtl:text-right flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-[#007AFF]/15 border border-[#38BDF8]/30 flex items-center justify-center text-[#38BDF8] shrink-0">
+              <Box className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#38BDF8] mb-0.5">
+                {lang === 'ar' ? 'تجربة تفاعلية ثلاثية الأبعاد' : 'INTERACTIVE 3D STUDIO'}
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-white group-hover:text-[#38BDF8] transition-colors">
+                {lang === 'ar'
+                  ? 'استعرض قسم الهواتف الذكية بتقنية 3D واختر اللون والسعة مباشرة'
+                  : 'Inspect Live Mobile Phones in Interactive 3D & Compare Finishes'}
+              </h2>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#38BDF8] shrink-0">
+            <span>{lang === 'ar' ? 'فتح استوديو 3D' : 'Launch 3D Showcase'}</span>
+            <ArrowRight className="w-4 h-4 rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform" />
+          </span>
+        </button>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {filtered.map((cat) => {

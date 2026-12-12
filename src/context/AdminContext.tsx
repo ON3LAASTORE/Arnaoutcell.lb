@@ -7,18 +7,28 @@ import React, {
   useCallback,
   ReactNode,
 } from 'react';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut,
+  GoogleAuthProvider,
+  signInWithPopup,
+  sendPasswordResetEmail,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
+} from 'firebase/auth';
 import { AdminPermission, AdminRole, AdminUser } from '../types';
 import {
   ADMIN_SESSION_EXPIRED_EVENT,
-  verifyAdminCredentials,
   changeAdminPassword,
-  initializeAdminAuth,
   purgeLegacyAdminAuthStorage,
   clearAdminApiToken,
   exchangeFirebaseIdTokenForAdminSession,
   logoutAdminSession,
   registerFirebaseIdTokenProvider,
-  restoreAdminApiSession,
+  evaluatePasswordStrength,
 } from '../services/authService';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
 import { fetchAdminActivityLogs, recordAdminActivity } from '../services/activityLogService';
@@ -36,10 +46,7 @@ import {
   getEffectivePermissions,
   hasAdminPermission,
   hasAdminRole,
-  normalizeAdminUserProfile,
-  normalizePortalUsername,
-  resolvePortalDirectoryUser,
-  SUPER_ADMIN_PERMISSIONS,
+  isBootstrappedAdminEmail,
 } from '../utils/adminPermissionHelpers';
 import {
   BuildPermissionDeniedInput,
@@ -48,19 +55,17 @@ import {
   PermissionDeniedDetail,
 } from '../utils/permissionDeniedHelpers';
 import {
+  mapFirebaseAuthError,
+  resolveFirebaseAdminLoginEmail,
+} from '../utils/firebaseAuthHelpers';
+import {
   buildAdminUserFromFirebaseUser,
-  fetchFirestoreAdminProfile,
-  signInWithResolvedPortalFirebaseAccount,
-  syncProvisionedAlaaAdminProfile,
+  lookupFirestoreAdminAccess,
   syncSignedInSuperAdminProfile,
 } from '../services/adminProfileService';
-import { auth } from '../firebase';
-import {
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut as fbSignOut,
-  onAuthStateChanged,
-} from 'firebase/auth';
+import { firebaseApp } from '../firebase';
+
+const auth = getAuth(firebaseApp);
 
 export const SELECTABLE_ADMIN_BRANDS: string[] = [
   'Apple',
@@ -94,14 +99,23 @@ export const SELECTABLE_ADMIN_BRANDS: string[] = [
   'LITO',
 ];
 
+export interface AdminLoginResult {
+  success: boolean;
+  errorEn?: string;
+  errorAr?: string;
+}
+
 interface AdminContextType {
   user: AdminUser | null;
   isAuthenticated: boolean;
   loading: boolean;
   permissions: AdminPermission[];
-  login: (username: string, password?: string, role?: AdminRole) => Promise<boolean>;
-  loginWithGoogle: () => Promise<boolean>;
-  logout: (reason?: AdminLogoutReason) => void;
+  login: (usernameOrEmail: string, password: string) => Promise<AdminLoginResult>;
+  loginWithGoogle: () => Promise<AdminLoginResult>;
+  sendPasswordReset: (
+    emailOrUsername: string
+  ) => Promise<{ success: boolean; messageEn: string; messageAr: string }>;
+  logout: (reason?: AdminLogoutReason) => Promise<void>;
   hasRole: (roles: AdminRole[]) => boolean;
   hasPermission: (required: AdminPermission | AdminPermission[]) => boolean;
   requirePermission: (
@@ -130,239 +144,36 @@ interface AdminContextType {
   dismissLogoutReason: () => void;
 }
 
-const DEMO_USERS: Record<string, AdminUser> = {
-  alaa: {
-    id: 'admin-alaa',
-    username: 'Alaa',
-    name: 'Alaa',
-    role: 'super_admin',
-    email: 'alaa@onalaastore.com',
-    permissions: [...SUPER_ADMIN_PERMISSIONS],
-  },
-  admin: {
-    id: 'u-1',
-    username: 'admin',
-    name: '3Laa Hassan',
-    role: 'super_admin',
-    email: 'admin@arnaoutcell.com',
-    permissions: [...SUPER_ADMIN_PERMISSIONS],
-  },
-  products: {
-    id: 'u-2',
-    username: 'products',
-    name: 'Karim Product Specialist',
-    role: 'product_manager',
-    email: 'products@arnaoutcell.com',
-    permissions: ['manage_products', 'manage_categories', 'manage_content', 'view_analytics'],
-  },
-  orders: {
-    id: 'u-3',
-    username: 'orders',
-    name: 'Lina Order Operations',
-    role: 'order_manager',
-    email: 'orders@arnaoutcell.com',
-    permissions: ['manage_orders', 'manage_customers', 'view_analytics'],
-  },
-  inventory: {
-    id: 'u-4',
-    username: 'inventory',
-    name: 'Tarek Chouf Fulfillment Hub',
-    role: 'inventory_manager',
-    email: 'inventory@arnaoutcell.com',
-    permissions: ['manage_inventory'],
-  },
-};
-
 const AdminContext = createContext<AdminContextType | undefined>(undefined);
 
-interface InitialAuthSnapshot {
-  user: AdminUser | null;
-  expiredUser: AdminUser | null;
-  lastActivityAt: number;
-  remainingMs: number;
-  logoutReason: AdminLogoutReason | null;
-}
-
-function readInitialAdminSnapshot(): InitialAuthSnapshot {
-  const now = Date.now();
-  if (typeof window === 'undefined') {
-    return {
-      user: null,
-      expiredUser: null,
-      lastActivityAt: now,
-      remainingMs: ADMIN_SESSION_TIMEOUT_MS,
-      logoutReason: null,
-    };
-  }
-
+function clearLocalAdminStorage(): void {
+  if (typeof window === 'undefined') return;
   try {
+    localStorage.removeItem('arnaout_admin_user');
+    localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
     purgeLegacyAdminAuthStorage();
-    const rawUser = localStorage.getItem('arnaout_admin_user');
-    if (!rawUser) {
-      return {
-        user: null,
-        expiredUser: null,
-        lastActivityAt: now,
-        remainingMs: ADMIN_SESSION_TIMEOUT_MS,
-        logoutReason: null,
-      };
-    }
-
-    const parsedRaw = JSON.parse(rawUser) as Record<string, unknown>;
-    const parsedUser = normalizeAdminUserProfile(parsedRaw as unknown as AdminUser);
-    const needsSyncWrite =
-      parsedRaw.role !== parsedUser.role ||
-      parsedRaw.username !== parsedUser.username ||
-      JSON.stringify(parsedRaw.permissions || []) !== JSON.stringify(parsedUser.permissions || []);
-    if (needsSyncWrite) {
-      safeStorageSetItem(window.localStorage, 'arnaout_admin_user', JSON.stringify(parsedUser));
-    }
-
-    const storedLastActivity = parseStoredActivityTimestamp(
-      localStorage.getItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY)
-    );
-
-    if (storedLastActivity !== null) {
-      const state = computeSessionTimerState({ lastActivityAt: storedLastActivity, now });
-      if (state.isExpired) {
-        localStorage.removeItem('arnaout_admin_user');
-        localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
-        return {
-          user: null,
-          expiredUser: parsedUser,
-          lastActivityAt: now,
-          remainingMs: 0,
-          logoutReason: 'inactivity',
-        };
-      }
-      return {
-        user: parsedUser,
-        expiredUser: null,
-        lastActivityAt: storedLastActivity,
-        remainingMs: state.remainingMs,
-        logoutReason: null,
-      };
-    }
-
-    safeStorageSetItem(window.localStorage, ADMIN_LAST_ACTIVITY_STORAGE_KEY, String(now));
-    return {
-      user: parsedUser,
-      expiredUser: null,
-      lastActivityAt: now,
-      remainingMs: ADMIN_SESSION_TIMEOUT_MS,
-      logoutReason: null,
-    };
   } catch {
-    return {
-      user: null,
-      expiredUser: null,
-      lastActivityAt: now,
-      remainingMs: ADMIN_SESSION_TIMEOUT_MS,
-      logoutReason: null,
-    };
+    // ignore storage errors
   }
 }
 
 export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [initialSnapshot] = useState<InitialAuthSnapshot>(() => readInitialAdminSnapshot());
-  const [user, setUser] = useState<AdminUser | null>(initialSnapshot.user);
-  const [loading, setLoading] = useState<boolean>(() => !initialSnapshot.user);
-  const [sessionRemainingMs, setSessionRemainingMs] = useState<number>(
-    initialSnapshot.remainingMs
-  );
+  // Never pre-authenticate from localStorage; wait for Firebase Auth state listener.
+  const [user, setUser] = useState<AdminUser | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [sessionRemainingMs, setSessionRemainingMs] = useState<number>(ADMIN_SESSION_TIMEOUT_MS);
   const [showTimeoutWarning, setShowTimeoutWarning] = useState<boolean>(false);
-  const [logoutReason, setLogoutReason] = useState<AdminLogoutReason | null>(
-    initialSnapshot.logoutReason
-  );
+  const [logoutReason, setLogoutReason] = useState<AdminLogoutReason | null>(null);
 
-  const userRef = useRef<AdminUser | null>(initialSnapshot.user);
-  const lastActivityRef = useRef<number>(initialSnapshot.lastActivityAt);
+  const userRef = useRef<AdminUser | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
   const lastThrottleWriteRef = useRef<number>(0);
-  const logoutGuardRef = useRef<boolean>(Boolean(initialSnapshot.expiredUser));
-  const firebaseBackedRef = useRef<boolean>(false);
+  const logoutGuardRef = useRef<boolean>(false);
   const authEpochRef = useRef<number>(0);
 
   useEffect(() => {
     userRef.current = user;
   }, [user]);
-
-  // Ensure security credentials system is initialized and verify server session bearer token if user was cached
-  useEffect(() => {
-    let active = true;
-    registerFirebaseIdTokenProvider(() =>
-      auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null)
-    );
-
-    const bootstrapSession = async () => {
-      try {
-        await initializeAdminAuth();
-        if (!active) return;
-
-        if (initialSnapshot.user) {
-          // Wait briefly for Firebase Auth persistence hydration before validating server session
-          const authReady = (auth as unknown as { authStateReady?: () => Promise<void> }).authStateReady;
-          if (typeof authReady === 'function') {
-            await Promise.race([
-              authReady.call(auth).catch(() => {}),
-              new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-            ]);
-          }
-          if (!active) return;
-
-          const restored = await restoreAdminApiSession();
-          if (!active) return;
-
-          if (!restored.authenticated) {
-            firebaseBackedRef.current = false;
-            clearAdminApiToken();
-            setUser(null);
-            setShowTimeoutWarning(false);
-            setSessionRemainingMs(0);
-            setLogoutReason('session_expired');
-            if (typeof window !== 'undefined') {
-              try {
-                localStorage.removeItem('arnaout_admin_user');
-                localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
-              } catch {
-                // ignore
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.error('Admin session initialization error:', err);
-      }
-    };
-
-    void bootstrapSession();
-
-    if (initialSnapshot.expiredUser) {
-      const stale = initialSnapshot.expiredUser;
-      logoutAdminSession().catch(() => {});
-      fbSignOut(auth).catch(() => {});
-      recordAdminActivity({
-        action: 'auth_session_timeout',
-        titleEn: 'Administrator session timed out due to inactivity',
-        titleAr: 'انتهت جلسة المدير تلقائياً بسبب عدم النشاط',
-        category: 'security',
-        severity: 'warning',
-        target: `Admin Portal (${stale.username})`,
-        details: 'Stored admin session exceeded the 15-minute inactivity limit and was cleared on load.',
-        actor: {
-          name: stale.name,
-          username: stale.username,
-          role: stale.role,
-          email: stale.email,
-        },
-        source: 'client',
-      }).catch(() => {});
-    }
-
-    return () => {
-      active = false;
-      registerFirebaseIdTokenProvider(null);
-    };
-  }, [initialSnapshot.expiredUser, initialSnapshot.user]);
 
   const stampActivity = useCallback((now: number = Date.now()) => {
     lastActivityRef.current = now;
@@ -375,23 +186,28 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     if (user) {
       safeStorageSetItem(window.localStorage, 'arnaout_admin_user', JSON.stringify(user));
     } else {
-      try {
-        localStorage.removeItem('arnaout_admin_user');
-        localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
-      } catch {
-        // ignore
-      }
+      clearLocalAdminStorage();
     }
   }, [user]);
 
-  const logout = useCallback((reason: AdminLogoutReason = 'manual') => {
+  useEffect(() => {
+    purgeLegacyAdminAuthStorage();
+    registerFirebaseIdTokenProvider(() =>
+      auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null)
+    );
+    return () => {
+      registerFirebaseIdTokenProvider(null);
+    };
+  }, []);
+
+  const logout = useCallback(async (reason: AdminLogoutReason = 'manual'): Promise<void> => {
     if (logoutGuardRef.current) return;
     logoutGuardRef.current = true;
     authEpochRef.current += 1;
-    firebaseBackedRef.current = false;
 
     const signingOutUser = userRef.current;
     if (signingOutUser) {
@@ -420,7 +236,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           category: 'security',
           severity: 'info',
           target: `Admin Portal (${signingOutUser.username})`,
-          details: 'Admin portal session terminated by user.',
+          details: 'Admin portal Firebase session terminated by user.',
           actor: {
             name: signingOutUser.name,
             username: signingOutUser.username,
@@ -439,17 +255,13 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setLogoutReason(
       reason === 'inactivity' || reason === 'session_expired' ? reason : null
     );
-    logoutAdminSession().catch(() => {});
-    fbSignOut(auth).catch(() => {});
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.removeItem('arnaout_admin_user');
-        localStorage.removeItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY);
-        purgeLegacyAdminAuthStorage();
-      } catch {
-        // ignore
-      }
-    }
+    clearLocalAdminStorage();
+    clearAdminApiToken();
+
+    await Promise.allSettled([
+      logoutAdminSession(),
+      signOut(auth),
+    ]);
   }, []);
 
   const extendSession = useCallback(() => {
@@ -461,12 +273,12 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setLogoutReason(null);
   }, []);
 
-  // Automatically clear stale UI session if backend API reports 401 session expiration
+  // Automatically clear UI session if backend API reports 401 session expiration
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleApiSessionExpired = () => {
       if (!userRef.current) return;
-      logout('session_expired');
+      void logout('session_expired');
     };
     window.addEventListener(ADMIN_SESSION_EXPIRED_EVENT, handleApiSessionExpired);
     return () => {
@@ -502,7 +314,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setShowTimeoutWarning(state.showWarning);
 
       if (state.isExpired) {
-        logout('inactivity');
+        void logout('inactivity');
       }
     };
 
@@ -520,7 +332,6 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         now,
       });
 
-      // Block silent dismissal if warning dialog is active or already expired
       if (shouldPausePassiveActivityReset(currentState)) {
         return;
       }
@@ -578,85 +389,75 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     };
   }, [user, logout, stampActivity]);
 
-  const login = async (
-    username: string,
-    password?: string,
-    role?: AdminRole
-  ): Promise<boolean> => {
-    const trimmedUser = normalizePortalUsername(username);
-    if (!trimmedUser) return false;
+  // Firebase Auth state listener guarding the Admin Portal route
+  useEffect(() => {
+    let isEffectCancelled = false;
 
-    if (typeof window !== 'undefined') {
-      purgeLegacyAdminAuthStorage();
-    }
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      const eventEpoch = authEpochRef.current;
 
-    // Always require and verify administrator password securely via backend bcrypt endpoint
-    if (!password) {
-      return false;
-    }
+      if (!fbUser) {
+        if (!isEffectCancelled) {
+          setUser(null);
+          clearAdminApiToken();
+          clearLocalAdminStorage();
+          setShowTimeoutWarning(false);
+          setLoading(false);
+        }
+        return;
+      }
 
-    const directoryEntry = resolvePortalDirectoryUser(trimmedUser);
-    const credCheck = await verifyAdminCredentials(password, {
-      username: trimmedUser,
-      role: directoryEntry?.role || role || DEMO_USERS[trimmedUser]?.role || 'super_admin',
-    });
+      if (logoutGuardRef.current) {
+        if (!isEffectCancelled) {
+          setLoading(false);
+        }
+        return;
+      }
 
-    if (!credCheck.valid) {
-      clearAdminApiToken();
-      return false;
-    }
-
-    logoutGuardRef.current = false;
-    const attemptEpoch = ++authEpochRef.current;
-    firebaseBackedRef.current = false;
-    setLogoutReason(null);
-    stampActivity(Date.now());
-
-    if (credCheck.user) {
-      const resolvedUser = normalizeAdminUserProfile({
-        id: credCheck.user.id,
-        username: credCheck.user.username,
-        name: credCheck.user.name,
-        email: credCheck.user.email,
-        role: (credCheck.user.role as AdminRole) || 'super_admin',
-        permissions: credCheck.user.permissions as AdminPermission[] | undefined,
-      });
-      setUser(resolvedUser);
-      setLoading(false);
-      fetchAdminActivityLogs().catch(() => {});
-
-      // Attempt username-to-Firebase Email/Password sign-in with bounded await so
-      // `request.auth.uid` and `users/{uid}` are ready before the Admin Portal opens.
-      const firebasePortalSync = signInWithResolvedPortalFirebaseAccount(username, password)
-        .then(async (fbUser) => {
-          if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
-            return true;
-          }
-          if (!fbUser) {
-            if (auth.currentUser) {
-              if (trimmedUser === 'alaa') {
-                await syncProvisionedAlaaAdminProfile(auth.currentUser.uid);
-              } else {
-                await syncSignedInSuperAdminProfile(auth.currentUser);
-              }
-            }
-            return true;
-          }
-          firebaseBackedRef.current = true;
-          await syncSignedInSuperAdminProfile(fbUser);
-          if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
-            return true;
-          }
-          const firestoreProfile = await fetchFirestoreAdminProfile(fbUser.uid).catch(() => null);
-          if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
-            return true;
-          }
-          if (firestoreProfile?.isActive === false) {
-            firebaseBackedRef.current = false;
+      // Enforce 15-minute inactivity timeout across reloads
+      const storedActivityTs =
+        typeof window !== 'undefined'
+          ? parseStoredActivityTimestamp(localStorage.getItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY))
+          : null;
+      if (storedActivityTs !== null) {
+        const timerState = computeSessionTimerState({
+          lastActivityAt: storedActivityTs,
+          now: Date.now(),
+        });
+        if (timerState.isExpired) {
+          if (!isEffectCancelled) {
             setUser(null);
             clearAdminApiToken();
-            logoutAdminSession().catch(() => {});
-            fbSignOut(auth).catch(() => {});
+            clearLocalAdminStorage();
+            setLogoutReason('inactivity');
+            setLoading(false);
+          }
+          await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+          return;
+        }
+      }
+
+      try {
+        const access = await lookupFirestoreAdminAccess(fbUser.uid).catch(() => ({
+          profile: null,
+          isNonAdminCustomer: false,
+        }));
+        if (isEffectCancelled || logoutGuardRef.current || authEpochRef.current !== eventEpoch) {
+          return;
+        }
+
+        const firestoreProfile = access.profile;
+        const adminProfile = access.isNonAdminCustomer
+          ? null
+          : buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
+
+        if (!adminProfile || firestoreProfile?.isActive === false) {
+          setUser(null);
+          clearAdminApiToken();
+          clearLocalAdminStorage();
+          await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+
+          if (firestoreProfile?.isActive === false) {
             emitPermissionDenied({
               source: 'ui_guard',
               requiredPermissions: ['full_admin'],
@@ -672,134 +473,31 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
                 permissions: firestoreProfile.permissions,
               },
             });
-            return false;
           }
-          const nextAdminUser = buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
-          if (nextAdminUser && firestoreProfile) {
-            setUser(nextAdminUser);
-          }
-          return true;
-        })
-        .catch(() => true);
-
-      const syncOutcome = await Promise.race([
-        firebasePortalSync,
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 4000)),
-      ]);
-      return syncOutcome;
-    }
-
-    if (DEMO_USERS[trimmedUser]) {
-      setUser(normalizeAdminUserProfile(DEMO_USERS[trimmedUser]));
-      setLoading(false);
-      fetchAdminActivityLogs().catch(() => {});
-      return true;
-    }
-
-    // Custom role login
-    const targetRole = role || 'super_admin';
-    const customUser = normalizeAdminUserProfile({
-      id: `u-${Date.now()}`,
-      username: username.trim(),
-      name:
-        trimmedUser === 'admin'
-          ? '3Laa Hassan'
-          : trimmedUser === 'alaa'
-          ? 'Alaa'
-          : username.trim().charAt(0).toUpperCase() + username.trim().slice(1),
-      role: targetRole,
-      email: `${trimmedUser}@onalaastore.com`,
-      permissions: getEffectivePermissions({ role: targetRole }),
-    });
-    setUser(customUser);
-    setLoading(false);
-    fetchAdminActivityLogs().catch(() => {});
-    return true;
-  };
-
-  // Listen to Firebase auth state changes
-  useEffect(() => {
-    let isEffectCancelled = false;
-
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      const eventEpoch = authEpochRef.current;
-
-      if (!fbUser) {
-        if (!isEffectCancelled && firebaseBackedRef.current) {
-          firebaseBackedRef.current = false;
-          setUser(null);
-          clearAdminApiToken();
-        }
-        if (!isEffectCancelled) {
-          setLoading(false);
-        }
-        return;
-      }
-
-      if (logoutGuardRef.current) {
-        if (!isEffectCancelled) {
-          setLoading(false);
-        }
-        return;
-      }
-
-      try {
-        const firestoreProfile = await fetchFirestoreAdminProfile(fbUser.uid).catch(() => null);
-        if (isEffectCancelled || logoutGuardRef.current || authEpochRef.current !== eventEpoch) {
           return;
         }
 
-        if (firestoreProfile?.isActive === false) {
-          firebaseBackedRef.current = false;
-          setUser(null);
-          clearAdminApiToken();
-          logoutAdminSession().catch(() => {});
-          fbSignOut(auth).catch(() => {});
-          emitPermissionDenied({
-            source: 'ui_guard',
-            requiredPermissions: ['full_admin'],
-            actionEn: 'Access Central Management & Secure Control Portal',
-            actionAr: 'الدخول إلى بوابة الإدارة المركزية',
-            reasonEn: 'This administrator account is currently deactivated (isActive: false).',
-            reasonAr: 'تم تعطيل حساب المدير هذا في قاعدة البيانات.',
-            currentUser: {
-              username: firestoreProfile.username,
-              name: firestoreProfile.name,
-              email: firestoreProfile.email,
-              role: firestoreProfile.role,
-              permissions: firestoreProfile.permissions,
-            },
-          });
-          return;
-        }
+        const isSuperAccount =
+          isBootstrappedAdminEmail(fbUser.email) || adminProfile.role === 'super_admin';
 
-        const adminProfile = buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
-        if (!adminProfile) {
-          return;
-        }
-
-        const isSuperFirebaseEmail =
-          fbUser.email?.toLowerCase() === 'optimatech.lb@gmail.com' ||
-          fbUser.email?.toLowerCase() === 'alaa@onalaastore.com' ||
-          fbUser.email?.toLowerCase() === 'admin@arnaoutcell.com' ||
-          fbUser.email?.toLowerCase() === 'admin@onalaastore.com';
-
-        firebaseBackedRef.current = true;
         logoutGuardRef.current = false;
         setLogoutReason(null);
-        if (!parseStoredActivityTimestamp(localStorage.getItem(ADMIN_LAST_ACTIVITY_STORAGE_KEY))) {
+        if (!storedActivityTs) {
           stampActivity(Date.now());
         }
-        if (isSuperFirebaseEmail || adminProfile.role === 'super_admin') {
+
+        if (isSuperAccount) {
           await Promise.all([
             exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => false),
             syncSignedInSuperAdminProfile(fbUser).catch(() => false),
           ]);
         }
+
         if (isEffectCancelled || logoutGuardRef.current || authEpochRef.current !== eventEpoch) {
           return;
         }
         setUser(adminProfile);
+        fetchAdminActivityLogs().catch(() => {});
       } finally {
         if (!isEffectCancelled) {
           setLoading(false);
@@ -813,91 +511,241 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     };
   }, [stampActivity]);
 
-  const loginWithGoogle = async (): Promise<boolean> => {
+  const login = async (
+    usernameOrEmail: string,
+    password: string
+  ): Promise<AdminLoginResult> => {
+    const resolvedEmail = resolveFirebaseAdminLoginEmail(usernameOrEmail);
+    if (!resolvedEmail) {
+      return {
+        success: false,
+        errorEn: 'Please enter a valid admin email address or username (AlAA).',
+        errorAr: 'يرجى إدخال البريد الإلكتروني أو اسم المستخدم (AlAA).',
+      };
+    }
+
+    if (!password) {
+      return {
+        success: false,
+        errorEn: 'Please enter your administrator password.',
+        errorAr: 'يرجى إدخال كلمة مرور المدير.',
+      };
+    }
+
+    purgeLegacyAdminAuthStorage();
+    logoutGuardRef.current = false;
+    const attemptEpoch = ++authEpochRef.current;
+
+    try {
+      const credential = await signInWithEmailAndPassword(auth, resolvedEmail, password);
+      const fbUser = credential.user;
+
+      if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
+        return { success: false };
+      }
+
+      const access = await lookupFirestoreAdminAccess(fbUser.uid).catch(() => ({
+        profile: null,
+        isNonAdminCustomer: false,
+      }));
+      if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
+        return { success: false };
+      }
+
+      const firestoreProfile = access.profile;
+      if (firestoreProfile?.isActive === false) {
+        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        setUser(null);
+        clearAdminApiToken();
+        clearLocalAdminStorage();
+        return {
+          success: false,
+          errorEn: 'This administrator account has been deactivated in Firestore.',
+          errorAr: 'تم تعطيل حساب المدير هذا في قاعدة البيانات.',
+        };
+      }
+
+      const adminProfile = access.isNonAdminCustomer
+        ? null
+        : buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
+
+      if (!adminProfile) {
+        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        setUser(null);
+        clearAdminApiToken();
+        clearLocalAdminStorage();
+        return {
+          success: false,
+          errorEn: 'This Firebase account is not authorized for Central Management Portal access.',
+          errorAr: 'هذا الحساب غير مصرح له بالدخول إلى بوابة الإدارة المركزية.',
+        };
+      }
+
+      setLogoutReason(null);
+      stampActivity(Date.now());
+      setUser(adminProfile);
+      setLoading(false);
+
+      if (isBootstrappedAdminEmail(fbUser.email) || adminProfile.role === 'super_admin') {
+        await Promise.all([
+          exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => false),
+          syncSignedInSuperAdminProfile(fbUser).catch(() => false),
+        ]);
+      }
+
+      fetchAdminActivityLogs().catch(() => {});
+      recordAdminActivity({
+        action: 'auth_login_success',
+        titleEn: `Administrator signed in (${adminProfile.username})`,
+        titleAr: `تم تسجيل دخول المدير (${adminProfile.username}) عبر Firebase`,
+        category: 'security',
+        severity: 'info',
+        target: `Admin Portal (${adminProfile.email || adminProfile.username})`,
+        details: 'Verified Firebase Authentication Email/Password sign-in succeeded.',
+        actor: {
+          name: adminProfile.name,
+          username: adminProfile.username,
+          role: adminProfile.role,
+          email: adminProfile.email,
+        },
+        source: 'client',
+      }).catch(() => {});
+
+      return { success: true };
+    } catch (err) {
+      const mapped = mapFirebaseAuthError(err);
+      clearAdminApiToken();
+      return {
+        success: false,
+        errorEn: mapped.messageEn,
+        errorAr: mapped.messageAr,
+      };
+    }
+  };
+
+  const loginWithGoogle = async (): Promise<AdminLoginResult> => {
     try {
       logoutGuardRef.current = false;
       const attemptEpoch = ++authEpochRef.current;
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
-      if (result.user) {
-        if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
-          return false;
-        }
-        const firestoreProfile = await fetchFirestoreAdminProfile(result.user.uid).catch(
-          () => null
-        );
-        if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
-          return false;
-        }
-
-        if (firestoreProfile?.isActive === false) {
-          firebaseBackedRef.current = false;
-          setUser(null);
-          clearAdminApiToken();
-          await fbSignOut(auth).catch(() => {});
-          emitPermissionDenied({
-            source: 'ui_guard',
-            requiredPermissions: ['full_admin'],
-            actionEn: 'Sign in with Google SSO',
-            actionAr: 'تسجيل الدخول عبر Google SSO',
-            reasonEn: 'This administrator account is currently deactivated (isActive: false).',
-            reasonAr: 'تم تعطيل حساب المدير هذا في قاعدة البيانات.',
-            currentUser: {
-              username: firestoreProfile.username,
-              name: firestoreProfile.name,
-              email: firestoreProfile.email,
-              role: firestoreProfile.role,
-              permissions: firestoreProfile.permissions,
-            },
-          });
-          return false;
-        }
-
-        const adminProfile = buildAdminUserFromFirebaseUser(result.user, firestoreProfile);
-        if (!adminProfile) {
-          return false;
-        }
-
-        const isSuperFirebaseEmail =
-          result.user.email?.toLowerCase() === 'optimatech.lb@gmail.com' ||
-          result.user.email?.toLowerCase() === 'alaa@onalaastore.com' ||
-          result.user.email?.toLowerCase() === 'admin@arnaoutcell.com' ||
-          result.user.email?.toLowerCase() === 'admin@onalaastore.com';
-
-        firebaseBackedRef.current = true;
-        logoutGuardRef.current = false;
-        setLogoutReason(null);
-        stampActivity(Date.now());
-        setUser(adminProfile);
-        setLoading(false);
-        if (isSuperFirebaseEmail || adminProfile.role === 'super_admin') {
-          await Promise.all([
-            exchangeFirebaseIdTokenForAdminSession(() => result.user.getIdToken()).catch(() => false),
-            syncSignedInSuperAdminProfile(result.user).catch(() => false),
-          ]);
-        }
-        recordAdminActivity({
-          action: 'auth_login_success',
-          titleEn: 'Administrator signed in via Google SSO',
-          titleAr: 'تم تسجيل دخول المدير عبر Google SSO',
-          category: 'security',
-          severity: 'info',
-          target: `Admin Portal (${adminProfile.email || adminProfile.username})`,
-          details: 'Verified Google Firebase SSO authentication completed.',
-          actor: {
-            name: adminProfile.name,
-            username: adminProfile.username,
-            role: adminProfile.role,
-            email: adminProfile.email,
-          },
-          source: 'client',
-        }).catch(() => {});
-        return true;
+      const fbUser = result.user;
+      if (!fbUser) {
+        return {
+          success: false,
+          errorEn: 'Google Sign-In did not return an authenticated user.',
+          errorAr: 'لم يتم استلام بيانات المستخدم من Google.',
+        };
       }
-      return false;
+
+      if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
+        return { success: false };
+      }
+
+      const access = await lookupFirestoreAdminAccess(fbUser.uid).catch(() => ({
+        profile: null,
+        isNonAdminCustomer: false,
+      }));
+      if (logoutGuardRef.current || authEpochRef.current !== attemptEpoch) {
+        return { success: false };
+      }
+
+      const firestoreProfile = access.profile;
+      if (firestoreProfile?.isActive === false) {
+        setUser(null);
+        clearAdminApiToken();
+        clearLocalAdminStorage();
+        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        return {
+          success: false,
+          errorEn: 'This administrator account is currently deactivated (isActive: false).',
+          errorAr: 'تم تعطيل حساب المدير هذا في قاعدة البيانات.',
+        };
+      }
+
+      const adminProfile = access.isNonAdminCustomer
+        ? null
+        : buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
+
+      if (!adminProfile) {
+        setUser(null);
+        clearAdminApiToken();
+        clearLocalAdminStorage();
+        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        return {
+          success: false,
+          errorEn: 'This Google account is not authorized for administrator access.',
+          errorAr: 'حساب Google هذا غير مصرح له بالدخول إلى لوحة الإدارة.',
+        };
+      }
+
+      logoutGuardRef.current = false;
+      setLogoutReason(null);
+      stampActivity(Date.now());
+      setUser(adminProfile);
+      setLoading(false);
+
+      if (isBootstrappedAdminEmail(fbUser.email) || adminProfile.role === 'super_admin') {
+        await Promise.all([
+          exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => false),
+          syncSignedInSuperAdminProfile(fbUser).catch(() => false),
+        ]);
+      }
+
+      fetchAdminActivityLogs().catch(() => {});
+      recordAdminActivity({
+        action: 'auth_login_success',
+        titleEn: 'Administrator signed in via Google SSO',
+        titleAr: 'تم تسجيل دخول المدير عبر Google SSO',
+        category: 'security',
+        severity: 'info',
+        target: `Admin Portal (${adminProfile.email || adminProfile.username})`,
+        details: 'Verified Google Firebase SSO authentication completed.',
+        actor: {
+          name: adminProfile.name,
+          username: adminProfile.username,
+          role: adminProfile.role,
+          email: adminProfile.email,
+        },
+        source: 'client',
+      }).catch(() => {});
+      return { success: true };
     } catch (err) {
-      console.error('Firebase Google Sign-In error:', err);
-      return false;
+      const mapped = mapFirebaseAuthError(err);
+      return {
+        success: false,
+        errorEn: mapped.messageEn,
+        errorAr: mapped.messageAr,
+      };
+    }
+  };
+
+  const sendPasswordReset = async (
+    emailOrUsername: string
+  ): Promise<{ success: boolean; messageEn: string; messageAr: string }> => {
+    const resolvedEmail = resolveFirebaseAdminLoginEmail(emailOrUsername);
+    if (!resolvedEmail) {
+      return {
+        success: false,
+        messageEn: 'Please enter a valid administrator email address or username (AlAA).',
+        messageAr: 'يرجى إدخال البريد الإلكتروني للمدير أو اسم المستخدم (AlAA).',
+      };
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, resolvedEmail);
+      return {
+        success: true,
+        messageEn: `Firebase password reset email sent to ${resolvedEmail}. Please check your inbox.`,
+        messageAr: `تم إرسال رابط إعادة تعيين كلمة المرور من Firebase إلى ${resolvedEmail}. يرجى التحقق من بريدك الإلكتروني.`,
+      };
+    } catch (err) {
+      const mapped = mapFirebaseAuthError(err);
+      return {
+        success: false,
+        messageEn: mapped.messageEn,
+        messageAr: mapped.messageAr,
+      };
     }
   };
 
@@ -949,6 +797,63 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     newPass: string,
     confirmPass: string
   ) => {
+    const currentFbUser = auth.currentUser;
+    const isFirebasePasswordUser = Boolean(
+      currentFbUser?.email &&
+        currentFbUser.providerData?.some((provider) => provider.providerId === 'password')
+    );
+
+    if (isFirebasePasswordUser && currentFbUser?.email) {
+      if (!currentPass) {
+        return {
+          success: false,
+          messageEn: 'Current password is required.',
+          messageAr: 'يرجى إدخال كلمة المرور الحالية.',
+        };
+      }
+      if (newPass !== confirmPass) {
+        return {
+          success: false,
+          messageEn: 'New password and confirmation do not match.',
+          messageAr: 'كلمة المرور الجديدة وتأكيدها غير متطابقين.',
+        };
+      }
+      if (currentPass === newPass) {
+        return {
+          success: false,
+          messageEn: 'New password must be different from current password.',
+          messageAr: 'يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمة المرور الحالية.',
+        };
+      }
+      const strength = evaluatePasswordStrength(newPass);
+      if (strength.score < 2 || !strength.hasMinLength) {
+        return {
+          success: false,
+          messageEn: 'New password does not meet security requirements: ' + strength.feedbackEn.join(', '),
+          messageAr: 'كلمة المرور الجديدة لا تستوفي متطلبات الأمان المطلوبة: ' + strength.feedbackAr.join('، '),
+        };
+      }
+
+      try {
+        const credential = EmailAuthProvider.credential(currentFbUser.email, currentPass);
+        await reauthenticateWithCredential(currentFbUser, credential);
+        await updatePassword(currentFbUser, newPass);
+        fetchAdminActivityLogs().catch(() => {});
+        return {
+          success: true,
+          messageEn: 'Firebase Administrator password updated successfully.',
+          messageAr: 'تم تحديث كلمة مرور المدير في Firebase بنجاح.',
+        };
+      } catch (err) {
+        const mapped = mapFirebaseAuthError(err);
+        return {
+          success: false,
+          messageEn: mapped.messageEn,
+          messageAr: mapped.messageAr,
+        };
+      }
+    }
+
     const actorMeta = user
       ? {
           name: user.name,
@@ -971,6 +876,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         permissions,
         login,
         loginWithGoogle,
+        sendPasswordReset,
         logout,
         hasRole,
         hasPermission,

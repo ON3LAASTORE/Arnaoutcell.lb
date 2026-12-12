@@ -1,4 +1,8 @@
 import { AdminPermission, AdminRole, AdminUser } from '../types';
+import {
+  readDesignatedAdminEmail,
+  resolveFirebaseAdminLoginEmail,
+} from './firebaseAuthHelpers';
 
 export const ALL_STOCK_PERMISSIONS: readonly AdminPermission[] = [
   'full_stock',
@@ -93,26 +97,31 @@ export function resolvePortalDirectoryUser(username: string): AdminUser | null {
   };
 }
 
-export function resolvePortalUserEmailFromUsername(usernameOrEmail: string): string | null {
-  const trimmed = typeof usernameOrEmail === 'string' ? usernameOrEmail.trim() : '';
-  if (!trimmed) return null;
-
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) {
-    return trimmed.toLowerCase();
-  }
-
-  const normalized = normalizePortalUsername(trimmed);
-  const directoryEntry = PORTAL_USER_DIRECTORY[normalized];
-  if (directoryEntry) {
-    return directoryEntry.email.toLowerCase();
-  }
-
-  return `${normalized}@onalaastore.com`;
+export function resolvePortalUserEmailFromUsername(
+  usernameOrEmail: string,
+  designatedAdminEmail?: string
+): string | null {
+  return resolveFirebaseAdminLoginEmail(usernameOrEmail, designatedAdminEmail);
 }
 
 export function shouldAttemptFirebaseEmailPasswordSignIn(usernameOrEmail: string): boolean {
-  const trimmed = typeof usernameOrEmail === 'string' ? usernameOrEmail.trim() : '';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+  return Boolean(resolveFirebaseAdminLoginEmail(usernameOrEmail));
+}
+
+export function isBootstrappedAdminEmail(
+  email: string | null | undefined,
+  designatedAdminEmail?: string
+): boolean {
+  const emailLower = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!emailLower) return false;
+  const designated = readDesignatedAdminEmail(designatedAdminEmail);
+  return (
+    emailLower === designated ||
+    emailLower === 'optimatech.lb@gmail.com' ||
+    emailLower === 'alaa@onalaastore.com' ||
+    emailLower === 'admin@arnaoutcell.com' ||
+    emailLower === 'admin@onalaastore.com'
+  );
 }
 
 export function resolveDefaultPermissionsForRole(role: AdminRole): AdminPermission[] {

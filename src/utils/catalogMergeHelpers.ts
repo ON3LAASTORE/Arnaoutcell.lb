@@ -205,3 +205,82 @@ export function mergeCatalogProducts({
 
   return Array.from(mergedById.values());
 }
+
+export interface MergeSupplementalProductsParams {
+  storedProducts?: Product[];
+  cachedProducts?: Product[];
+  serverRecords?: CatalogOverlayRecord[];
+  initialProducts?: Product[];
+  deletedIds?: string[];
+}
+
+/**
+ * Ensures local catalog reads (`getProducts()`) include non-deleted server overlay and
+ * storefront-cached products alongside `KEYS.PRODUCTS` without overwriting existing
+ * local product stock deductions or edits already saved in `storedProducts`.
+ */
+export function mergeSupplementalStoredProducts({
+  storedProducts = [],
+  cachedProducts = [],
+  serverRecords = [],
+  initialProducts = [],
+  deletedIds = [],
+}: MergeSupplementalProductsParams): { products: Product[]; changed: boolean } {
+  const deletedSet = new Set(
+    deletedIds
+      .filter((id): id is string => typeof id === 'string')
+      .map((id) => id.trim())
+      .filter(Boolean)
+  );
+
+  const merged: Product[] = [];
+  const existingIds = new Set<string>();
+  let changed = false;
+
+  for (const prod of storedProducts) {
+    if (!prod?.id || deletedSet.has(prod.id)) {
+      if (prod?.id && deletedSet.has(prod.id)) {
+        changed = true;
+      }
+      continue;
+    }
+    if (!existingIds.has(prod.id)) {
+      existingIds.add(prod.id);
+      merged.push(prod);
+    }
+  }
+
+  const orderedServerRecords = [...serverRecords]
+    .filter((rec) => rec?.product?.id && !deletedSet.has(rec.product.id))
+    .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0));
+
+  for (const record of orderedServerRecords) {
+    const prod = record.product;
+    if (!existingIds.has(prod.id)) {
+      existingIds.add(prod.id);
+      merged.unshift(prod);
+      changed = true;
+    }
+  }
+
+  for (const cachedProd of cachedProducts) {
+    if (!cachedProd?.id || deletedSet.has(cachedProd.id) || existingIds.has(cachedProd.id)) {
+      continue;
+    }
+    existingIds.add(cachedProd.id);
+    merged.push(cachedProd);
+    changed = true;
+  }
+
+  for (const initProd of initialProducts) {
+    if (!initProd?.id || deletedSet.has(initProd.id) || existingIds.has(initProd.id)) {
+      continue;
+    }
+    existingIds.add(initProd.id);
+    merged.push(initProd);
+    changed = true;
+  }
+
+  return { products: merged, changed };
+}
+

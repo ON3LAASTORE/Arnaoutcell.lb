@@ -9,6 +9,7 @@ import {
 import {
   isFirestorePermissionError,
   isFirestoreQuotaExceededError,
+  markFirestoreQuotaExceeded,
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 
@@ -143,6 +144,7 @@ export async function subscribeToNewsletter(
     }
 
     if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreQuotaExceeded({ storage: deps.storage });
       console.warn('Firestore newsletter subscription blocked by quota limit:', err);
       return {
         success: false,

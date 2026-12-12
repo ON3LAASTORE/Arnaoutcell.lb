@@ -28,7 +28,7 @@ export const CompareFloatingBar: React.FC = () => {
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 80, opacity: 0 }}
         transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-2xl px-4 py-3 rounded-2xl sm:rounded-full bg-[#0E1726]/95 dark:bg-[#070C16]/95 text-white backdrop-blur-xl border border-white/20 shadow-2xl shadow-black/50 flex flex-col sm:flex-row items-center justify-between gap-3"
+        className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-2xl px-4 py-3 rounded-2xl sm:rounded-full bg-[#0E1726]/95 dark:bg-[#070C16]/95 text-white backdrop-blur-xl border border-white/20 shadow-2xl shadow-black/50 flex flex-col sm:flex-row items-center justify-between gap-3"
       >
         {/* Left: Counter & Selected Thumbnails */}
         <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">

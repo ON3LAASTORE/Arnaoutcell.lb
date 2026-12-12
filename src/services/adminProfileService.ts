@@ -1,5 +1,6 @@
 import {
   User as FirebaseUser,
+  getAuth,
   signInWithEmailAndPassword,
 } from 'firebase/auth';
 import {
@@ -7,18 +8,19 @@ import {
   getDoc,
   setDoc,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { db, firebaseApp, handleFirestoreError, OperationType } from '../firebase';
 import { AdminRole, AdminUser, FirestoreAdminProfile, FirestoreUserProfile } from '../types';
 import {
   buildAdminFirestoreUserPayload,
   buildAlaaFirestoreUserPayload,
   getEffectivePermissions,
+  isBootstrappedAdminEmail,
   normalizeAdminUserProfile,
   resolvePortalDirectoryUser,
   resolvePortalUserEmailFromUsername,
-  shouldAttemptFirebaseEmailPasswordSignIn,
   SUPER_ADMIN_PERMISSIONS,
 } from '../utils/adminPermissionHelpers';
+import { readDesignatedAdminEmail } from '../utils/firebaseAuthHelpers';
 import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
@@ -63,14 +65,23 @@ function mapDocToAdminProfile(
   };
 }
 
+export interface FirestoreAdminAccessLookup {
+  profile: FirestoreAdminProfile | null;
+  isNonAdminCustomer: boolean;
+}
+
 /**
- * Fetches the authenticated user's RBAC profile from `users/{uid}` first,
- * falling back to `admins/{uid}` for backward compatibility.
+ * Fetches the authenticated user's RBAC profile from `users/{uid}` and `admins/{uid}`
+ * and flags non-staff customer documents so they cannot access the Admin Portal.
  */
-export async function fetchFirestoreAdminProfile(
+export async function lookupFirestoreAdminAccess(
   uid: string
-): Promise<FirestoreAdminProfile | null> {
-  if (!uid || isFirestoreInQuotaCooldown()) return null;
+): Promise<FirestoreAdminAccessLookup> {
+  if (!uid || isFirestoreInQuotaCooldown()) {
+    return { profile: null, isNonAdminCustomer: false };
+  }
+
+  let sawNonAdminCustomerDoc = false;
 
   for (const collectionName of [USERS_COLLECTION, ADMINS_COLLECTION]) {
     const path = `${collectionName}/${uid}`;
@@ -79,18 +90,18 @@ export async function fetchFirestoreAdminProfile(
       if (!snap.exists()) {
         continue;
       }
-      const mapped = mapDocToAdminProfile(
-        snap.id,
-        uid,
-        snap.data() as Partial<FirestoreUserProfile>
-      );
+      const rawData = snap.data() as Partial<FirestoreUserProfile>;
+      const mapped = mapDocToAdminProfile(snap.id, uid, rawData);
       if (mapped) {
-        return mapped;
+        return { profile: mapped, isNonAdminCustomer: false };
+      }
+      if (collectionName === USERS_COLLECTION && rawData?.role === 'customer') {
+        sawNonAdminCustomerDoc = true;
       }
     } catch (err) {
       if (isFirestoreQuotaExceededError(err)) {
         markFirestoreQuotaExceeded();
-        return null;
+        return { profile: null, isNonAdminCustomer: false };
       }
       const code = (err as { code?: string })?.code;
       if (code === 'permission-denied') {
@@ -100,7 +111,18 @@ export async function fetchFirestoreAdminProfile(
     }
   }
 
-  return null;
+  return { profile: null, isNonAdminCustomer: sawNonAdminCustomerDoc };
+}
+
+/**
+ * Fetches the authenticated user's RBAC profile from `users/{uid}` first,
+ * falling back to `admins/{uid}` for backward compatibility.
+ */
+export async function fetchFirestoreAdminProfile(
+  uid: string
+): Promise<FirestoreAdminProfile | null> {
+  const { profile } = await lookupFirestoreAdminAccess(uid);
+  return profile;
 }
 
 /**
@@ -110,12 +132,17 @@ export async function fetchFirestoreAdminProfile(
 export async function syncProvisionedAlaaAdminProfile(
   linkedUid?: string
 ): Promise<boolean> {
+  const auth = getAuth(firebaseApp);
   if (!auth.currentUser || isFirestoreInQuotaCooldown()) {
     return false;
   }
 
   const nowIso = new Date().toISOString();
-  const isAlaaSession = auth.currentUser.email?.toLowerCase() === 'alaa@onalaastore.com';
+  const designatedAdminEmail = readDesignatedAdminEmail();
+  const currentEmailLower = auth.currentUser.email?.toLowerCase() || '';
+  const isAlaaSession =
+    currentEmailLower === 'alaa@onalaastore.com' ||
+    currentEmailLower === designatedAdminEmail;
   const effectiveUid = isAlaaSession
     ? linkedUid || auth.currentUser.uid
     : ALAA_USER_DOC_ID;
@@ -183,7 +210,7 @@ export async function syncProvisionedAlaaAdminProfile(
 }
 
 /**
- * Ensures any signed-in bootstrapped Super Admin (`optimatech.lb@gmail.com` or `alaa@onalaastore.com`)
+ * Ensures any signed-in bootstrapped Super Admin (`optimatech.lb@gmail.com` or `alaa@onalaastore.com` / VITE_ADMIN_EMAIL)
  * has a synchronized `users/{uid}` and `admins/{uid}` RBAC document containing `role: "super_admin"`
  * and `"full_stock"` in `permissions` so strict inventory security rules allow writes/deletes.
  */
@@ -195,16 +222,12 @@ export async function syncSignedInSuperAdminProfile(
   }
 
   const emailLower = (fbUser.email || '').toLowerCase();
-  if (emailLower === 'alaa@onalaastore.com') {
+  const designatedAdminEmail = readDesignatedAdminEmail();
+  if (emailLower === 'alaa@onalaastore.com' || emailLower === designatedAdminEmail) {
     return syncProvisionedAlaaAdminProfile(fbUser.uid);
   }
 
-  const isBootstrappedOwner =
-    emailLower === 'optimatech.lb@gmail.com' ||
-    emailLower === 'admin@arnaoutcell.com' ||
-    emailLower === 'admin@onalaastore.com';
-
-  if (!isBootstrappedOwner) {
+  if (!isBootstrappedAdminEmail(emailLower)) {
     return false;
   }
 
@@ -240,33 +263,29 @@ export async function syncSignedInSuperAdminProfile(
   }
 }
 
+/**
+ * Authenticates via Firebase Authentication Email/Password (`signInWithEmailAndPassword`),
+ * mapping portal username `AlAA` (or another username/full email) to the designated admin email.
+ */
 export async function signInWithResolvedPortalFirebaseAccount(
   usernameOrEmail: string,
   password: string
-): Promise<FirebaseUser | null> {
-  if (!shouldAttemptFirebaseEmailPasswordSignIn(usernameOrEmail)) {
-    return null;
-  }
+): Promise<FirebaseUser> {
   const email = resolvePortalUserEmailFromUsername(usernameOrEmail);
-  if (!email || !password) return null;
-
-  try {
-    const credential = await signInWithEmailAndPassword(auth, email, password);
-    return credential.user;
-  } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (
-      code === 'auth/user-not-found' ||
-      code === 'auth/invalid-credential' ||
-      code === 'auth/invalid-login-credentials' ||
-      code === 'auth/operation-not-allowed' ||
-      code === 'auth/wrong-password'
-    ) {
-      // Allow server-side bcrypt portal auth to continue smoothly when Email/Password user is not provisioned in Firebase Auth
-      return null;
-    }
-    throw err;
+  if (!email) {
+    throw Object.assign(new Error('Invalid administrator email or username.'), {
+      code: 'auth/invalid-email',
+    });
   }
+  if (!password) {
+    throw Object.assign(new Error('Password is required.'), {
+      code: 'auth/missing-password',
+    });
+  }
+
+  const auth = getAuth(firebaseApp);
+  const credential = await signInWithEmailAndPassword(auth, email, password);
+  return credential.user;
 }
 
 export function buildAdminUserFromFirebaseUser(
@@ -278,7 +297,9 @@ export function buildAdminUserFromFirebaseUser(
   }
 
   const emailLower = (fbUser.email || '').toLowerCase();
-  const isAlaaEmail = emailLower === 'alaa@onalaastore.com';
+  const designatedAdminEmail = readDesignatedAdminEmail();
+  const isAlaaEmail =
+    emailLower === 'alaa@onalaastore.com' || emailLower === designatedAdminEmail;
   const isPrimaryOwner =
     emailLower === 'optimatech.lb@gmail.com' ||
     emailLower === 'admin@arnaoutcell.com' ||
@@ -300,20 +321,24 @@ export function buildAdminUserFromFirebaseUser(
     return normalizeAdminUserProfile({
       id: fbUser.uid,
       username: alaaTemplate?.username || 'Alaa',
-      name: alaaTemplate?.name || 'Alaa',
+      name: fbUser.displayName || alaaTemplate?.name || 'Alaa',
       role: 'super_admin',
-      email: fbUser.email || 'alaa@onalaastore.com',
+      email: fbUser.email || designatedAdminEmail,
       permissions: [...SUPER_ADMIN_PERMISSIONS],
     });
   }
 
-  const role = isPrimaryOwner ? 'super_admin' : 'product_manager';
-  return normalizeAdminUserProfile({
-    id: fbUser.uid,
-    username: isPrimaryOwner ? 'admin' : fbUser.email?.split('@')[0] || 'admin',
-    name: fbUser.displayName || (isPrimaryOwner ? '3Laa Hassan' : 'Authorized Admin'),
-    role,
-    email: fbUser.email || 'optimatech.lb@gmail.com',
-    permissions: getEffectivePermissions({ role }),
-  });
+  if (isPrimaryOwner) {
+    return normalizeAdminUserProfile({
+      id: fbUser.uid,
+      username: 'admin',
+      name: fbUser.displayName || '3Laa Hassan',
+      role: 'super_admin',
+      email: fbUser.email || 'optimatech.lb@gmail.com',
+      permissions: [...SUPER_ADMIN_PERMISSIONS],
+    });
+  }
+
+  // Non-bootstrapped Firebase accounts without an active staff profile in Firestore are denied portal access
+  return null;
 }

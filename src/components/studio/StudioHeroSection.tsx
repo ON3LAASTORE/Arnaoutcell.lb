@@ -1,0 +1,645 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
+import {
+  ArrowRight,
+  BatteryCharging,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  HardDrive,
+  Layers,
+  Monitor,
+  ShoppingBag,
+  Smartphone,
+} from 'lucide-react';
+import type { Product } from '../../types';
+import {
+  CAMERA_ANGLE_PRESETS,
+  type CameraAnglePresetId,
+  type CurrencyMode,
+  formatShowcasePrice,
+} from '../../utils/studioShowcaseData';
+import {
+  extractPhoneBulletSpecs,
+  resolvePhoneFinishVisual,
+  resolvePhoneModel3dUrl,
+  type ResolvedPhoneSelection,
+} from '../../utils/mobilePhoneShowcase';
+import { ProductStudioCanvas, type StudioCameraPose } from '../three/ProductStudioCanvas';
+
+export interface StudioHeroSectionProps {
+  lang: 'en' | 'ar';
+  mobilePhones: Product[];
+  activeSelection: ResolvedPhoneSelection | null;
+  onSelectPhone: (phoneId: string) => void;
+  onSelectColor: (colorName: string) => void;
+  onSelectVariant: (variantId: string) => void;
+  onOrderActivePhone: () => void;
+  onOpenPhoneDetail: (phoneId: string, variantId?: string) => void;
+  currencyMode: CurrencyMode;
+  onCurrencyChange: (mode: CurrencyMode) => void;
+  lbpRate: number;
+  heroPose: StudioCameraPose;
+  onPoseChange: (pose: StudioCameraPose) => void;
+  onInspectCameraAndFrame: () => void;
+  onExploreLineup: () => void;
+}
+
+function getShortModelLabel(product: Product, isRtl: boolean): string {
+  const raw = (isRtl && product.nameAr ? product.nameAr : product.name).trim();
+  const stripped = raw
+    .replace(/\s*-\s*4GB\s*Ram.*$/i, '')
+    .replace(/\s*\(3D Pop Planet Edition\)$/i, '')
+    .replace(/\s*Hasselblad Edition$/i, '')
+    .replace(/\s*AI Portrait Expert$/i, '')
+    .replace(/\s*10800mAh.*$/i, '')
+    .replace(/\s*(?:256GB|512GB|128GB)\s*(?:Desert Titanium|Titanium Gray)?$/i, '')
+    .trim();
+  return stripped.length > 30 ? `${stripped.slice(0, 28)}…` : stripped;
+}
+
+export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
+  lang,
+  mobilePhones,
+  activeSelection,
+  onSelectPhone,
+  onSelectColor,
+  onSelectVariant,
+  onOrderActivePhone,
+  onOpenPhoneDetail,
+  currencyMode,
+  onCurrencyChange,
+  lbpRate,
+  heroPose,
+  onPoseChange,
+  onInspectCameraAndFrame,
+  onExploreLineup,
+}) => {
+  const isRtl = lang === 'ar';
+  const [dockExpanded, setDockExpanded] = useState(true);
+  const [activeAngleId, setActiveAngleId] = useState<CameraAnglePresetId>('hero');
+  const [orderAddedFlash, setOrderAddedFlash] = useState(false);
+
+  const specPanelRef = useRef<HTMLDivElement | null>(null);
+  const lastAnimatedPhoneIdRef = useRef<string | null>(null);
+
+  const prefersReducedMotion = useMemo(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }, []);
+
+  const activePhone = activeSelection?.phone ?? mobilePhones[0] ?? null;
+
+  // Smooth GSAP spec panel crossfade whenever the selected Mobile Phone switches
+  useEffect(() => {
+    const id = activePhone?.id ?? null;
+    if (!id || id === lastAnimatedPhoneIdRef.current) return;
+    lastAnimatedPhoneIdRef.current = id;
+
+    if (prefersReducedMotion || !specPanelRef.current) return;
+    const tween = gsap.fromTo(
+      specPanelRef.current,
+      { opacity: 0.35, y: 10 },
+      { opacity: 1, y: 0, duration: 0.36, ease: 'power2.out', clearProps: 'transform,opacity' }
+    );
+    return () => {
+      tween.kill();
+    };
+  }, [activePhone?.id, prefersReducedMotion]);
+
+  const bulletSpecs = useMemo(() => {
+    if (!activePhone) return [];
+    return extractPhoneBulletSpecs(activePhone, activeSelection?.storageLabel);
+  }, [activePhone, activeSelection?.storageLabel]);
+
+  const handleAngleSelect = (presetId: CameraAnglePresetId) => {
+    const preset = CAMERA_ANGLE_PRESETS[presetId];
+    setActiveAngleId(presetId);
+    onPoseChange({
+      azimuth: preset.azimuth,
+      elevation: preset.elevation,
+      distance: preset.distance,
+      explodeAmount: preset.explodeAmount,
+    });
+  };
+
+  const handleExplodeSlider = (value: number) => {
+    setActiveAngleId(value > 0.6 ? 'exploded' : 'hero');
+    onPoseChange({
+      ...heroPose,
+      explodeAmount: value,
+    });
+  };
+
+  const handlePrimaryOrderClick = () => {
+    if (!activeSelection?.inStock) return;
+    onOrderActivePhone();
+    setOrderAddedFlash(true);
+    window.setTimeout(() => setOrderAddedFlash(false), 1600);
+  };
+
+  const specIconMap = {
+    display: Monitor,
+    camera: Camera,
+    battery: BatteryCharging,
+    storage: HardDrive,
+  };
+
+  const activeFinish = activeSelection?.finishPreset || {
+    id: 'default-titanium',
+    labelEn: 'Natural Titanium',
+    labelAr: 'تيتانيوم طبيعي',
+    bodyHex: '#8E949E',
+    secondaryHex: '#232832',
+    accentHex: '#00A8E8',
+    emissiveHex: '#0284C7',
+    metalness: 0.92,
+    roughness: 0.2,
+    clearcoat: 0.35,
+    materialNoteEn: 'Grade-5 Titanium Frame',
+    materialNoteAr: 'إطار تيتانيوم درجة خامسة',
+  };
+
+  return (
+    <section
+      id="studio-hero"
+      aria-labelledby="studio-hero-heading"
+      className="relative overflow-hidden bg-[#F8FAFC] dark:bg-[#050811] text-[#0F172A] dark:text-[#F8FAFC] border-b border-[#E2E8F0] dark:border-[#1E293B]"
+    >
+      {/* Subtle architectural blueprint backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.07]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, #94A3B8 1px, transparent 1px), linear-gradient(to bottom, #94A3B8 1px, transparent 1px)',
+          backgroundSize: '64px 64px',
+        }}
+      />
+
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-10 sm:pt-10 sm:pb-14 lg:pt-12 lg:pb-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          {/* Left Column: Live Synced Mobile Phone Headline, Key Specs, Swatches, Storage & Order CTA */}
+          <div className="lg:col-span-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#007AFF] dark:text-[#38BDF8] font-semibold">
+                {isRtl
+                  ? `الهواتف الذكية · توصيل لكل لبنان (${mobilePhones.length})`
+                  : `Mobile Phones · Lebanon Express (${mobilePhones.length})`}
+              </p>
+
+              {/* Currency Display Switcher (USD / L.L.) */}
+              <div
+                role="group"
+                aria-label={isRtl ? 'العملة' : 'Display Currency'}
+                className="inline-flex shrink-0 rounded-lg border border-[#CBD5E1] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] p-0.5 text-xs font-mono"
+              >
+                <button
+                  type="button"
+                  data-testid="currency-toggle-usd"
+                  onClick={() => onCurrencyChange('USD')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    currencyMode === 'USD'
+                      ? 'bg-[#007AFF] text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  USD
+                </button>
+                <button
+                  type="button"
+                  data-testid="currency-toggle-lbp"
+                  onClick={() => onCurrencyChange('LBP')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    currencyMode === 'LBP'
+                      ? 'bg-[#007AFF] text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  L.L.
+                </button>
+              </div>
+            </div>
+
+            {activePhone && activeSelection ? (
+              <div ref={specPanelRef} data-testid="hero-active-phone-panel" className="space-y-5">
+                {/* Brand + Model Title + Live Pricing */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <span className="font-bold text-[#0F172A] dark:text-white">
+                      {activePhone.brand}
+                    </span>
+                    <span>·</span>
+                    <span>{activePhone.subcategory || (isRtl ? 'هواتف ذكية' : 'Mobile Phones')}</span>
+                  </div>
+
+                  <h1
+                    id="studio-hero-heading"
+                    data-testid="hero-phone-title"
+                    style={{ fontFamily: 'var(--font-heading)' }}
+                    className="text-2xl sm:text-4xl lg:text-[2.5rem] font-bold tracking-[-0.025em] leading-[1.1] text-[#0F172A] dark:text-white [text-wrap:balance]"
+                  >
+                    {isRtl && activePhone.nameAr ? activePhone.nameAr : activePhone.name}
+                  </h1>
+
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
+                    <span
+                      dir="ltr"
+                      data-testid="hero-active-price"
+                      className="font-mono text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#38BDF8] tabular-nums"
+                    >
+                      {formatShowcasePrice(activeSelection.unitPrice, currencyMode, lbpRate)}
+                    </span>
+
+                    {activeSelection.hasDiscount && (
+                      <span
+                        dir="ltr"
+                        className="font-mono text-sm text-slate-400 line-through tabular-nums"
+                      >
+                        {formatShowcasePrice(
+                          activeSelection.originalUnitPrice,
+                          currencyMode,
+                          lbpRate
+                        )}
+                      </span>
+                    )}
+
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {activeSelection.inStock
+                        ? isRtl
+                          ? `متوفر (${activeSelection.availableStock} قطع) · كفالة ${activePhone.warrantyMonths || 12} شهراً`
+                          : `In Stock (${activeSelection.availableStock}) · ${activePhone.warrantyMonths || 12}M Warranty`
+                        : isRtl
+                        ? 'نفدت الكمية مؤقتاً'
+                        : 'Temporarily Out of Stock'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Bulleted Key Hardware Specs (Display, Camera, Battery, Storage) */}
+                <ul
+                  data-testid="hero-phone-specs"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-[#E2E8F0] dark:border-[#1E293B]"
+                >
+                  {bulletSpecs.map((spec) => {
+                    const SpecIcon = specIconMap[spec.key] || Cpu;
+                    return (
+                      <li
+                        key={spec.key}
+                        className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/80 dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]"
+                      >
+                        <SpecIcon className="w-4 h-4 mt-0.5 shrink-0 text-[#007AFF] dark:text-[#38BDF8]" />
+                        <div className="min-w-0">
+                          <p className="text-[10.5px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            {isRtl ? spec.labelAr : spec.labelEn}
+                          </p>
+                          <p className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 leading-snug line-clamp-2">
+                            {spec.value}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {/* Interactive Finish Swatches & Storage Pills */}
+                <div className="space-y-3 pt-1">
+                  {activeSelection.colorOptions.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {isRtl ? 'اللون والتشطيب' : 'Finish'}
+                        </span>
+                        <span
+                          data-testid="hero-selected-color-label"
+                          className="font-semibold text-[#0F172A] dark:text-white"
+                        >
+                          {isRtl
+                            ? activeSelection.finishVisual.labelAr
+                            : activeSelection.activeColorName}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeSelection.colorOptions.map((opt) => {
+                          const visual = resolvePhoneFinishVisual(opt.name, opt.hex);
+                          const selected =
+                            opt.name.toLowerCase() ===
+                            activeSelection.activeColorName.toLowerCase();
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`hero-color-swatch-${opt.id}`}
+                              aria-label={isRtl ? visual.labelAr : opt.name}
+                              aria-pressed={selected}
+                              onClick={() => onSelectColor(opt.name)}
+                              className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                selected
+                                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-[#0F172A] dark:border-white font-semibold'
+                                  : 'bg-white dark:bg-[#0B1120] border-[#CBD5E1] dark:border-[#1E293B] text-slate-700 dark:text-slate-300 hover:border-[#007AFF]'
+                              }`}
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                                style={{ backgroundColor: visual.bodyHex }}
+                              />
+                              <span>{isRtl ? visual.labelAr : opt.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeSelection.capacityVariants.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {isRtl ? 'السعة التخزينية' : 'Storage Configuration'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeSelection.capacityVariants.map((variant) => {
+                          const isSelected = activeSelection.activeVariant?.id === variant.id;
+                          return (
+                            <button
+                              key={variant.id}
+                              type="button"
+                              data-testid={`hero-variant-${variant.id}`}
+                              aria-pressed={isSelected}
+                              onClick={() => onSelectVariant(variant.id)}
+                              className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                                isSelected
+                                  ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                                  : 'bg-white dark:bg-[#0B1120] border-[#CBD5E1] dark:border-[#1E293B] text-slate-700 dark:text-slate-300 hover:border-[#007AFF]'
+                              }`}
+                            >
+                              {variant.name} ·{' '}
+                              {formatShowcasePrice(variant.price, currencyMode, lbpRate)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Primary Order Now CTA + Secondary Inspect/Details Actions */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={!activeSelection.inStock}
+                      data-testid="hero-order-now-cta"
+                      onClick={handlePrimaryOrderClick}
+                      className={`inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-semibold text-sm shadow-lg transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${
+                        orderAddedFlash
+                          ? 'bg-emerald-600 text-white shadow-emerald-600/25'
+                          : 'bg-[#007AFF] hover:bg-[#0062D1] text-white shadow-[#007AFF]/25'
+                      }`}
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>
+                        {!activeSelection.inStock
+                          ? isRtl
+                            ? 'نفدت الكمية'
+                            : 'Sold Out'
+                          : orderAddedFlash
+                          ? isRtl
+                            ? 'تمت الإضافة للسلة'
+                            : 'Added to Cart'
+                          : isRtl
+                          ? 'اطلب الآن · أضف للسلة'
+                          : 'Order Now / Add to Cart'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="hero-inspect-cta"
+                      onClick={onInspectCameraAndFrame}
+                      className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1120] hover:border-[#007AFF] dark:hover:border-[#38BDF8] text-[#0F172A] dark:text-white font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Layers className="w-4 h-4 text-[#007AFF] dark:text-[#38BDF8]" />
+                      <span>{isRtl ? 'فحص الكاميرا والإطار' : 'Inspect Optics'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span>
+                      {isRtl
+                        ? 'الدفع عند الاستلام USD / L.L. أو Whish Money'
+                        : 'COD (USD / L.L.) & Whish Money · 24–48h Lebanon Delivery'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenPhoneDetail(activePhone.id, activeSelection.activeVariant?.id)
+                      }
+                      className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#38BDF8] hover:underline cursor-pointer"
+                    >
+                      <span>{isRtl ? 'المواصفات الكاملة' : 'Full Specs'}</span>
+                      <ArrowRight className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] space-y-3">
+                <h1 id="studio-hero-heading" className="text-2xl font-bold">
+                  ON ALAA STORE
+                </h1>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {isRtl
+                    ? 'جاري مزامنة قائمة الهواتف الذكية المتوفرة...'
+                    : 'Loading available Mobile Phones catalog...'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onExploreLineup}
+                  className="px-4 py-2 rounded-lg bg-[#007AFF] text-white text-xs font-semibold cursor-pointer"
+                >
+                  {isRtl ? 'تصفح المتجر' : 'Browse Catalog'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Interactive 3D Phone Stage & Dynamic Mobile Phones Selector Dock */}
+          <div className="lg:col-span-7 space-y-3">
+            <ProductStudioCanvas
+              modelKey="titanium-slate"
+              finishPreset={activeFinish}
+              targetPose={heroPose}
+              phoneSpec={
+                activePhone && activeSelection
+                  ? {
+                      id: activePhone.id,
+                      brand: activePhone.brand,
+                      title: getShortModelLabel(activePhone, false),
+                      storageLabel: activeSelection.storageLabel,
+                      productImageUrl: activeSelection.activeColorImage,
+                      model3dUrl: resolvePhoneModel3dUrl(activePhone),
+                      cameraStyle: activeSelection.cameraStyle,
+                      backHex: activeSelection.finishVisual.backHex,
+                    }
+                  : undefined
+              }
+              interactive
+              isRtl={isRtl}
+              productLabel={activePhone?.name || 'Mobile Phone 3D Studio'}
+              heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
+            />
+
+            {/* Sleek Mobile Phones Switcher Carousel & Camera Dock */}
+            <div className="rounded-2xl bg-[#0B1120] border border-[#1E293B] text-slate-200 overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#1E293B]/80">
+                <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
+                  <Smartphone className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <span>
+                    {isRtl ? 'اختر هاتفاً للمعاينة 3D' : 'MOBILE PHONES LINEUP'}
+                  </span>
+                  <span className="hidden sm:inline text-slate-500">·</span>
+                  <span className="hidden sm:inline text-slate-400">
+                    {isRtl ? activeFinish.materialNoteAr : activeFinish.materialNoteEn}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  aria-expanded={dockExpanded}
+                  onClick={() => setDockExpanded((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span>
+                    {dockExpanded
+                      ? isRtl
+                        ? 'طي الشريط'
+                        : 'Collapse'
+                      : isRtl
+                      ? 'الموديلات والأدوات'
+                      : 'Models & View'}
+                  </span>
+                  {dockExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {dockExpanded && (
+                <div className="p-3.5 sm:p-4 space-y-3">
+                  {/* Dynamic Mobile Phones Carousel / Selector Strip */}
+                  <div
+                    role="listbox"
+                    aria-label={isRtl ? 'موديلات الهواتف الذكية' : 'Mobile Phone Models'}
+                    data-testid="hero-phones-switcher"
+                    className="flex items-stretch gap-2 overflow-x-auto pb-1 scrollbar-thin"
+                  >
+                    {mobilePhones.map((phone) => {
+                      const active = activePhone?.id === phone.id;
+                      const variantCount = Array.isArray(phone.variants)
+                        ? phone.variants.filter((v) => !v.id.startsWith('var-color-') && !v.color)
+                            .length
+                        : 0;
+                      const colorCount = Array.isArray(phone.colors) ? phone.colors.length : 0;
+                      const subMeta = [
+                        variantCount > 0
+                          ? isRtl
+                            ? `${variantCount} سعات`
+                            : `${variantCount} storage`
+                          : null,
+                        colorCount > 0
+                          ? isRtl
+                            ? `${colorCount} ألوان`
+                            : `${colorCount} finishes`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+
+                      return (
+                        <button
+                          key={phone.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          data-testid={`hero-phone-btn-${phone.id}`}
+                          onClick={() => onSelectPhone(phone.id)}
+                          className={`shrink-0 min-w-[155px] sm:min-w-[172px] max-w-[200px] px-3 py-2.5 rounded-xl text-start transition-all cursor-pointer border ${
+                            active
+                              ? 'bg-[#007AFF] border-[#007AFF] text-white shadow-md shadow-[#007AFF]/20'
+                              : 'bg-[#111A2E] border-[#1E293B] text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase opacity-80">
+                            <span>{phone.brand}</span>
+                            <span dir="ltr" className="tabular-nums font-bold">
+                              {formatShowcasePrice(phone.price, currencyMode, lbpRate)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-bold leading-snug line-clamp-1">
+                            {getShortModelLabel(phone, isRtl)}
+                          </p>
+                          {subMeta && (
+                            <p
+                              className={`mt-0.5 text-[10px] font-mono truncate ${
+                                active ? 'text-blue-100' : 'text-slate-400'
+                              }`}
+                            >
+                              {subMeta}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Camera Presets + Optional Hardware Layer Explode Slider */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(Object.keys(CAMERA_ANGLE_PRESETS) as CameraAnglePresetId[]).map((id) => {
+                        const preset = CAMERA_ANGLE_PRESETS[id];
+                        const isActive = activeAngleId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-testid={`camera-preset-${id}`}
+                            onClick={() => handleAngleSelect(id)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-mono whitespace-nowrap transition-colors cursor-pointer border ${
+                              isActive
+                                ? 'bg-white text-[#0B1120] border-white font-bold'
+                                : 'bg-[#111A2E] text-slate-300 border-[#1E293B] hover:border-slate-500'
+                            }`}
+                          >
+                            {isRtl ? preset.labelAr : preset.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <label className="flex items-center gap-2 text-[11px] font-mono text-slate-300 whitespace-nowrap">
+                      <span>{isRtl ? 'تفكيك' : 'Layers'}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={heroPose.explodeAmount}
+                        onChange={(e) => handleExplodeSlider(parseFloat(e.target.value))}
+                        aria-label={isRtl ? 'تفكيك طبقات الهاتف' : 'Phone internal layers'}
+                        className="w-20 accent-[#38BDF8] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

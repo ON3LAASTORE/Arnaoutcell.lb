@@ -155,10 +155,11 @@ test('hasSuperAdminFullStockProfile enforces both role == super_admin and full_s
   assert.equal(upgradedStaleAdmin.permissions?.includes('full_admin'), true);
 });
 
-test('shouldAttemptFirebaseEmailPasswordSignIn skips local portal usernames and allows explicit emails', () => {
-  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('admin'), false);
-  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('Alaa'), false);
+test('shouldAttemptFirebaseEmailPasswordSignIn allows mapped usernames (AlAA/admin) and explicit emails while rejecting empty input', () => {
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('admin'), true);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('AlAA'), true);
   assert.equal(shouldAttemptFirebaseEmailPasswordSignIn(''), false);
+  assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('   '), false);
   assert.equal(shouldAttemptFirebaseEmailPasswordSignIn('optimatech.lb@gmail.com'), true);
   assert.equal(shouldAttemptFirebaseEmailPasswordSignIn(' admin@arnaoutcell.com '), true);
 });

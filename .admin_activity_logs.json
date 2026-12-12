@@ -1,5 +1,57 @@
 [
   {
+    "id": "audit-1797089069924-yd4a6n",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in (admin)",
+    "titleAr": "تم تسجيل دخول المدير (admin) بنجاح",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (admin)",
+    "details": "Verified bcrypt authentication succeeded for super_admin with permissions: full_stock, full_admin, manage_products, manage_orders, manage_inventory, manage_categories, manage_content, manage_customers, manage_settings, view_analytics, view_audit_logs.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "admin@arnaoutcell.com"
+    },
+    "source": "server",
+    "timestamp": "2026-12-12T15:24:29.924Z"
+  },
+  {
+    "id": "audit-1796934525103-thiq5n",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T20:28:45.103Z"
+  },
+  {
+    "id": "audit-1796934357749-k4aeaw",
+    "action": "auth_login_failed",
+    "titleEn": "Failed administrator login attempt",
+    "titleAr": "محاولة تسجيل دخول فاشلة للمدير",
+    "category": "security",
+    "severity": "warning",
+    "target": "Admin Portal (admin)",
+    "details": "Invalid administrator password submitted for provisioned user account.",
+    "actor": {
+      "name": "admin",
+      "username": "admin",
+      "role": "super_admin"
+    },
+    "source": "server",
+    "timestamp": "2026-12-10T20:25:57.749Z"
+  },
+  {
     "id": "audit-1796926459924-4acdx4",
     "action": "product_updated",
     "titleEn": "Updated product: Hoco Q26 \"Joy\" Magnetic Wireless Charging Ultra-Slim Power Bank",

@@ -74,6 +74,7 @@ import {
   stripUndefinedDeep,
 } from '../utils/checkoutHelpers';
 import { storefrontCache } from '../utils/storefrontCacheHelpers';
+import { mergeSupplementalStoredProducts } from '../utils/catalogMergeHelpers';
 
 const memoryStorageFallback = new Map<string, string>();
 const quotaFallbackKeys = new Set<string>();
@@ -241,9 +242,7 @@ export function initStorage(): void {
 export function getProducts(): Product[] {
   try {
     const raw = getStorageItem(KEYS.PRODUCTS);
-    if (!raw) return INITIAL_PRODUCTS;
-    const parsed: Product[] = JSON.parse(raw);
-    const existingIds = new Set(parsed.map((p) => p.id));
+    const parsed: Product[] = raw ? JSON.parse(raw) : [...INITIAL_PRODUCTS];
     const seedById = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
     const cachedProducts = storefrontCache.readEntry<Product[]>('products')?.data;
     const cachedById = new Map(
@@ -294,19 +293,16 @@ export function getProducts(): Product[] {
       }
       return nextProd;
     });
-    const deletedSet = new Set(getLocalDeletedProductIds());
-    const filteredMerged = merged.filter((p) => p?.id && !deletedSet.has(p.id));
-    if (filteredMerged.length !== merged.length) {
-      changed = true;
-    }
-    for (const initProd of INITIAL_PRODUCTS) {
-      if (!existingIds.has(initProd.id) && !deletedSet.has(initProd.id)) {
-        filteredMerged.push(initProd);
-        existingIds.add(initProd.id);
-        changed = true;
-      }
-    }
-    if (changed) {
+    const overlay = getCachedServerCatalogOverlay();
+    const supplemental = mergeSupplementalStoredProducts({
+      storedProducts: merged,
+      cachedProducts: Array.isArray(cachedProducts) ? cachedProducts : [],
+      serverRecords: overlay.records,
+      initialProducts: INITIAL_PRODUCTS,
+      deletedIds: [...getLocalDeletedProductIds(), ...(overlay.deletedIds || [])],
+    });
+    const filteredMerged = supplemental.products;
+    if ((raw && (changed || supplemental.changed)) || (!raw && supplemental.changed)) {
       setStorageItem(
         KEYS.PRODUCTS,
         JSON.stringify(filteredMerged),
@@ -317,6 +313,23 @@ export function getProducts(): Product[] {
     return filteredMerged;
   } catch {
     return INITIAL_PRODUCTS;
+  }
+}
+
+function syncOverlayProductsAfterMutation(
+  updatedProducts: Product[],
+  productIds: string[]
+): void {
+  const overlay = getCachedServerCatalogOverlay();
+  if (!overlay.records.length || !productIds.length) return;
+  const uniqueIds = new Set(productIds.filter(Boolean));
+  for (const prodId of uniqueIds) {
+    const existingRecord = overlay.records.find((r) => r.product.id === prodId);
+    if (!existingRecord) continue;
+    const updatedProd = updatedProducts.find((p) => p.id === prodId);
+    if (updatedProd) {
+      upsertLocalServerOverlayRecord(updatedProd, Boolean(existingRecord.syncedToFirestore));
+    }
   }
 }
 
@@ -959,13 +972,31 @@ export function saveOrders(orders: Order[]): void {
   setStorageItem(KEYS.ORDERS, JSON.stringify(orders));
 }
 
-export function createOrder(orderData: Omit<Order, 'id' | 'orderDate' | 'statusHistory'>): Order {
+export function createOrder(
+  orderData: Omit<Order, 'id' | 'orderDate' | 'statusHistory'>,
+  fallbackProducts?: Product[]
+): Order {
   const orders = getOrders();
-  const products = getProducts();
+  const baseProducts = getProducts();
+  const products = [...baseProducts];
+  if (Array.isArray(fallbackProducts) && fallbackProducts.length > 0) {
+    const existingIds = new Set(products.map((p) => p.id));
+    const deletedSet = new Set(getLocalDeletedProductIds());
+    for (const fb of fallbackProducts) {
+      if (fb?.id && !deletedSet.has(fb.id) && !existingIds.has(fb.id)) {
+        existingIds.add(fb.id);
+        products.push(fb);
+      }
+    }
+  }
 
   // Validate aggregated stock and deduct across products and matching variants
   const updatedProducts = applyOrderStockDelta(products, orderData.items, 'deduct');
   saveProducts(updatedProducts);
+  syncOverlayProductsAfterMutation(
+    updatedProducts,
+    orderData.items.map((item) => item.productId)
+  );
 
   const orderId = `OAA-2027-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = new Date().toISOString();
@@ -1045,6 +1076,10 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
     const products = getProducts();
     const updatedProducts = applyOrderStockDelta(products, currentOrder.items, 'restore');
     saveProducts(updatedProducts);
+    syncOverlayProductsAfterMutation(
+      updatedProducts,
+      currentOrder.items.map((item) => item.productId)
+    );
   }
 
   // Deduct inventory back if un-cancelling
@@ -1056,6 +1091,10 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
     const products = getProducts();
     const updatedProducts = applyOrderStockDelta(products, currentOrder.items, 'deduct');
     saveProducts(updatedProducts);
+    syncOverlayProductsAfterMutation(
+      updatedProducts,
+      currentOrder.items.map((item) => item.productId)
+    );
   }
 
   currentOrder.status = newStatus;
@@ -1328,6 +1367,7 @@ export function addProductReview(
     nextProducts.unshift(updatedProduct);
   }
   saveProducts(nextProducts);
+  syncOverlayProductsAfterMutation(nextProducts, [productId]);
 
   // Sync updated reviews, rating, and reviewCount to Firestore without touching stock/admin fields
   persistProductReviewToCloud(updatedProduct).catch((err) =>
