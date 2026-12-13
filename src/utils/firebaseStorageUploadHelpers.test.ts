@@ -68,6 +68,17 @@ test('buildProductStoragePath scopes uploads under products/{productId}/ cleanly
 
   const draftPath = buildProductStoragePath(undefined, 'test.png', 1770000000001, 'k1m2');
   assert.equal(draftPath, 'products/draft-uploads/1770000000001-k1m2-test.png');
+  const attachmentPath = buildProductStoragePath(
+    'OAA IP17P',
+    'User Manual (v2).PDF',
+    1770000000002,
+    'a1b2',
+    'attachments'
+  );
+  assert.equal(
+    attachmentPath,
+    'products/OAA-IP17P/attachments/1770000000002-a1b2-user-manual-v2.pdf'
+  );
 });
 
 test('computeUploadProgress computes clamped 0..100 percentages safely', () => {
@@ -96,11 +107,19 @@ test('computeUploadProgress computes clamped 0..100 percentages safely', () => {
   });
 });
 
-test('local uploaded media paths and data URLs pass validation while external URLs are rejected', () => {
+test('local uploaded media paths and trusted Firebase Storage URLs pass validation while untrusted external URLs are rejected', () => {
   assert.equal(isPublicProductImageUrl(LOCAL_UPLOAD_MEDIA_URL), true);
   assert.equal(resolveFullResolutionImageUrl(LOCAL_UPLOAD_MEDIA_URL), LOCAL_UPLOAD_MEDIA_URL);
-  assert.equal(isPublicProductImageUrl(EXTERNAL_FIREBASE_URL), false);
-  assert.equal(resolveFullResolutionImageUrl(EXTERNAL_FIREBASE_URL), '');
+  assert.equal(isPublicProductImageUrl(EXTERNAL_FIREBASE_URL), true);
+  assert.equal(resolveFullResolutionImageUrl(EXTERNAL_FIREBASE_URL), EXTERNAL_FIREBASE_URL);
+  assert.equal(
+    isPublicProductImageUrl('https://images.unsplash.com/photo-1695048133142-1a20484d2569'),
+    false
+  );
+  assert.equal(
+    resolveFullResolutionImageUrl('https://images.unsplash.com/photo-1695048133142-1a20484d2569'),
+    ''
+  );
 });
 
 test('mapUploadedImageUrlToProductImages replaces untouched placeholder on new drafts and supports primary promotion', () => {
@@ -128,25 +147,38 @@ test('mapUploadedImageUrlToProductImages replaces untouched placeholder on new d
   ]);
 });
 
-test('buildFirestoreProductImagePatch maps local upload path to images and optional color variant fields', () => {
+test('buildFirestoreProductImagePatch maps Firebase/local URL and storagePath to images, mediaFiles, and color variant fields', () => {
   const product = createSampleProduct();
-  const patch = buildFirestoreProductImagePatch(product, LOCAL_UPLOAD_MEDIA_URL, {
+  const patch = buildFirestoreProductImagePatch(product, EXTERNAL_FIREBASE_URL, {
     setAsPrimary: true,
     targetColorName: 'Black Titanium',
+    uploadedMedia: {
+      id: 'media-fb-1',
+      url: EXTERNAL_FIREBASE_URL,
+      storagePath: 'products/prod-123/hero.webp',
+      fileName: 'hero.webp',
+      role: 'main',
+      order: 0,
+      uploadedAt: '2026-12-01T00:00:00.000Z',
+      source: 'firebase',
+    },
   });
 
-  assert.deepEqual(patch.nextImages, [LOCAL_UPLOAD_MEDIA_URL, '/images/tecno_spark_black_1795262250150.jpg']);
-  assert.equal(patch.nextColorImages['Black Titanium'], LOCAL_UPLOAD_MEDIA_URL);
+  assert.deepEqual(patch.nextImages, [EXTERNAL_FIREBASE_URL, '/images/tecno_spark_black_1795262250150.jpg']);
+  assert.equal(patch.nextColorImages['Black Titanium'], EXTERNAL_FIREBASE_URL);
   const firstColor = patch.nextColors?.[0];
   assert.equal(
     typeof firstColor === 'object' && firstColor !== null ? firstColor.imageUrl : '',
-    LOCAL_UPLOAD_MEDIA_URL
+    EXTERNAL_FIREBASE_URL
   );
-  assert.equal(patch.nextVariants?.[0]?.image, LOCAL_UPLOAD_MEDIA_URL);
+  assert.equal(patch.nextVariants?.[0]?.image, EXTERNAL_FIREBASE_URL);
+  assert.equal(patch.nextMediaFiles[0]?.storagePath, 'products/prod-123/hero.webp');
+  assert.equal(patch.nextMediaFiles[0]?.role, 'main');
   assert.deepEqual(patch.firestorePatch.images, patch.nextImages);
+  assert.ok(Array.isArray(patch.firestorePatch.mediaFiles));
   assert.equal(
     (patch.firestorePatch.colorImages as Record<string, string>)['Black Titanium'],
-    LOCAL_UPLOAD_MEDIA_URL
+    EXTERNAL_FIREBASE_URL
   );
 });
 

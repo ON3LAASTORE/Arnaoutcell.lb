@@ -2872,6 +2872,12 @@ async function startServer() {
       stock: n.stock,
       lowStockThreshold: n.lowStockThreshold,
       images: n.images,
+      ...(Array.isArray(bodyProduct.mediaFiles)
+        ? { mediaFiles: bodyProduct.mediaFiles.slice(0, 50) }
+        : {}),
+      ...(Array.isArray(bodyProduct.attachments)
+        ? { attachments: bodyProduct.attachments.slice(0, 20) }
+        : {}),
       ...(n.videoUrl ? { videoUrl: n.videoUrl } : {}),
       description: n.description,
       descriptionAr: n.descriptionAr,
@@ -3344,18 +3350,6 @@ async function startServer() {
       );
     }
 
-    const isDynamicNonRoot =
-      parsedRoute.view !== 'home' ||
-      Boolean(parsedRoute.categorySlug) ||
-      Boolean(parsedRoute.brandName) ||
-      Boolean(parsedRoute.searchQuery) ||
-      parsedRoute.collectionPreset !== 'all' ||
-      parsedRoute.lang === 'ar';
-
-    if (!isDynamicNonRoot) {
-      return rawHtml;
-    }
-
     const origin = resolvePublicOrigin(req);
     const lang: Language = parsedRoute.lang === 'ar' ? 'ar' : 'en';
     const storeName = INITIAL_STORE_SETTINGS.storeName || 'ON ALAA STORE';
@@ -3455,25 +3449,15 @@ async function startServer() {
         '/checkout',
         '/order-confirmation',
         '/admin',
+        '/3d-showcase',
         '/policy-terms',
         '/policy-privacy',
         '/policy-returns',
         '/policy-delivery',
+        '/policy-warranty',
         '/',
       ],
       async (req: Request, res: Response, next: NextFunction) => {
-        if (
-          req.path === '/' &&
-          typeof req.query.product !== 'string' &&
-          typeof req.query.category !== 'string' &&
-          typeof req.query.brand !== 'string' &&
-          typeof req.query.q !== 'string' &&
-          typeof req.query.collection !== 'string' &&
-          req.query.lang !== 'ar'
-        ) {
-          next();
-          return;
-        }
         if (!req.accepts('html')) {
           next();
           return;

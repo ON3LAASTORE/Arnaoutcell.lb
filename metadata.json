@@ -1,13 +1,15 @@
 {
   "name": "ON AlAA STORE | Online Tech Store Lebanon",
-  "description": "Shop authentic smartphones, laptops, GaN fast chargers, audio gear, and smart electronics with official warranty and Lebanon-wide delivery.",
+  "description": "Explore the ON ALAA STORE catalog in Lebanon: flagship smartphones, MacBooks, GaN chargers & audio gear with official warranty and all-Lebanon delivery.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
   "seo": {
-    "defaultOgImage": "/on-alaa-store-profile.png",
+    "defaultOgImage": "/images/on-alaa-store-catalog-og.jpg",
     "dynamicOgImages": true,
     "inventoryIndexing": true,
     "twitterCard": "summary_large_image",
+    "twitterSite": "@ONAlAAStore",
+    "twitterCreator": "@ONAlAAStore",
     "locale": "en_US",
     "alternateLocale": "ar_LB"
   }

@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Check,
   CreditCard,
+  Download,
+  FileText,
   ShieldCheck,
   Sparkles,
   Star,
@@ -14,6 +16,7 @@ import {
   buildQuickReadSummary,
   splitDescriptionParagraphs,
 } from '../utils/productLuxuryDetailHelpers';
+import { formatFileSize } from '../utils/imageUploadHelpers';
 
 export type ProductDetailTabKey = 'description' | 'shipping' | 'warranty';
 
@@ -76,6 +79,12 @@ export const ProductDetailTabs: React.FC<ProductDetailTabsProps> = ({
           typeof s?.value === 'string' &&
           s.value.trim().length > 0
       )
+    : [];
+
+  const validAttachments = Array.isArray(product.attachments)
+    ? [...product.attachments]
+        .filter((att) => att && typeof att.url === 'string' && att.url.trim().length > 0)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     : [];
 
   const reviewList = Array.isArray(product.reviews) ? product.reviews : [];
@@ -251,6 +260,44 @@ export const ProductDetailTabs: React.FC<ProductDetailTabsProps> = ({
                         {spec.value}
                       </div>
                     </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Downloadable Product Manuals, Datasheets & Attachments */}
+            {validAttachments.length > 0 && (
+              <div className="pt-2 space-y-3" data-testid="pdp-attachments-list">
+                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#64748B] dark:text-slate-400">
+                  {lang === 'ar' ? 'الملفات والمواصفات المرفقة' : 'Documents & Attachments'}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {validAttachments.map((att, idx) => (
+                    <a
+                      key={att.id || `${att.url}-${idx}`}
+                      href={att.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={att.name}
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#0E1726] hover:border-[#007AFF] transition-colors group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-[#EAF3FF] dark:bg-blue-950/60 text-[#007AFF] flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#0A0F2C] dark:text-slate-100 truncate">
+                            {att.name}
+                          </div>
+                          {typeof att.sizeBytes === 'number' && att.sizeBytes > 0 && (
+                            <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-mono tabular-nums">
+                              {formatFileSize(att.sizeBytes)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4 text-[#64748B] group-hover:text-[#007AFF] shrink-0" />
+                    </a>
                   ))}
                 </div>
               </div>

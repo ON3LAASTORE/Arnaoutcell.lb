@@ -1,5 +1,17 @@
-import { Product, ProductColorEntry, ProductSpec, ProductVariant } from '../types';
+import {
+  Product,
+  ProductAttachment,
+  ProductColorEntry,
+  ProductMediaFile,
+  ProductSpec,
+  ProductVariant,
+} from '../types';
 import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import { syncMediaFilesWithGalleryAndColors } from './productMediaHelpers';
+import {
+  sanitizeMediaFilesForFirestore,
+  sanitizeProductAttachmentsForFirestore,
+} from './firestorePayloadHelpers';
 
 export const MAX_PRODUCT_PRICE = 1_000_000;
 export const MAX_PRODUCT_STOCK = 1_000_000;
@@ -25,6 +37,8 @@ export interface AdminProductFormInput {
   lowStockThreshold?: number | string;
   warrantyMonths?: number | string;
   images?: string[];
+  mediaFiles?: ProductMediaFile[];
+  attachments?: ProductAttachment[];
   videoUrl?: string;
   description?: string;
   descriptionAr?: string;
@@ -249,6 +263,7 @@ export function buildAdminProductRecord(
   input: AdminProductFormInput,
   options?: {
     existingProduct?: Product | null;
+    draftId?: string;
     nowMs?: number;
   }
 ): { ok: true; product: Product } | { ok: false; errors: string[] } {
@@ -261,8 +276,25 @@ export function buildAdminProductRecord(
   const nowMs = options?.nowMs ?? Date.now();
   const id = existing
     ? sanitizeProductId(existing.id, nowMs)
+    : options?.draftId
+    ? sanitizeProductId(options.draftId, nowMs)
     : sanitizeProductId(`prod-${nowMs}`, nowMs);
   const n = validation.normalized;
+  const safeColorImages =
+    input.colorImages && typeof input.colorImages === 'object' ? input.colorImages : {};
+
+  const syncedMedia = syncMediaFilesWithGalleryAndColors({
+    existingMediaFiles: Array.isArray(input.mediaFiles)
+      ? input.mediaFiles
+      : existing?.mediaFiles,
+    images: n.images,
+    colorImages: safeColorImages,
+    nowIso: new Date(nowMs).toISOString(),
+  });
+  const cleanMediaFiles = sanitizeMediaFilesForFirestore(syncedMedia).mediaFiles;
+  const cleanAttachments = sanitizeProductAttachmentsForFirestore(
+    Array.isArray(input.attachments) ? input.attachments : existing?.attachments || []
+  );
 
   const product: Product = {
     id,
@@ -279,12 +311,14 @@ export function buildAdminProductRecord(
     stock: n.stock,
     lowStockThreshold: n.lowStockThreshold,
     images: n.images,
+    mediaFiles: cleanMediaFiles,
+    attachments: cleanAttachments,
     ...(n.videoUrl ? { videoUrl: n.videoUrl } : {}),
     description: n.description,
     descriptionAr: n.descriptionAr,
     specifications: Array.isArray(input.specifications) ? input.specifications : [],
     colors: Array.isArray(input.colors) ? input.colors : [],
-    colorImages: input.colorImages && typeof input.colorImages === 'object' ? input.colorImages : {},
+    colorImages: safeColorImages,
     variants: Array.isArray(input.variants) ? input.variants : [],
     rating: existing && Number.isFinite(existing.rating) ? existing.rating : 5.0,
     reviewCount: existing && Number.isFinite(existing.reviewCount) ? existing.reviewCount : 0,

@@ -1,4 +1,6 @@
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import { isTrustedFirebaseStorageUrl } from './localAssetRecovery';
+import { ProductAttachment, ProductMediaFile } from '../types';
 
 /**
  * Firestore enforces a hard limit of 1,048,576 bytes (~1 MiB) per document.
@@ -258,6 +260,173 @@ export function sanitizeProductColorsForFirestore(
   return { colors: cleanList, strippedCount };
 }
 
+function isAllowedAttachmentDownloadUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (isTrustedFirebaseStorageUrl(trimmed)) return trimmed;
+  if (trimmed.startsWith('/api/catalog/media/') || trimmed.startsWith('/uploads/')) {
+    return trimmed;
+  }
+  return resolveFullResolutionImageUrl(trimmed);
+}
+
+/**
+ * Sanitizes ordered `mediaFiles` metadata for Firestore persistence while keeping
+ * `url` and `storagePath` intact and excluding oversized inline Base64 payloads.
+ */
+export function sanitizeMediaFilesForFirestore(
+  mediaFiles: unknown,
+  options?: {
+    maxInlineImageChars?: number;
+    maxEntries?: number;
+    stripAllDataUrls?: boolean;
+  }
+): { mediaFiles: ProductMediaFile[]; strippedCount: number } {
+  if (!Array.isArray(mediaFiles)) {
+    return { mediaFiles: [], strippedCount: 0 };
+  }
+
+  const maxInlineChars = options?.maxInlineImageChars ?? FIRESTORE_MAX_INLINE_IMAGE_CHARS;
+  const maxEntries = options?.maxEntries ?? 50;
+  const stripAllDataUrls = options?.stripAllDataUrls === true;
+  const cleaned: ProductMediaFile[] = [];
+  let strippedCount = 0;
+
+  const sortedRaw = [...mediaFiles]
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+
+  for (const raw of sortedRaw.slice(0, maxEntries)) {
+    const rawUrl = typeof raw.url === 'string' ? raw.url.trim() : '';
+    const resolvedUrl = resolveFullResolutionImageUrl(rawUrl);
+    if (!resolvedUrl) continue;
+
+    if (resolvedUrl.startsWith('data:') && (stripAllDataUrls || resolvedUrl.length > maxInlineChars)) {
+      strippedCount += 1;
+      continue;
+    }
+
+    const storagePath =
+      typeof raw.storagePath === 'string' ? raw.storagePath.trim().slice(0, 512) : '';
+    const roleRaw = typeof raw.role === 'string' ? raw.role : 'gallery';
+    const role: ProductMediaFile['role'] =
+      roleRaw === 'main' || roleRaw === 'gallery' || roleRaw === 'color' || roleRaw === 'attachment'
+        ? roleRaw
+        : 'gallery';
+    const sourceRaw = typeof raw.source === 'string' ? raw.source : undefined;
+    const source: ProductMediaFile['source'] | undefined =
+      sourceRaw === 'firebase' ||
+      sourceRaw === 'server' ||
+      sourceRaw === 'base64' ||
+      sourceRaw === 'local'
+        ? sourceRaw
+        : undefined;
+
+    const entry: ProductMediaFile = {
+      id:
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 128)
+          : `media-${cleaned.length + 1}`,
+      url: resolvedUrl.slice(0, 2048),
+      storagePath,
+      fileName:
+        typeof raw.fileName === 'string' && raw.fileName.trim()
+          ? raw.fileName.trim().slice(0, 255)
+          : `media-${cleaned.length + 1}.jpg`,
+      role,
+      order: cleaned.length,
+      uploadedAt:
+        typeof raw.uploadedAt === 'string' && raw.uploadedAt.trim()
+          ? raw.uploadedAt.trim().slice(0, 64)
+          : new Date().toISOString(),
+    };
+
+    if (typeof raw.contentType === 'string' && raw.contentType.trim()) {
+      entry.contentType = raw.contentType.trim().slice(0, 128);
+    }
+    if (typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) && raw.sizeBytes >= 0) {
+      entry.sizeBytes = Math.round(raw.sizeBytes);
+    }
+    if (typeof raw.bucket === 'string' && raw.bucket.trim()) {
+      entry.bucket = raw.bucket.trim().slice(0, 255);
+    }
+    if (typeof raw.colorName === 'string' && raw.colorName.trim()) {
+      entry.colorName = raw.colorName.trim().slice(0, 80);
+    }
+    if (source) {
+      entry.source = source;
+    }
+
+    cleaned.push(entry);
+  }
+
+  return { mediaFiles: cleaned, strippedCount };
+}
+
+/**
+ * Sanitizes ordered `attachments` metadata (PDFs, spec sheets, manuals, etc.) for Firestore persistence.
+ */
+export function sanitizeProductAttachmentsForFirestore(
+  attachments: unknown,
+  options?: { maxEntries?: number }
+): ProductAttachment[] {
+  if (!Array.isArray(attachments)) return [];
+  const maxEntries = options?.maxEntries ?? 20;
+  const cleaned: ProductAttachment[] = [];
+
+  const sortedRaw = [...attachments]
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+
+  for (const raw of sortedRaw.slice(0, maxEntries)) {
+    const rawUrl = typeof raw.url === 'string' ? raw.url.trim() : '';
+    const resolvedUrl = isAllowedAttachmentDownloadUrl(rawUrl);
+    if (!resolvedUrl) continue;
+
+    const storagePath =
+      typeof raw.storagePath === 'string' ? raw.storagePath.trim().slice(0, 512) : '';
+    const rawName = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const fallbackName = resolvedUrl.split('?')[0].split('/').pop() || `attachment-${cleaned.length + 1}`;
+    const sourceRaw = typeof raw.source === 'string' ? raw.source : undefined;
+    const source: ProductAttachment['source'] | undefined =
+      sourceRaw === 'firebase' || sourceRaw === 'server' || sourceRaw === 'local'
+        ? sourceRaw
+        : undefined;
+
+    const entry: ProductAttachment = {
+      id:
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 128)
+          : `att-${cleaned.length + 1}`,
+      name: (rawName || fallbackName).slice(0, 255),
+      url: resolvedUrl.slice(0, 2048),
+      storagePath,
+      order: cleaned.length,
+      uploadedAt:
+        typeof raw.uploadedAt === 'string' && raw.uploadedAt.trim()
+          ? raw.uploadedAt.trim().slice(0, 64)
+          : new Date().toISOString(),
+    };
+
+    if (typeof raw.contentType === 'string' && raw.contentType.trim()) {
+      entry.contentType = raw.contentType.trim().slice(0, 128);
+    }
+    if (typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) && raw.sizeBytes >= 0) {
+      entry.sizeBytes = Math.round(raw.sizeBytes);
+    }
+    if (typeof raw.bucket === 'string' && raw.bucket.trim()) {
+      entry.bucket = raw.bucket.trim().slice(0, 255);
+    }
+    if (source) {
+      entry.source = source;
+    }
+
+    cleaned.push(entry);
+  }
+
+  return cleaned;
+}
+
 function truncateStringField(val: unknown, maxChars: number): string | undefined {
   if (typeof val !== 'string') return undefined;
   return val.length > maxChars ? val.slice(0, maxChars) : val;
@@ -315,6 +484,18 @@ export function enforceFirestoreProductPayloadLimit(
     wasCompacted = true;
   }
   working.images = sanitizedStep1.images;
+
+  if (working.mediaFiles !== undefined) {
+    const sanitizedMedia = sanitizeMediaFilesForFirestore(working.mediaFiles, {
+      maxInlineImageChars: FIRESTORE_MAX_INLINE_IMAGE_CHARS,
+    });
+    if (sanitizedMedia.strippedCount > 0) wasCompacted = true;
+    working.mediaFiles = sanitizedMedia.mediaFiles;
+  }
+
+  if (working.attachments !== undefined) {
+    working.attachments = sanitizeProductAttachmentsForFirestore(working.attachments);
+  }
 
   if (working.colors !== undefined) {
     const sanitizedColorArr1 = sanitizeProductColorsForFirestore(working.colors, {
@@ -383,6 +564,11 @@ export function enforceFirestoreProductPayloadLimit(
     allowEmpty: allowEmptyImages,
   });
   working.images = sanitizedStep3.images;
+  if (working.mediaFiles !== undefined) {
+    working.mediaFiles = sanitizeMediaFilesForFirestore(working.mediaFiles, {
+      stripAllDataUrls: true,
+    }).mediaFiles;
+  }
   if (working.colors !== undefined) {
     working.colors = sanitizeProductColorsForFirestore(working.colors, {
       stripAllDataUrls: true,
@@ -412,6 +598,12 @@ export function enforceFirestoreProductPayloadLimit(
   // Step 4: Trim optional long arrays / text descriptions if payload still exceeds target
   if (Array.isArray(working.images) && working.images.length > 5) {
     working.images = (working.images as string[]).slice(0, 5);
+  }
+  if (Array.isArray(working.mediaFiles) && working.mediaFiles.length > 20) {
+    working.mediaFiles = (working.mediaFiles as unknown[]).slice(0, 20);
+  }
+  if (Array.isArray(working.attachments) && working.attachments.length > 10) {
+    working.attachments = (working.attachments as unknown[]).slice(0, 10);
   }
   if (Array.isArray(working.specifications) && working.specifications.length > 25) {
     working.specifications = (working.specifications as unknown[]).slice(0, 25);

@@ -341,7 +341,15 @@
         },
         "images": {
           "type": "array",
-          "description": "List of high-resolution product image URLs"
+          "description": "Ordered list of high-resolution product image URLs"
+        },
+        "mediaFiles": {
+          "type": "array",
+          "description": "Ordered media metadata objects linking download URLs, Firebase Storage paths, roles (main/gallery/color), and timestamps"
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Ordered downloadable product file attachments (manuals, spec sheets, datasheets) with Firebase Storage URLs and storagePath references"
         },
         "videoUrl": {
           "type": "string",

@@ -3,6 +3,8 @@ import { useShop } from '../context/ShopContext';
 import { ShieldCheck, Truck, Headphones, RefreshCw, Check } from 'lucide-react';
 import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
 import { LazyImage } from './LazyImage';
+import { ScrollReveal } from './animations/ScrollReveal';
+import { SpatialTiltCard } from './animations/SpatialTiltCard';
 
 export const CustomerTrust: React.FC = () => {
   const { lang, storeSettings } = useShop();
@@ -55,29 +57,32 @@ export const CustomerTrust: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {trustPoints.map((item, idx) => (
-            <div
-              key={idx}
-              className="p-6 rounded-2xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] shadow-xs hover:shadow-[0_4px_16px_-2px_rgba(0,122,255,0.1)] transition-all flex flex-col justify-between"
-            >
-              <div>
+            <ScrollReveal key={idx} index={idx} className="h-full">
+              <SpatialTiltCard maxTilt={4.5} scaleOnHover={1.015} glowColor="rgba(0, 122, 255, 0.14)" className="rounded-2xl h-full">
                 <div
-                  className={`w-12 h-12 rounded-xl flex items-center justify-center border dark:bg-[#0F1B33] dark:border-[#1E3A5F] mb-4 ${item.color}`}
+                  className="h-full p-6 rounded-2xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] shadow-xs hover:shadow-[0_10px_26px_-4px_rgba(0,122,255,0.14)] transition-all flex flex-col justify-between"
                 >
-                  <item.icon className="w-6 h-6" />
-                </div>
-                <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-base mb-2">
-                  {lang === 'ar' ? item.titleAr : item.titleEn}
-                </h3>
-                <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">
-                  {lang === 'ar' ? item.descAr : item.descEn}
-                </p>
-              </div>
+                  <div>
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center border dark:bg-[#0F1B33] dark:border-[#1E3A5F] mb-4 ${item.color}`}
+                    >
+                      <item.icon className="w-6 h-6" />
+                    </div>
+                    <h3 className="font-bold text-[#172033] dark:text-[#F8FAFC] text-base mb-2">
+                      {lang === 'ar' ? item.titleAr : item.titleEn}
+                    </h3>
+                    <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">
+                      {lang === 'ar' ? item.descAr : item.descEn}
+                    </p>
+                  </div>
 
-              <div className="pt-4 mt-4 border-t border-[#DCE5F0] dark:border-[#1E293B] flex items-center gap-1.5 text-[11px] font-semibold text-[#16A34A] dark:text-emerald-400">
-                <Check className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'معتمد رسمياً' : 'Verified Standard'}</span>
-              </div>
-            </div>
+                  <div className="pt-4 mt-4 border-t border-[#DCE5F0] dark:border-[#1E293B] flex items-center gap-1.5 text-[11px] font-semibold text-[#16A34A] dark:text-emerald-400">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'معتمد رسمياً' : 'Verified Standard'}</span>
+                  </div>
+                </div>
+              </SpatialTiltCard>
+            </ScrollReveal>
           ))}
         </div>
 

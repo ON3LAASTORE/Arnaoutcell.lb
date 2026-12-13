@@ -108,5 +108,82 @@ test('buildAdminProductRecord preserves intentionally empty images array when al
   assert.equal(built.ok, true);
   if (built.ok) {
     assert.deepEqual(built.product.images, []);
+    assert.deepEqual(built.product.mediaFiles, []);
+    assert.deepEqual(built.product.attachments, []);
+  }
+});
+
+test('buildAdminProductRecord uses draftId and preserves ordered mediaFiles with storagePath and attachments', () => {
+  const heroUrl =
+    'https://firebasestorage.googleapis.com/v0/b/bucket/o/products%2Fdraft-abc%2Fhero.webp?alt=media';
+  const galleryUrl =
+    'https://firebasestorage.googleapis.com/v0/b/bucket/o/products%2Fdraft-abc%2Fangle.webp?alt=media';
+  const pdfUrl =
+    'https://firebasestorage.googleapis.com/v0/b/bucket/o/products%2Fdraft-abc%2Fattachments%2Fguide.pdf?alt=media';
+
+  const built = buildAdminProductRecord(
+    {
+      name: 'MacBook Pro 16',
+      brand: 'Apple',
+      category: 'Laptops',
+      sku: 'MBP-16',
+      price: 2499,
+      originalPrice: 2699,
+      stock: 4,
+      images: [heroUrl, galleryUrl],
+      mediaFiles: [
+        {
+          id: 'm2',
+          url: galleryUrl,
+          storagePath: 'products/draft-abc/angle.webp',
+          fileName: 'angle.webp',
+          role: 'main',
+          order: 0,
+          uploadedAt: '2026-12-01T00:00:00.000Z',
+          source: 'firebase',
+        },
+        {
+          id: 'm1',
+          url: heroUrl,
+          storagePath: 'products/draft-abc/hero.webp',
+          fileName: 'hero.webp',
+          role: 'gallery',
+          order: 1,
+          uploadedAt: '2026-12-01T00:00:00.000Z',
+          source: 'firebase',
+        },
+      ],
+      attachments: [
+        {
+          id: 'att-1',
+          name: 'guide.pdf',
+          url: pdfUrl,
+          storagePath: 'products/draft-abc/attachments/guide.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 42000,
+          order: 0,
+          uploadedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    },
+    { draftId: 'draft-abc' }
+  );
+
+  assert.equal(built.ok, true);
+  if (built.ok) {
+    assert.equal(built.product.id, 'draft-abc');
+    assert.deepEqual(built.product.images, [heroUrl, galleryUrl]);
+    assert.equal(built.product.mediaFiles?.length, 2);
+    assert.equal(built.product.mediaFiles?.[0].url, heroUrl);
+    assert.equal(built.product.mediaFiles?.[0].role, 'main');
+    assert.equal(built.product.mediaFiles?.[0].order, 0);
+    assert.equal(built.product.mediaFiles?.[1].url, galleryUrl);
+    assert.equal(built.product.mediaFiles?.[1].role, 'gallery');
+    assert.equal(built.product.mediaFiles?.[1].order, 1);
+    assert.equal(built.product.attachments?.length, 1);
+    assert.equal(
+      built.product.attachments?.[0].storagePath,
+      'products/draft-abc/attachments/guide.pdf'
+    );
   }
 });

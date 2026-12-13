@@ -7,6 +7,8 @@ import {
   CategoryBannerTheme,
 } from '../utils/categoryBannerHelpers';
 import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
+import { ScrollReveal } from './animations/ScrollReveal';
+import { SpatialTiltCard } from './animations/SpatialTiltCard';
 
 import phonesBannerImg from '../assets/images/cat_banner_phones_1794926015025.jpg';
 import laptopsBannerImg from '../assets/images/cat_banner_laptops_1794926015514.jpg';
@@ -75,7 +77,8 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+        <ScrollReveal>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#0070F3] dark:text-[#38BDF8] mb-2">
               {lang === 'ar'
@@ -119,6 +122,7 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
             </button>
           )}
         </div>
+        </ScrollReveal>
 
         {/* Loading Skeleton State */}
         {isLoading && bannerItems.length === 0 ? (
@@ -190,13 +194,19 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
               const isFailed = stage >= 2 || !imageSrc;
 
               return (
-                <article
-                  key={item.category.id}
-                  data-testid="category-banner-card"
-                  data-category-slug={item.category.slug}
-                  onClick={() => handleSelectCategory(item.category.slug)}
-                  className="group oaa-category-card"
-                >
+                <ScrollReveal key={item.category.id} index={idx % 6} className="h-full">
+                  <SpatialTiltCard
+                    maxTilt={4.5}
+                    scaleOnHover={1.014}
+                    glowColor="rgba(56, 189, 248, 0.22)"
+                    className="rounded-[16px] h-full"
+                  >
+                    <article
+                      data-testid="category-banner-card"
+                      data-category-slug={item.category.slug}
+                      onClick={() => handleSelectCategory(item.category.slug)}
+                      className="group oaa-category-card h-full"
+                    >
                   {/* Background Photography with Smooth Hover Zoom */}
                   {!isFailed && imageSrc ? (
                     <img
@@ -263,7 +273,9 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
                       <ArrowRight className="w-4 h-4 rtl:rotate-180 transition-transform duration-200 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5" />
                     </button>
                   </div>
-                </article>
+                    </article>
+                  </SpatialTiltCard>
+                </ScrollReveal>
               );
             })}
           </div>

@@ -194,6 +194,24 @@ function isLocalProjectOriginHostname(hostname: string): boolean {
   return false;
 }
 
+export function isTrustedFirebaseStorageUrl(url?: string | null): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('//')) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      (host === 'firebasestorage.googleapis.com' && parsed.pathname.includes('/o/')) ||
+      (host.endsWith('.firebasestorage.app') && parsed.pathname.length > 1) ||
+      (host === 'storage.googleapis.com' && parsed.pathname.includes('/o/'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isLocalRootPath(pathname: string): boolean {
   const lower = pathname.toLowerCase();
   return (
@@ -210,10 +228,11 @@ function isLocalRootPath(pathname: string): boolean {
 /**
  * Normalizes a local or uploaded image/media reference and blocks external browser/web URLs.
  * - Preserves `data:image/...`, `data:video/...`, and `blob:...` user-uploaded URLs
+ * - Preserves trusted Firebase Storage HTTPS download URLs (`firebasestorage.googleapis.com`, `*.firebasestorage.app`)
  * - Converts Windows backslashes, `./public/`, `public/`, `src/assets/images/` prefixes
  * - Restores canonical casing & extensions for known `/images/*`, `/videos/*`, `/api/catalog/media/*`, and root public files
  * - Unwraps same-origin or localhost URLs pointing to `/images/*` or `/api/catalog/media/*`
- * - Rejects external web URLs (returning `categoryHint ? getLocalProductFallbackByCategory(categoryHint) : ''`)
+ * - Rejects untrusted external web URLs (returning `categoryHint ? getLocalProductFallbackByCategory(categoryHint) : ''`)
  */
 export function normalizeLocalAssetPath(
   rawPath: string | undefined | null,
@@ -235,12 +254,15 @@ export function normalizeLocalAssetPath(
     return categoryHint ? getLocalProductFallbackByCategory(categoryHint) : '';
   }
 
-  // Handle full HTTP(S) or protocol-relative URLs: ONLY unwrap known local/project paths, block all external web URLs
+  // Handle full HTTP(S) or protocol-relative URLs: preserve trusted Firebase Storage URLs & known local paths, block all untrusted external web URLs
   if (lower.startsWith('http://') || lower.startsWith('https://') || trimmed.startsWith('//')) {
     try {
       const parsed = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed);
       if (parsed.hostname.toLowerCase().endsWith('mixkit.co')) {
         return '/videos/oppo-reno16-series-5g.mp4';
+      }
+      if (!trimmed.startsWith('//') && isTrustedFirebaseStorageUrl(trimmed)) {
+        return trimmed;
       }
       const pathname = parsed.pathname;
       const pathnameLower = pathname.toLowerCase();
@@ -312,8 +334,9 @@ export function normalizeLocalAssetPath(
 }
 
 /**
- * Returns true if the URL is a valid local/bundled project asset or user-uploaded image/video (`data:` / `blob:`).
- * Rejects all external browser/web URLs (`http://`, `https://`, `//`).
+ * Returns true if the URL is a valid local/bundled project asset, trusted Firebase Storage download URL,
+ * or user-uploaded image/video (`data:` / `blob:`).
+ * Rejects untrusted external browser/web URLs (`http://`, `https://`, `//`).
  */
 export function isAllowedLocalOrUploadedMediaUrl(url?: string | null): boolean {
   if (typeof url !== 'string') return false;
@@ -324,7 +347,7 @@ export function isAllowedLocalOrUploadedMediaUrl(url?: string | null): boolean {
     return true;
   }
   const normalized = normalizeLocalAssetPath(trimmed);
-  return Boolean(normalized && normalized.startsWith('/'));
+  return Boolean(normalized && (normalized.startsWith('/') || isTrustedFirebaseStorageUrl(normalized)));
 }
 
 /**

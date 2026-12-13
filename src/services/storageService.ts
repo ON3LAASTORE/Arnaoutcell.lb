@@ -268,6 +268,12 @@ export function getProducts(): Product[] {
           ...(cachedMatch.colorImages && Object.keys(cachedMatch.colorImages).length > 0
             ? { colorImages: cachedMatch.colorImages }
             : {}),
+          ...(Array.isArray(cachedMatch.mediaFiles) && cachedMatch.mediaFiles.length > 0
+            ? { mediaFiles: cachedMatch.mediaFiles }
+            : {}),
+          ...(Array.isArray(cachedMatch.attachments) && cachedMatch.attachments.length > 0
+            ? { attachments: cachedMatch.attachments }
+            : {}),
         };
       }
       if (Array.isArray(nextProd.images)) {
@@ -537,6 +543,8 @@ function applyLocalProductSave(product: Product): { normalized: Product; existin
     id: safeId,
     images: normalizedImages,
     ...(normalizedColorImages ? { colorImages: normalizedColorImages } : {}),
+    ...(Array.isArray(product.mediaFiles) ? { mediaFiles: product.mediaFiles } : {}),
+    ...(Array.isArray(product.attachments) ? { attachments: product.attachments } : {}),
   };
   if (normalizedVideoUrl) {
     normalized.videoUrl = normalizedVideoUrl;

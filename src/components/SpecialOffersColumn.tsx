@@ -4,6 +4,7 @@ import { ProductCard } from './ProductCard';
 import { Flame, Sparkles, Tag, Smartphone, Headphones, BatteryCharging, Gamepad2 } from 'lucide-react';
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
 import { ReactBitsColumns } from './animations/ReactBitsColumns';
+import { ScrollReveal } from './animations/ScrollReveal';
 
 export interface SpecialOffersColumnProps {
   isStandalonePage?: boolean;
@@ -50,7 +51,8 @@ export const SpecialOffersColumn: React.FC<SpecialOffersColumnProps> = ({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+        <ScrollReveal>
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-[#DC2626] dark:text-red-400 text-xs font-black tracking-wider mb-2">
               <Flame className="w-4 h-4 fill-current text-[#DC2626]" />
@@ -141,6 +143,7 @@ export const SpecialOffersColumn: React.FC<SpecialOffersColumnProps> = ({
             </button>
           </div>
         </div>
+        </ScrollReveal>
 
         {/* Dynamic Offer Products Grid */}
         {filteredOffers.length > 0 ? (

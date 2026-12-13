@@ -130,8 +130,11 @@ export function injectRouteSeoIntoHtml(
   html = upsertMetaTagInHead(html, 'name', 'description', seo.metaDescription);
 
   // Open Graph Tags
+  const primaryLocale = seo.ogLocale || (lang === 'ar' ? 'ar_LB' : 'en_US');
+  const alternateLocale = seo.ogAlternateLocale || (primaryLocale === 'ar_LB' ? 'en_US' : 'ar_LB');
   html = upsertMetaTagInHead(html, 'property', 'og:site_name', storeName);
-  html = upsertMetaTagInHead(html, 'property', 'og:locale', lang === 'ar' ? 'ar_LB' : 'en_US');
+  html = upsertMetaTagInHead(html, 'property', 'og:locale', primaryLocale);
+  html = upsertMetaTagInHead(html, 'property', 'og:locale:alternate', alternateLocale);
   html = upsertMetaTagInHead(html, 'property', 'og:type', seo.ogType);
   html = upsertMetaTagInHead(html, 'property', 'og:title', seo.pageTitle);
   html = upsertMetaTagInHead(html, 'property', 'og:description', seo.metaDescription);
@@ -159,12 +162,49 @@ export function injectRouteSeoIntoHtml(
     html = removeMetaTagFromHead(html, 'property', 'og:image:height');
   }
 
+  if (seo.ogSeeAlso) {
+    html = upsertMetaTagInHead(html, 'property', 'og:see_also', seo.ogSeeAlso);
+  } else {
+    html = removeMetaTagFromHead(html, 'property', 'og:see_also');
+  }
+
+  if (seo.businessContact) {
+    html = upsertMetaTagInHead(html, 'property', 'business:contact_data:locality', seo.businessContact.locality);
+    html = upsertMetaTagInHead(html, 'property', 'business:contact_data:region', seo.businessContact.region);
+    html = upsertMetaTagInHead(html, 'property', 'business:contact_data:country_name', seo.businessContact.countryName);
+    html = upsertMetaTagInHead(html, 'property', 'business:contact_data:phone_number', seo.businessContact.phoneNumber);
+  } else {
+    html = removeMetaTagFromHead(html, 'property', 'business:contact_data:locality');
+    html = removeMetaTagFromHead(html, 'property', 'business:contact_data:region');
+    html = removeMetaTagFromHead(html, 'property', 'business:contact_data:country_name');
+    html = removeMetaTagFromHead(html, 'property', 'business:contact_data:phone_number');
+  }
+
   // Twitter Cards
-  html = upsertMetaTagInHead(html, 'name', 'twitter:card', 'summary_large_image');
+  html = upsertMetaTagInHead(html, 'name', 'twitter:card', seo.twitterCard || 'summary_large_image');
+  html = upsertMetaTagInHead(html, 'name', 'twitter:site', seo.twitterSite || '@ONAlAAStore');
+  html = upsertMetaTagInHead(html, 'name', 'twitter:creator', seo.twitterCreator || '@ONAlAAStore');
+  html = upsertMetaTagInHead(html, 'name', 'twitter:url', seo.canonicalUrl);
   html = upsertMetaTagInHead(html, 'name', 'twitter:title', seo.pageTitle);
   html = upsertMetaTagInHead(html, 'name', 'twitter:description', seo.metaDescription);
   html = upsertMetaTagInHead(html, 'name', 'twitter:image', seo.ogImage);
   html = upsertMetaTagInHead(html, 'name', 'twitter:image:alt', seo.ogImageAlt);
+
+  if (seo.twitterLabels?.[0]) {
+    html = upsertMetaTagInHead(html, 'name', 'twitter:label1', seo.twitterLabels[0].label);
+    html = upsertMetaTagInHead(html, 'name', 'twitter:data1', seo.twitterLabels[0].data);
+  } else {
+    html = removeMetaTagFromHead(html, 'name', 'twitter:label1');
+    html = removeMetaTagFromHead(html, 'name', 'twitter:data1');
+  }
+
+  if (seo.twitterLabels?.[1]) {
+    html = upsertMetaTagInHead(html, 'name', 'twitter:label2', seo.twitterLabels[1].label);
+    html = upsertMetaTagInHead(html, 'name', 'twitter:data2', seo.twitterLabels[1].data);
+  } else {
+    html = removeMetaTagFromHead(html, 'name', 'twitter:label2');
+    html = removeMetaTagFromHead(html, 'name', 'twitter:data2');
+  }
 
   // Product-specific OG Properties
   if (seo.productMeta) {

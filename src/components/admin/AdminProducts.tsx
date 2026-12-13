@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
-import { Product, ProductSpec } from '../../types';
+import { Product, ProductAttachment, ProductMediaFile, ProductSpec } from '../../types';
 import { saveProductAsync, deleteProductAsync, uploadProductImageFile } from '../../services/storageService';
-import { mapUploadedImageUrlToProductDocument } from '../../services/productFirestoreService';
 import {
   getAdminApiHeaders,
   getAdminApiToken,
@@ -11,7 +10,10 @@ import {
 } from '../../services/authService';
 import { maybeTriggerRestockNotifications } from '../../services/stockNotificationService';
 import { buildAdminProductRecord, sanitizeProductId } from '../../utils/adminProductFormHelpers';
-import { mapUploadedImageUrlToProductImages } from '../../utils/firebaseStorageUploadHelpers';
+import {
+  mapUploadedImageUrlToProductImages,
+  shouldFallbackToStoreServerUpload,
+} from '../../utils/firebaseStorageUploadHelpers';
 import {
   Plus,
   Search,
@@ -31,17 +33,35 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  FileText,
+  Upload,
+  ArrowUp,
+  ArrowDown,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import ProductImageUploader from './ProductImageUploader';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from '../../utils/imageResolutionHelpers';
 import {
-  collectRemovedMediaUrls,
+  collectRemovedMediaTargets,
+  extractAllProductMediaTargets,
+  extractStoragePathFromFirebaseUrl,
+  isFirebaseStorageUrl,
+  MediaCleanupTarget,
   moveGalleryImage,
   removeGalleryImageAt,
   setPrimaryGalleryImage,
+  syncMediaFilesWithGalleryAndColors,
 } from '../../utils/productMediaHelpers';
-import { cleanupRemovedProductMedia } from '../../services/productMediaService';
+import { cleanupProductMediaTargets } from '../../services/productMediaService';
+import {
+  isFirebaseStorageBucketAvailable,
+  PRODUCT_ATTACHMENT_MAX_SIZE,
+  uploadProductAttachmentToFirebaseStorage,
+  uploadProductImageToFirebaseStorage,
+  validateAttachmentFile,
+} from '../../services/firebaseStorageService';
 import {
   buildCapacityVariantConfigs,
   buildColorVariantConfigs,
@@ -50,6 +70,7 @@ import {
   extractStructuredProductVariantsAndColors,
 } from '../../utils/colorVariantHelpers';
 import {
+  formatFileSize,
   PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   validateImageFile,
 } from '../../utils/imageUploadHelpers';
@@ -77,6 +98,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const editingProductRef = useRef<Product | null>(null);
   editingProductRef.current = editingProduct;
+  const [draftProductId, setDraftProductId] = useState<string>(() =>
+    sanitizeProductId(`prod-${Date.now()}`)
+  );
+  const draftProductIdRef = useRef<string>(draftProductId);
+  draftProductIdRef.current = draftProductId;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
@@ -121,8 +147,27 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [formImages, setFormImages] = useState<string[]>([]);
   const formImagesRef = useRef<string[]>([]);
   formImagesRef.current = formImages;
+  const [formMediaFiles, setFormMediaFiles] = useState<ProductMediaFile[]>([]);
+  const formMediaFilesRef = useRef<ProductMediaFile[]>([]);
+  formMediaFilesRef.current = formMediaFiles;
+  const [formAttachments, setFormAttachments] = useState<ProductAttachment[]>([]);
+  const formAttachmentsRef = useRef<ProductAttachment[]>([]);
+  formAttachmentsRef.current = formAttachments;
+  const sessionUploadedTargetsRef = useRef<MediaCleanupTarget[]>([]);
   const [newImageUrl, setNewImageUrl] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
+  const [attachmentUploadProgress, setAttachmentUploadProgress] = useState<{
+    fileName: string;
+    percent: number;
+    currentIndex: number;
+    totalFiles: number;
+  } | null>(null);
+  const [attachmentUploadError, setAttachmentUploadError] = useState<string | null>(null);
+  const [attachmentUploadFailures, setAttachmentUploadFailures] = useState<
+    Array<{ file: File; fileName: string; message: string }>
+  >([]);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const [photoActionNotice, setPhotoActionNotice] = useState<string | null>(null);
   const [formVideoUrl, setFormVideoUrl] = useState('');
   const [formDesc, setFormDesc] = useState('');
@@ -151,6 +196,49 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [isLoadingServerMedia, setIsLoadingServerMedia] = useState(false);
   const [isMediaLibraryOpen, setIsMediaLibraryOpen] = useState(false);
   const [activeColorMediaPickerIdx, setActiveColorMediaPickerIdx] = useState<number | null>(null);
+
+  const activeProductId = editingProduct?.id || draftProductId;
+  const isUploadingAny = isUploadingImage || isUploadingAttachment;
+
+  const recordSessionUploadedTarget = (target: MediaCleanupTarget) => {
+    const cleanPath = typeof target.storagePath === 'string' ? target.storagePath.trim() : '';
+    const cleanUrl = typeof target.url === 'string' ? target.url.trim() : '';
+    if (!cleanPath && !(cleanUrl && isFirebaseStorageUrl(cleanUrl))) return;
+    const exists = sessionUploadedTargetsRef.current.some(
+      (entry) =>
+        (cleanPath && entry.storagePath === cleanPath) || (cleanUrl && entry.url === cleanUrl)
+    );
+    if (!exists) {
+      sessionUploadedTargetsRef.current = [
+        ...sessionUploadedTargetsRef.current,
+        { url: cleanUrl || undefined, storagePath: cleanPath || undefined },
+      ];
+    }
+  };
+
+  const syncGalleryMediaState = (
+    nextImages: string[],
+    nextColorVariants?: ColorVariantConfig[],
+    additionalMedia?: ProductMediaFile
+  ) => {
+    const colorMap: Record<string, string> = {};
+    for (const row of nextColorVariants ?? formColorVariants) {
+      if (row.color.trim() && row.image?.trim()) {
+        colorMap[row.color.trim()] = row.image.trim();
+      }
+    }
+    const candidateMedia = [
+      ...formMediaFilesRef.current,
+      ...(additionalMedia ? [additionalMedia] : []),
+    ];
+    const synced = syncMediaFilesWithGalleryAndColors({
+      existingMediaFiles: candidateMedia,
+      images: nextImages,
+      colorImages: colorMap,
+    });
+    formMediaFilesRef.current = synced;
+    setFormMediaFiles(synced);
+  };
 
   const loadServerMediaLibrary = async () => {
     setIsLoadingServerMedia(true);
@@ -194,12 +282,29 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     void loadServerMediaLibrary();
   }, [isModalOpen]);
 
+  const handleCloseModal = () => {
+    if (isSavingRef.current || isSaving) return;
+    const orphanedTargets = sessionUploadedTargetsRef.current;
+    sessionUploadedTargetsRef.current = [];
+    if (orphanedTargets.length > 0) {
+      void cleanupProductMediaTargets(orphanedTargets).then((cleanupRes) => {
+        if (cleanupRes.failedPaths.length > 0) {
+          console.warn('Cancel modal Storage cleanup warnings:', cleanupRes.failedPaths);
+        }
+      });
+    }
+    setIsModalOpen(false);
+    setModalError(null);
+    setAttachmentUploadError(null);
+    setAttachmentUploadFailures([]);
+    setAttachmentUploadProgress(null);
+  };
+
   useEffect(() => {
     if (!isModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSaving) {
-        setIsModalOpen(false);
-        setModalError(null);
+        handleCloseModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -215,6 +320,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     ) {
       return;
     }
+    const nextDraftId = sanitizeProductId(
+      `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    );
+    setDraftProductId(nextDraftId);
+    draftProductIdRef.current = nextDraftId;
+    sessionUploadedTargetsRef.current = [];
     setEditingProduct(null);
     setFormName('');
     setFormNameAr('');
@@ -228,6 +339,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setFormStock(15);
     setFormLowStockThreshold(3);
     setFormImages([DEFAULT_FULL_RES_FALLBACK_IMAGE]);
+    formImagesRef.current = [DEFAULT_FULL_RES_FALLBACK_IMAGE];
+    const initialDraftMedia = syncMediaFilesWithGalleryAndColors({
+      images: [DEFAULT_FULL_RES_FALLBACK_IMAGE],
+    });
+    setFormMediaFiles(initialDraftMedia);
+    formMediaFilesRef.current = initialDraftMedia;
+    setFormAttachments([]);
+    formAttachmentsRef.current = [];
+    setAttachmentUploadError(null);
+    setAttachmentUploadFailures([]);
+    setAttachmentUploadProgress(null);
     setNewImageUrl('');
     setPhotoActionNotice(null);
     setFormVideoUrl('');
@@ -267,6 +389,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     ) {
       return;
     }
+    sessionUploadedTargetsRef.current = [];
     setEditingProduct(p);
     setFormName(p.name || '');
     setFormNameAr(p.nameAr || '');
@@ -283,7 +406,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setFormPrice(safePrice);
     setFormStock(safeStock);
     setFormLowStockThreshold(Number.isFinite(Number(p.lowStockThreshold)) ? Number(p.lowStockThreshold) : 3);
-    setFormImages(Array.isArray(p.images) ? p.images : []);
+    const initialImages = Array.isArray(p.images) ? p.images : [];
+    setFormImages(initialImages);
+    formImagesRef.current = initialImages;
+    const syncedInitialMedia = syncMediaFilesWithGalleryAndColors({
+      existingMediaFiles: p.mediaFiles,
+      images: initialImages,
+      colorImages: p.colorImages || {},
+    });
+    setFormMediaFiles(syncedInitialMedia);
+    formMediaFilesRef.current = syncedInitialMedia;
+    const sortedAttachments = Array.isArray(p.attachments)
+      ? [...p.attachments].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      : [];
+    setFormAttachments(sortedAttachments);
+    formAttachmentsRef.current = sortedAttachments;
+    setAttachmentUploadError(null);
+    setAttachmentUploadFailures([]);
+    setAttachmentUploadProgress(null);
     setNewImageUrl('');
     setPhotoActionNotice(null);
     setFormVideoUrl(p.videoUrl || '');
@@ -329,7 +469,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       );
       return;
     }
-    setFormImages((prev) => appendOrReplacePlaceholderImage(prev, resolved));
+    const next = appendOrReplacePlaceholderImage(formImagesRef.current, resolved);
+    formImagesRef.current = next;
+    setFormImages(next);
+    syncGalleryMediaState(next);
     setNewImageUrl('');
     setPhotoActionNotice(null);
   };
@@ -338,6 +481,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     const next = removeGalleryImageAt(formImagesRef.current, index);
     formImagesRef.current = next;
     setFormImages(next);
+    syncGalleryMediaState(next);
     if (index === 0 && next.length > 0) {
       setPhotoActionNotice(
         lang === 'ar'
@@ -360,7 +504,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   };
 
   const handleSetPrimaryImage = (index: number) => {
-    setFormImages((prev) => setPrimaryGalleryImage(prev, index));
+    const next = setPrimaryGalleryImage(formImagesRef.current, index);
+    formImagesRef.current = next;
+    setFormImages(next);
+    syncGalleryMediaState(next);
     setPhotoActionNotice(
       lang === 'ar'
         ? 'تم تعيين الصورة كصورة رئيسية للمنتج. اضغط حفظ لتثبيت الترتيب.'
@@ -369,12 +516,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   };
 
   const handleMoveImage = (fromIndex: number, toIndex: number) => {
-    setFormImages((prev) => moveGalleryImage(prev, fromIndex, toIndex));
+    const next = moveGalleryImage(formImagesRef.current, fromIndex, toIndex);
+    formImagesRef.current = next;
+    setFormImages(next);
+    syncGalleryMediaState(next);
     setPhotoActionNotice(null);
   };
 
   const handleClearAllImages = () => {
+    formImagesRef.current = [];
     setFormImages([]);
+    syncGalleryMediaState([]);
     setPhotoActionNotice(
       lang === 'ar'
         ? 'تمت إزالة جميع صور المعرض. اضغط حفظ لتخزين المنتج بدون صور.'
@@ -512,47 +664,86 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setColorUploadProgress({ index, percent: 0 });
     setIsUploadingImage(true);
     try {
-      const targetColor = formColorVariants[index]?.color?.trim();
+      const targetColor = formColorVariants[index]?.color?.trim() || `Color ${index + 1}`;
+      let uploadedUrl = '';
+      let uploadedPath = '';
+      let uploadedBucket = '';
+      let uploadedSource: 'firebase' | 'server' = 'firebase';
 
-      setColorUploadProgress({ index, percent: 25 });
-      const serverUploaded = await uploadProductImageFile(file, {
-        onProgress: (ev) => {
-          setColorUploadProgress({ index, percent: ev.percent });
-        },
-      });
-      const uploadedUrl = serverUploaded.url;
-      const uploadedViaServer = true;
+      const uploadColorToServer = async () => {
+        uploadedSource = 'server';
+        setColorUploadProgress({ index, percent: 25 });
+        const serverUploaded = await uploadProductImageFile(file, {
+          onProgress: (ev) => {
+            setColorUploadProgress({ index, percent: ev.percent });
+          },
+        });
+        uploadedUrl = serverUploaded.url;
+        uploadedPath = '';
+        uploadedBucket = '';
+        void loadServerMediaLibrary();
+      };
+
+      const bucketReady = await isFirebaseStorageBucketAvailable();
+      if (!bucketReady) {
+        await uploadColorToServer();
+      } else {
+        try {
+          const fbRes = await uploadProductImageToFirebaseStorage({
+            file,
+            productId: activeProductId,
+            onProgress: (ev) => {
+              setColorUploadProgress({ index, percent: ev.percent });
+            },
+          });
+          uploadedUrl = fbRes.downloadUrl;
+          uploadedPath = fbRes.storagePath;
+          uploadedBucket = fbRes.bucket;
+          recordSessionUploadedTarget({ url: uploadedUrl, storagePath: uploadedPath });
+        } catch (fbErr) {
+          if (shouldFallbackToStoreServerUpload(fbErr)) {
+            await uploadColorToServer();
+          } else {
+            throw fbErr;
+          }
+        }
+      }
+
       setColorUploadProgress({ index, percent: 100 });
-      void loadServerMediaLibrary();
 
-      handleUpdateColorVariant(index, { image: uploadedUrl });
+      const updatedColors = formColorVariants.map((row, idx) =>
+        idx === index ? { ...row, image: uploadedUrl } : row
+      );
+      setFormColorVariants(updatedColors);
 
       const latestEditing = editingProductRef.current;
-      if (latestEditing && targetColor) {
-        const snapshot = { ...latestEditing, images: formImagesRef.current };
-        const mapped = await mapUploadedImageUrlToProductDocument(snapshot, uploadedUrl, {
-          targetColorName: targetColor,
-        });
-        editingProductRef.current = mapped.product;
-        formImagesRef.current = mapped.product.images;
-        setEditingProduct(mapped.product);
-        setFormImages(mapped.product.images);
-        refreshData();
-      } else {
-        const nextGallery = mapUploadedImageUrlToProductImages(formImagesRef.current, uploadedUrl, {
-          isNewDraft: !latestEditing,
-        });
-        formImagesRef.current = nextGallery;
-        setFormImages(nextGallery);
-      }
+      const nextGallery = mapUploadedImageUrlToProductImages(formImagesRef.current, uploadedUrl, {
+        isNewDraft: !latestEditing,
+      });
+      formImagesRef.current = nextGallery;
+      setFormImages(nextGallery);
 
-      if (uploadedViaServer) {
-        setPhotoActionNotice(
-          lang === 'ar'
-            ? 'تم رفع صورة اللون وإضافتها إلى المنتج بنجاح.'
-            : 'Color photo uploaded and attached to product.'
-        );
-      }
+      const colorMediaEntry: ProductMediaFile = {
+        id: `media-color-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        url: uploadedUrl,
+        storagePath: uploadedPath || extractStoragePathFromFirebaseUrl(uploadedUrl),
+        fileName: file.name,
+        contentType: file.type || 'image/jpeg',
+        sizeBytes: file.size,
+        ...(uploadedBucket ? { bucket: uploadedBucket } : {}),
+        role: 'color',
+        colorName: targetColor,
+        order: nextGallery.length,
+        uploadedAt: new Date().toISOString(),
+        source: uploadedSource,
+      };
+      syncGalleryMediaState(nextGallery, updatedColors, colorMediaEntry);
+
+      setPhotoActionNotice(
+        lang === 'ar'
+          ? 'تم رفع صورة اللون وإرفاقها ببيانات المنتج. اضغط حفظ المنتج لتأكيد الحفظ في Firestore.'
+          : 'Color photo uploaded and staged on product. Click Save Product to persist to Firestore.'
+      );
     } catch (err) {
       setColorUploadError(
         err instanceof Error
@@ -563,6 +754,124 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       setColorUploadProgress(null);
       setIsUploadingImage(false);
     }
+  };
+
+  const executeAttachmentUploadBatch = async (files: File[]) => {
+    const candidates = files.filter(Boolean);
+    if (candidates.length === 0) return;
+
+    setAttachmentUploadError(null);
+    setAttachmentUploadFailures([]);
+    setIsUploadingAttachment(true);
+
+    const successes: ProductAttachment[] = [];
+    const failures: Array<{ file: File; fileName: string; message: string }> = [];
+
+    try {
+      for (let i = 0; i < candidates.length; i += 1) {
+        const file = candidates[i];
+        const validation = validateAttachmentFile(file, PRODUCT_ATTACHMENT_MAX_SIZE);
+        if (!validation.valid) {
+          failures.push({
+            file,
+            fileName: file.name,
+            message: validation.error || 'Invalid attachment file.',
+          });
+          continue;
+        }
+
+        setAttachmentUploadProgress({
+          fileName: file.name,
+          percent: 0,
+          currentIndex: i + 1,
+          totalFiles: candidates.length,
+        });
+
+        try {
+          const uploaded = await uploadProductAttachmentToFirebaseStorage({
+            file,
+            productId: activeProductId,
+            onProgress: (ev) => {
+              setAttachmentUploadProgress({
+                fileName: file.name,
+                percent: ev.percent,
+                currentIndex: i + 1,
+                totalFiles: candidates.length,
+              });
+            },
+          });
+
+          recordSessionUploadedTarget({
+            url: uploaded.downloadUrl,
+            storagePath: uploaded.storagePath,
+          });
+
+          const entry: ProductAttachment = {
+            id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: file.name,
+            url: uploaded.downloadUrl,
+            storagePath: uploaded.storagePath,
+            contentType: uploaded.contentType,
+            sizeBytes: uploaded.sizeBytes,
+            order: formAttachmentsRef.current.length + successes.length,
+            uploadedAt: new Date().toISOString(),
+          };
+          successes.push(entry);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to upload attachment.';
+          console.warn(`Product attachment upload error (${file.name}):`, err);
+          failures.push({ file, fileName: file.name, message: msg });
+        }
+      }
+
+      if (successes.length > 0) {
+        const nextAttachments = [...formAttachmentsRef.current, ...successes].map((att, idx) => ({
+          ...att,
+          order: idx,
+        }));
+        formAttachmentsRef.current = nextAttachments;
+        setFormAttachments(nextAttachments);
+      }
+
+      if (failures.length > 0) {
+        setAttachmentUploadFailures(failures);
+        setAttachmentUploadError(
+          successes.length > 0
+            ? lang === 'ar'
+              ? `تم رفع ${successes.length} ملف، وفشل رفع ${failures.length} ملف:`
+              : `Partial upload: ${successes.length} of ${candidates.length} attachment(s) uploaded, ${failures.length} failed:`
+            : failures[0].message
+        );
+      }
+    } finally {
+      setAttachmentUploadProgress(null);
+      setIsUploadingAttachment(false);
+    }
+  };
+
+  const handleAttachmentFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (selected.length === 0) return;
+    await executeAttachmentUploadBatch(selected);
+  };
+
+  const handleMoveAttachment = (fromIdx: number, toIdx: number) => {
+    const list = [...formAttachmentsRef.current];
+    if (fromIdx < 0 || fromIdx >= list.length || toIdx < 0 || toIdx >= list.length) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    const reindexed = list.map((item, idx) => ({ ...item, order: idx }));
+    formAttachmentsRef.current = reindexed;
+    setFormAttachments(reindexed);
+  };
+
+  const handleRemoveAttachment = (index: number) => {
+    const next = formAttachmentsRef.current
+      .filter((_, idx) => idx !== index)
+      .map((item, idx) => ({ ...item, order: idx }));
+    formAttachmentsRef.current = next;
+    setFormAttachments(next);
   };
 
   const handleRemoveColor = (index: number) => {
@@ -600,11 +909,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       return;
     }
 
-    if (isUploadingImage) {
+    if (isUploadingAny) {
       setModalError(
         lang === 'ar'
-          ? 'يرجى الانتظار حتى يكتمل رفع الصورة قبل حفظ المنتج.'
-          : 'Please wait for the image upload to finish before saving.'
+          ? 'يرجى الانتظار حتى يكتمل رفع جميع الملفات قبل حفظ المنتج.'
+          : 'Please wait for all image and attachment uploads to finish before saving.'
       );
       return;
     }
@@ -621,6 +930,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       }
     );
 
+    const orderedAttachments = formAttachmentsRef.current.map((att, idx) => ({
+      ...att,
+      order: idx,
+    }));
+
+    const syncedMedia = syncMediaFilesWithGalleryAndColors({
+      existingMediaFiles: formMediaFilesRef.current,
+      images: formImagesRef.current,
+      colorImages: extractedStructuredData.colorImages,
+    });
+
     const built = buildAdminProductRecord(
       {
         name: formName,
@@ -635,7 +955,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         stock: formStock,
         lowStockThreshold: formLowStockThreshold,
         warrantyMonths: formWarrantyMonths,
-        images: formImages,
+        images: formImagesRef.current,
+        mediaFiles: syncedMedia,
+        attachments: orderedAttachments,
         videoUrl: formVideoUrl,
         description: formDesc,
         descriptionAr: formDescAr,
@@ -649,7 +971,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         isBestSeller: formIsBestSeller,
         isPublished: formIsPublished,
       },
-      { existingProduct: editingProduct }
+      { existingProduct: editingProduct, draftId: draftProductId }
     );
 
     if (!built.ok) {
@@ -662,6 +984,51 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     const savedProduct = built.product;
     const previousStock = editingProduct ? editingProduct.stock : savedProduct.stock;
 
+    const rollbackSessionUploadedFiles = async (): Promise<string[]> => {
+      const uploadedThisSession = sessionUploadedTargetsRef.current;
+      if (uploadedThisSession.length === 0) return [];
+      sessionUploadedTargetsRef.current = [];
+
+      const rolledBackUrls = new Set(
+        uploadedThisSession.map((t) => t.url).filter((u): u is string => Boolean(u))
+      );
+      const rolledBackPaths = new Set(
+        uploadedThisSession.map((t) => t.storagePath).filter((p): p is string => Boolean(p))
+      );
+
+      const cleanupOutcome = await cleanupProductMediaTargets(uploadedThisSession);
+
+      // Strip rolled-back targets from local form state so user does not re-submit dead Storage URLs
+      const isRolledBack = (url?: string, storagePath?: string) =>
+        Boolean(
+          (url && rolledBackUrls.has(url)) || (storagePath && rolledBackPaths.has(storagePath))
+        );
+
+      const remainingImages = formImagesRef.current.filter((img) => !isRolledBack(img));
+      formImagesRef.current = remainingImages;
+      setFormImages(remainingImages);
+
+      const remainingMedia = formMediaFilesRef.current.filter(
+        (m) => !isRolledBack(m.url, m.storagePath)
+      );
+      formMediaFilesRef.current = remainingMedia;
+      setFormMediaFiles(remainingMedia);
+
+      const remainingAttachments = formAttachmentsRef.current
+        .filter((a) => !isRolledBack(a.url, a.storagePath))
+        .map((a, idx) => ({ ...a, order: idx }));
+      formAttachmentsRef.current = remainingAttachments;
+      setFormAttachments(remainingAttachments);
+
+      setFormColorVariants((prev) =>
+        prev.map((row) =>
+          row.image && isRolledBack(row.image) ? { ...row, image: '' } : row
+        )
+      );
+
+      return cleanupOutcome.failedPaths;
+    };
+
     isSavingRef.current = true;
     setIsSaving(true);
     try {
@@ -669,19 +1036,44 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       refreshData();
 
       if (!result.ok) {
-        const errMsg =
+        const failedRollbackPaths = await rollbackSessionUploadedFiles();
+        const baseErrMsg =
           result.errorMessage ||
           'Unable to persist product to database. Please check permissions and retry.';
+        const errMsg =
+          failedRollbackPaths.length > 0
+            ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically: ${failedRollbackPaths.join(', ')})`
+            : baseErrMsg;
         console.error('Admin product save failed:', errMsg);
         setModalError(errMsg);
         setFeedback({ type: 'error', msg: errMsg });
         return;
       }
 
-      if (editingProduct) {
-        const removedMediaUrls = collectRemovedMediaUrls(editingProduct, savedProduct);
-        if (removedMediaUrls.length > 0) {
-          cleanupRemovedProductMedia(removedMediaUrls).catch(() => {});
+      // Compute all Storage cleanup targets:
+      // 1. Existing product files removed during edit
+      // 2. Any newly uploaded files in this session that were subsequently removed before clicking Save
+      const savedTargetKeys = new Set(
+        extractAllProductMediaTargets(savedProduct)
+          .map((t) => t.storagePath || t.url)
+          .filter(Boolean)
+      );
+      const removedFromExisting = editingProduct
+        ? collectRemovedMediaTargets(editingProduct, savedProduct)
+        : [];
+      const unusedSessionUploads = sessionUploadedTargetsRef.current.filter((t) => {
+        const key = t.storagePath || t.url;
+        return Boolean(key && !savedTargetKeys.has(key));
+      });
+      sessionUploadedTargetsRef.current = [];
+
+      const cleanupTargets = [...removedFromExisting, ...unusedSessionUploads];
+      let cleanupWarning = '';
+      if (cleanupTargets.length > 0) {
+        const cleanupRes = await cleanupProductMediaTargets(cleanupTargets);
+        if (cleanupRes.failedPaths.length > 0) {
+          cleanupWarning = ` (Storage cleanup incomplete for: ${cleanupRes.failedPaths.join(', ')})`;
+          console.warn('Removed media cleanup warnings:', cleanupRes.failedPaths);
         }
       }
 
@@ -691,9 +1083,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       setFeedback({
         type: 'success',
         msg:
-          lang === 'ar'
+          (lang === 'ar'
             ? `تم حفظ المنتج "${savedProduct.name}" وتحديث المتجر بنجاح.`
-            : `Product "${savedProduct.name}" saved and live in catalog.`,
+            : `Product "${savedProduct.name}" saved and live in catalog.`) + cleanupWarning,
       });
 
       if (editingProduct) {
@@ -719,7 +1111,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         feedbackTimerRef.current = null;
       }, 5000);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'Unexpected error saving product.';
+      const failedRollbackPaths = await rollbackSessionUploadedFiles();
+      const baseErrMsg = err instanceof Error ? err.message : 'Unexpected error saving product.';
+      const errMsg =
+        failedRollbackPaths.length > 0
+          ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically: ${failedRollbackPaths.join(', ')})`
+          : baseErrMsg;
       console.error('Admin product save exception:', err);
       setModalError(errMsg);
       setFeedback({ type: 'error', msg: errMsg });
@@ -1008,12 +1405,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-product-modal-title"
-          onClick={() => {
-            if (!isSaving) {
-              setIsModalOpen(false);
-              setModalError(null);
-            }
-          }}
+          onClick={handleCloseModal}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
         >
           <div
@@ -1035,10 +1427,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setModalError(null);
-                }}
+                onClick={handleCloseModal}
                 aria-label={lang === 'ar' ? 'إغلاق النافذة' : 'Close product modal'}
                 className="p-1.5 rounded-lg text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC] cursor-pointer disabled:opacity-50"
               >
@@ -1434,21 +1823,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   </div>
                 )}
 
-                {/* Product Image Uploader Component (Local Project Media Storage) */}
+                {/* Product Image Uploader Component (Firebase Storage Primary + Server Fallback) */}
                 <ProductImageUploader
                   title={
                     lang === 'ar'
-                      ? 'رفع صورة المنتج إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
-                      : 'Upload Product Image to Local Store Media (JPG, PNG, WebP)'
+                      ? 'رفع صور المنتج إلى Firebase Storage (JPG, PNG, WebP)'
+                      : 'Upload Product Photos to Firebase Storage (JPG, PNG, WebP)'
                   }
                   lang={lang === 'ar' ? 'ar' : 'en'}
-                  uploadMode="server"
-                  productId={
-                    editingProduct?.id || sanitizeProductId(formSku || formName || 'draft-product')
-                  }
+                  uploadMode="firebase"
+                  multiple={true}
+                  productId={activeProductId}
                   resetAfterUpload={true}
                   onUploadingChange={setIsUploadingImage}
-                  onImageConverted={async (uploadedUrl, _fileName, meta) => {
+                  onImageConverted={async (uploadedUrl, uploadedFileName, meta) => {
                     const currentEditing = editingProductRef.current;
                     const nextDraftImages = mapUploadedImageUrlToProductImages(
                       formImagesRef.current,
@@ -1461,34 +1849,40 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                     formImagesRef.current = nextDraftImages;
                     setFormImages(nextDraftImages);
 
-                    if (currentEditing) {
-                      const productSnapshot = { ...currentEditing, images: nextDraftImages };
-                      const mapResult = await mapUploadedImageUrlToProductDocument(
-                        productSnapshot,
-                        uploadedUrl,
-                        { setAsPrimary: meta?.setAsPrimary }
-                      );
-                      editingProductRef.current = mapResult.product;
-                      formImagesRef.current = mapResult.product.images;
-                      setEditingProduct(mapResult.product);
-                      setFormImages(mapResult.product.images);
-                      refreshData();
-                      setPhotoActionNotice(
-                        mapResult.persistedToFirestore
-                          ? lang === 'ar'
-                            ? 'تم رفع الصورة وربط الرابط العام بمستند المنتج في Firestore.'
-                            : 'Image uploaded and public URL mapped to the Firestore product document.'
-                          : lang === 'ar'
-                          ? 'تم ربط رابط الصورة بمعرض المنتج. اضغط حفظ المنتج لتأكيد الحفظ.'
-                          : 'Public image URL mapped to product gallery. Click Save Product to confirm.'
-                      );
-                    } else {
-                      setPhotoActionNotice(
-                        lang === 'ar'
-                          ? 'تم رفع الصورة وربط الرابط العام بمسودة المنتج. اضغط حفظ المنتج للنشر.'
-                          : 'Image uploaded and mapped to product draft. Click Save Product to publish.'
-                      );
+                    if (meta?.source === 'firebase' || meta?.storagePath) {
+                      recordSessionUploadedTarget({
+                        url: uploadedUrl,
+                        storagePath: meta?.storagePath,
+                      });
                     }
+
+                    const newMediaEntry: ProductMediaFile = {
+                      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      url: uploadedUrl,
+                      storagePath:
+                        meta?.storagePath || extractStoragePathFromFirebaseUrl(uploadedUrl),
+                      fileName: uploadedFileName || 'product-image.jpg',
+                      ...(meta?.contentType ? { contentType: meta.contentType } : {}),
+                      ...(typeof meta?.sizeBytes === 'number'
+                        ? { sizeBytes: meta.sizeBytes }
+                        : {}),
+                      ...(meta?.bucket ? { bucket: meta.bucket } : {}),
+                      role: meta?.setAsPrimary || nextDraftImages[0] === uploadedUrl ? 'main' : 'gallery',
+                      order: Math.max(0, nextDraftImages.indexOf(uploadedUrl)),
+                      uploadedAt: meta?.uploadedAt || new Date().toISOString(),
+                      source: meta?.source || 'firebase',
+                    };
+                    syncGalleryMediaState(nextDraftImages, undefined, newMediaEntry);
+
+                    setPhotoActionNotice(
+                      meta?.source === 'firebase'
+                        ? lang === 'ar'
+                          ? 'تم رفع الصورة إلى Firebase Storage وربط المسار. اضغط حفظ المنتج لتثبيت البيانات في Firestore.'
+                          : 'Photo uploaded to Firebase Storage with storagePath. Click Save Product to persist to Firestore.'
+                        : lang === 'ar'
+                        ? 'تم رفع الصورة إلى المعرض. اضغط حفظ المنتج لتأكيد الحفظ.'
+                        : 'Photo uploaded and staged in product gallery. Click Save Product to persist.'
+                    );
 
                     if (meta?.source === 'server') {
                       void loadServerMediaLibrary();
@@ -1568,11 +1962,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                                 type="button"
                                 data-testid={`admin-media-library-item-${file.fileName}`}
                                 onClick={() => {
-                                  setFormImages((prev) =>
-                                    isAttached
-                                      ? prev.filter((img) => img !== file.url)
-                                      : appendOrReplacePlaceholderImage(prev, file.url)
-                                  );
+                                  const nextImgs = isAttached
+                                    ? formImagesRef.current.filter((img) => img !== file.url)
+                                    : appendOrReplacePlaceholderImage(formImagesRef.current, file.url);
+                                  formImagesRef.current = nextImgs;
+                                  setFormImages(nextImgs);
+                                  syncGalleryMediaState(nextImgs);
                                   setPhotoActionNotice(
                                     isAttached
                                       ? lang === 'ar'
@@ -1651,6 +2046,194 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                     {lang === 'ar' ? 'إضافة المسار' : 'Add Path'}
                   </button>
                 </div>
+              </div>
+
+              {/* Product Attachments (Manuals, Spec Sheets & Documents) */}
+              <div
+                data-testid="admin-product-attachments-section"
+                className="p-4 rounded-2xl bg-[#F5F8FC] border border-[#DCE5F0] space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-[#172033] block">
+                      {lang === 'ar'
+                        ? `الملفات والمستندات المرفقة (${formAttachments.length})`
+                        : `Product Attachments & Manuals (${formAttachments.length})`}
+                    </span>
+                    <span className="text-[10px] text-[#64748B] font-medium">
+                      {lang === 'ar'
+                        ? `تُرفع إلى products/${activeProductId}/attachments/ وتُحفظ مع المنتج`
+                        : `Stored in Firebase Storage (products/${activeProductId}/attachments/) & linked in Firestore`}
+                    </span>
+                  </div>
+
+                  <div className="shrink-0">
+                    <input
+                      ref={attachmentInputRef}
+                      type="file"
+                      multiple
+                      disabled={isUploadingAttachment}
+                      data-testid="admin-attachment-file-input"
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,.json,.jpg,.jpeg,.png,.webp"
+                      onChange={handleAttachmentFileInputChange}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingAttachment}
+                      data-testid="admin-attachment-browse-btn"
+                      onClick={() => attachmentInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'رفع مرفقات' : 'Upload Files'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {attachmentUploadProgress && (
+                  <div
+                    role="status"
+                    data-testid="admin-attachment-progress"
+                    className="p-3 rounded-xl bg-[#EAF3FF] border border-[#BAE6FD] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-xs text-[#0369A1] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#007AFF] shrink-0" />
+                        <span className="truncate">
+                          {attachmentUploadProgress.totalFiles > 1
+                            ? `[${attachmentUploadProgress.currentIndex}/${attachmentUploadProgress.totalFiles}] `
+                            : ''}
+                          {attachmentUploadProgress.fileName}
+                        </span>
+                      </span>
+                      <span className="font-mono tabular-nums font-bold text-[#007AFF]">
+                        {attachmentUploadProgress.percent}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-white overflow-hidden">
+                      <div
+                        className="h-full bg-[#007AFF] rounded-full transition-[width] duration-150"
+                        style={{ width: `${attachmentUploadProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {attachmentUploadError && (
+                  <div
+                    role="alert"
+                    data-testid="admin-attachment-error"
+                    className="p-3 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] text-xs space-y-2"
+                  >
+                    <div className="flex items-start gap-2 font-semibold">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <p>{attachmentUploadError}</p>
+                        {attachmentUploadFailures.length > 0 && (
+                          <ul className="space-y-0.5 text-[11px] font-normal text-[#991B1B]">
+                            {attachmentUploadFailures.map((fail, idx) => (
+                              <li key={`${fail.fileName}-${idx}`} className="truncate">
+                                <span className="font-mono font-bold">{fail.fileName}</span>: {fail.message}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                    {attachmentUploadFailures.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="admin-attachment-retry-btn"
+                        onClick={() =>
+                          void executeAttachmentUploadBatch(
+                            attachmentUploadFailures.map((f) => f.file)
+                          )
+                        }
+                        className="px-3 py-1 rounded-lg bg-white hover:bg-red-100/60 border border-red-200 text-xs font-bold text-[#DC2626] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>
+                          {lang === 'ar'
+                            ? `إعادة رفع (${attachmentUploadFailures.length})`
+                            : `Retry Failed (${attachmentUploadFailures.length})`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {formAttachments.length > 0 ? (
+                  <div className="space-y-2" data-testid="admin-attachments-list">
+                    {formAttachments.map((att, idx) => (
+                      <div
+                        key={att.id || `${att.url}-${idx}`}
+                        data-testid={`admin-attachment-row-${idx}`}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-[#DCE5F0]"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="w-8 h-8 rounded-lg bg-[#EAF3FF] text-[#007AFF] flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-[#172033] truncate">
+                              {att.name}
+                            </div>
+                            <div className="text-[10px] text-[#64748B] font-mono truncate">
+                              {att.sizeBytes ? `${formatFileSize(att.sizeBytes)} · ` : ''}
+                              {att.storagePath || att.url}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${att.name}`}
+                            className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EAF3FF] border border-[#DCE5F0] text-[#007AFF]"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveAttachment(idx, idx - 1)}
+                            aria-label={`Move ${att.name} up`}
+                            className="p-1.5 rounded-lg bg-[#F8FAFC] border border-[#DCE5F0] text-[#475569] hover:text-[#007AFF] disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === formAttachments.length - 1}
+                            onClick={() => handleMoveAttachment(idx, idx + 1)}
+                            aria-label={`Move ${att.name} down`}
+                            className="p-1.5 rounded-lg bg-[#F8FAFC] border border-[#DCE5F0] text-[#475569] hover:text-[#007AFF] disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttachment(idx)}
+                            data-testid={`admin-remove-attachment-${idx}`}
+                            aria-label={`Remove ${att.name}`}
+                            className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-red-50 border border-[#DCE5F0] text-[#DC2626] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#64748B] text-center py-1">
+                    {lang === 'ar'
+                      ? 'لا توجد ملفات أو أدلة PDF مرفقة بهذا المنتج بعد.'
+                      : 'No PDF manuals, spec sheets, or attachments uploaded yet.'}
+                  </p>
+                )}
               </div>
 
               {/* Capacity & Pricing (RAM / ROM) */}
@@ -2310,26 +2893,23 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                 <button
                   type="button"
                   disabled={isSaving}
-                  onClick={() => {
-                    setIsModalOpen(false);
-                    setModalError(null);
-                  }}
+                  onClick={handleCloseModal}
                   className="px-5 py-2.5 rounded-xl bg-[#F5F8FC] border border-[#DCE5F0] text-[#172033] text-xs font-semibold hover:bg-slate-200 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving || isUploadingImage}
+                  disabled={isSaving || isUploadingAny}
                   data-testid="admin-save-product-btn"
                   className="px-6 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-black shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2"
                 >
-                  {(isSaving || isUploadingImage) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {(isSaving || isUploadingAny) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
-                    {isUploadingImage
+                    {isUploadingAny
                       ? lang === 'ar'
-                        ? 'جارٍ رفع الصورة...'
-                        : 'Uploading Image...'
+                        ? 'جارٍ رفع الملفات...'
+                        : 'Uploading Files...'
                       : isSaving
                       ? lang === 'ar'
                         ? 'جارٍ الحفظ...'

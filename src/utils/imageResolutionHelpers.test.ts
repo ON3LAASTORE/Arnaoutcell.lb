@@ -68,6 +68,12 @@ test('resolveFullResolutionImageUrl preserves data URLs, blob URLs, uploaded med
     'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/'
   );
   assert.equal(
+    resolveFullResolutionImageUrl(
+      'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0031383285.firebasestorage.app/o/products%2Fprod-123%2Fphoto.webp?alt=media&token=abc'
+    ),
+    'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0031383285.firebasestorage.app/o/products%2Fprod-123%2Fphoto.webp?alt=media&token=abc'
+  );
+  assert.equal(
     resolveFullResolutionImageUrl('blob:http://localhost:3000/abc-123'),
     'blob:http://localhost:3000/abc-123'
   );

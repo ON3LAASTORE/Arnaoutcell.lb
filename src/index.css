@@ -2138,3 +2138,87 @@ html.oaa-theme-transitioning *::after {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+   SPATIAL 3D DEPTH, HOVER TILT, AND 360PX-TO-8K RESPONSIVE ENVELOPE
+   ============================================================================ */
+.oaa-spatial-card {
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .oaa-product-card {
+    box-shadow:
+      0 2px 10px rgba(15, 23, 42, 0.04),
+      0 8px 24px -10px rgba(0, 122, 255, 0.08);
+  }
+
+  .oaa-product-card:hover {
+    box-shadow:
+      0 18px 36px -12px rgba(15, 23, 42, 0.14),
+      0 8px 20px -6px rgba(0, 122, 255, 0.18);
+  }
+
+  .dark .oaa-product-card:hover {
+    box-shadow:
+      0 18px 40px -10px rgba(0, 0, 0, 0.65),
+      0 0 24px -4px rgba(56, 189, 248, 0.2);
+  }
+}
+
+/* Narrow 360px phones: zero horizontal bleed */
+@media (max-width: 420px) {
+  html,
+  body,
+  #root {
+    overflow-x: clip;
+  }
+}
+
+/* 2K / QHD / 4K / 8K ultra-wide responsive container & grid breathing */
+@media (min-width: 1920px) {
+  .max-w-7xl {
+    max-width: min(92vw, 1520px);
+  }
+}
+
+@media (min-width: 2560px) {
+  .max-w-7xl {
+    max-width: min(88vw, 1880px);
+  }
+
+  .oaa-product-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 22px;
+  }
+}
+
+@media (min-width: 3840px) {
+  .max-w-7xl {
+    max-width: min(84vw, 2400px);
+  }
+
+  .oaa-product-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 26px;
+  }
+
+  .oaa-category-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oaa-spatial-card {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .oaa-hero-orbit-fallback *,
+  .oaa-hero-orbit-fallback {
+    animation: none !important;
+  }
+}
+

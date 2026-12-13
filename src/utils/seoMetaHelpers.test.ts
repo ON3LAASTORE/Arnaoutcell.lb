@@ -327,3 +327,87 @@ test('parseDynamicNavigationLocation and buildRouteSeoMetadata resolve /policy-w
   assert.match(showcaseSeo.pageTitle, /3D Mobile Phones Showcase/i);
 });
 
+test('buildRouteSeoMetadata emits custom ON ALAA STORE brand catalog OpenGraph and Twitter Card metadata', () => {
+  const origin = 'https://onalaastore.com';
+
+  // Storefront home & catalog pages use the generated 1376x768 catalog social image + handles + business contact
+  const homeSeo = buildRouteSeoMetadata({
+    currentView: 'home',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(homeSeo.ogImage, `${origin}/images/on-alaa-store-catalog-og.jpg`);
+  assert.equal(homeSeo.ogImageType, 'image/jpeg');
+  assert.equal(homeSeo.ogImageWidth, '1376');
+  assert.equal(homeSeo.ogImageHeight, '768');
+  assert.equal(homeSeo.ogLocale, 'en_US');
+  assert.equal(homeSeo.ogAlternateLocale, 'ar_LB');
+  assert.equal(homeSeo.ogSeeAlso, 'https://www.instagram.com/onalaastore.lb/');
+  assert.deepEqual(homeSeo.businessContact, {
+    locality: 'Chouf',
+    region: 'Mount Lebanon',
+    countryName: 'Lebanon',
+    phoneNumber: '+96170773067',
+  });
+  assert.equal(homeSeo.twitterCard, 'summary_large_image');
+  assert.equal(homeSeo.twitterSite, '@ONAlAAStore');
+  assert.equal(homeSeo.twitterCreator, '@ONAlAAStore');
+  assert.equal(homeSeo.twitterLabels?.[0]?.label, 'Featured Brands');
+  assert.ok(homeSeo.twitterLabels?.[0]?.data.includes('Apple'));
+  assert.equal(homeSeo.twitterLabels?.[1]?.label, 'Catalog & Delivery');
+  assert.ok(homeSeo.twitterLabels?.[1]?.data.includes('Genuine Products'));
+
+  // Brands directory and Arabic catalog localize OG locale & Twitter labels cleanly
+  const brandsArSeo = buildRouteSeoMetadata({
+    currentView: 'brands',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'ar',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(brandsArSeo.ogImage, `${origin}/images/on-alaa-store-catalog-og.jpg`);
+  assert.equal(brandsArSeo.ogLocale, 'ar_LB');
+  assert.equal(brandsArSeo.ogAlternateLocale, 'en_US');
+  assert.equal(brandsArSeo.twitterLabels?.[0]?.label, 'أبرز العلامات');
+
+  // Product detail includes price & availability Twitter labels alongside product:* OG fields
+  const productSeo = buildRouteSeoMetadata({
+    currentView: 'product-detail',
+    activeProduct: INITIAL_PRODUCTS[0],
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(productSeo.twitterLabels?.[0]?.label, 'Price');
+  assert.ok(productSeo.twitterLabels?.[0]?.data.includes(`$${INITIAL_PRODUCTS[0].price}`));
+  assert.equal(productSeo.twitterLabels?.[1]?.label, 'Brand & Availability');
+
+  // Private noindex views omit catalog Twitter labels, og:see_also, and businessContact
+  const adminSeo = buildRouteSeoMetadata({
+    currentView: 'admin',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin,
+  });
+  assert.equal(adminSeo.twitterLabels, undefined);
+  assert.equal(adminSeo.businessContact, undefined);
+  assert.equal(adminSeo.ogSeeAlso, undefined);
+});
+
+

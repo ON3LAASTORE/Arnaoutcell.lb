@@ -1,4 +1,8 @@
-import { getLocalProductFallbackByCategory, normalizeLocalAssetPath } from './localAssetRecovery';
+import {
+  getLocalProductFallbackByCategory,
+  isTrustedFirebaseStorageUrl,
+  normalizeLocalAssetPath,
+} from './localAssetRecovery';
 
 export const FOUR_K_MAX_WIDTH = 3840;
 export const FOUR_K_MAX_HEIGHT = 2160;
@@ -83,10 +87,10 @@ export function normalizeDataUrlImageMime(src: string): string {
 }
 
 /**
- * Resolves an image source URL to a safe local or uploaded image asset
- * (`data:image/...`, `blob:...`, or local project `/...` paths such as `/images/*`,
- * `/assets/*`, `/api/catalog/media/*`), correcting mislabeled data URI MIME types
- * and rejecting all external browser/web URLs (`http(s)://`, `//`).
+ * Resolves an image source URL to a safe local, Firebase Storage, or uploaded image asset
+ * (`data:image/...`, `blob:...`, `https://firebasestorage.googleapis.com/...`, `https://*.firebasestorage.app/...`,
+ * or local project `/...` paths such as `/images/*`, `/assets/*`, `/api/catalog/media/*`),
+ * correcting mislabeled data URI MIME types and rejecting untrusted external browser/web URLs (`http(s)://`, `//`).
  */
 export function resolveFullResolutionImageUrl(src: string | undefined | null): string {
   if (typeof src !== 'string') return '';
@@ -102,7 +106,7 @@ export function resolveFullResolutionImageUrl(src: string | undefined | null): s
   }
 
   const localNormalized = normalizeLocalAssetPath(trimmed);
-  if (localNormalized.startsWith('/')) {
+  if (localNormalized.startsWith('/') || isTrustedFirebaseStorageUrl(localNormalized)) {
     return localNormalized;
   }
 

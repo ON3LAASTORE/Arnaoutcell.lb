@@ -15,6 +15,15 @@ import { WhatsApp3DIcon, Orbit3DIcon } from './icons/ThreeDIcons';
 import { openExternalUrl } from '../utils/navigation';
 import { Product } from '../types';
 import { ReactBitsPicture } from './animations/ReactBitsPicture';
+import { SpatialTiltCard } from './animations/SpatialTiltCard';
+import { safeLazy } from '../utils/lazyImportHelpers';
+
+const EmptyHero3DFallback: React.FC<{ className?: string }> = () => null;
+const HeroAmbient3DStage = safeLazy(
+  () => import('./three/HeroAmbient3DStage'),
+  'HeroAmbient3DStage',
+  { fallbackComponent: EmptyHero3DFallback }
+);
 
 export const HeroSection: React.FC = () => {
   const {
@@ -29,6 +38,7 @@ export const HeroSection: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [videoError, setVideoError] = useState(false);
+  const [mountHero3D, setMountHero3D] = useState(false);
 
   // Reno 16 Series 5G product from inventory
   const renoProduct: Product | undefined =
@@ -94,6 +104,30 @@ export const HeroSection: React.FC = () => {
     return () => observer.disconnect();
   }, []);
 
+  // Defer lazy 3D backdrop chunk mount until after initial paint settles
+  useEffect(() => {
+    let cancelled = false;
+    const enable = () => {
+      if (!cancelled) setMountHero3D(true);
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(enable, { timeout: 180 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(enable, 45);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   const handleExploreReno = () => {
     selectBrand('Oppo');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -129,6 +163,13 @@ export const HeroSection: React.FC = () => {
           <div className="hidden lg:block absolute right-12 top-1/2 -translate-y-1/2 w-[550px] h-[550px] rounded-full border border-purple-400/15 animate-[spin_60s_linear_infinite]" />
           <div className="hidden lg:block absolute right-24 top-1/2 -translate-y-1/2 w-[430px] h-[430px] rounded-full border border-violet-400/10 animate-[spin_40s_linear_infinite_reverse]" />
         </div>
+
+        {/* Lazy-loaded Three.js Ambient Orbital Depth Stage with non-WebGL CSS fallback */}
+        {mountHero3D && (
+          <React.Suspense fallback={null}>
+            <HeroAmbient3DStage />
+          </React.Suspense>
+        )}
 
         {/* =========================================================================
             2. MAIN HERO CONTAINER (RESPONSIVE SPLIT ON DESKTOP, MOBILE-FIRST TOUCH)
@@ -185,55 +226,61 @@ export const HeroSection: React.FC = () => {
               ==================================================================== */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-left rtl:text-right">
                 {/* Badge 1: 3D Pop Planet & HoloVerse Tech */}
-                <div className="p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    <span className="text-base">✨</span>
-                    <h4 className="text-xs font-black text-white leading-tight">
+                <SpatialTiltCard maxTilt={5} scaleOnHover={1.02} glowColor="rgba(168, 85, 247, 0.24)" className="rounded-2xl h-full">
+                  <div className="h-full p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
+                    <div className="flex items-center gap-2.5 mb-1.5">
+                      <span className="text-base">✨</span>
+                      <h4 className="text-xs font-black text-white leading-tight">
+                        {lang === 'ar'
+                          ? 'تصميم 3D Pop Planet وتقنية HoloVerse'
+                          : '3D Pop Planet & HoloVerse Tech'}
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-purple-200/80 leading-snug">
                       {lang === 'ar'
-                        ? 'تصميم 3D Pop Planet وتقنية HoloVerse'
-                        : '3D Pop Planet & HoloVerse Tech'}
-                    </h4>
+                        ? 'طبقات ثلاثية الأبعاد انسيابية تعكس الضوء والأناقة'
+                        : 'Futuristic floating planet finish & holographic 3D depth'}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-purple-200/80 leading-snug">
-                    {lang === 'ar'
-                      ? 'طبقات ثلاثية الأبعاد انسيابية تعكس الضوء والأناقة'
-                      : 'Futuristic floating planet finish & holographic 3D depth'}
-                  </p>
-                </div>
+                </SpatialTiltCard>
 
                 {/* Badge 2: 50MP Ultra-Wide Selfie Camera & AI Remix Collage */}
-                <div className="p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    <span className="text-base">📸</span>
-                    <h4 className="text-xs font-black text-white leading-tight">
+                <SpatialTiltCard maxTilt={5} scaleOnHover={1.02} glowColor="rgba(168, 85, 247, 0.24)" className="rounded-2xl h-full">
+                  <div className="h-full p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
+                    <div className="flex items-center gap-2.5 mb-1.5">
+                      <span className="text-base">📸</span>
+                      <h4 className="text-xs font-black text-white leading-tight">
+                        {lang === 'ar'
+                          ? 'كاميرا سيلفي 50MP وكولاج AI Remix'
+                          : '50MP Ultra-Wide Selfie Camera & AI Remix Collage'}
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-purple-200/80 leading-snug">
                       {lang === 'ar'
-                        ? 'كاميرا سيلفي 50MP وكولاج AI Remix'
-                        : '50MP Ultra-Wide Selfie Camera & AI Remix Collage'}
-                    </h4>
+                        ? 'تصوير بورتريه سينمائي فائق الدقة بالذكاء الاصطناعي'
+                        : 'AI portrait engine with instant smart composition'}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-purple-200/80 leading-snug">
-                    {lang === 'ar'
-                      ? 'تصوير بورتريه سينمائي فائق الدقة بالذكاء الاصطناعي'
-                      : 'AI portrait engine with instant smart composition'}
-                  </p>
-                </div>
+                </SpatialTiltCard>
 
                 {/* Badge 3: Ultra-Slim One-Piece Body */}
-                <div className="p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    <span className="text-base">⚡</span>
-                    <h4 className="text-xs font-black text-white leading-tight">
+                <SpatialTiltCard maxTilt={5} scaleOnHover={1.02} glowColor="rgba(56, 189, 248, 0.24)" className="rounded-2xl h-full">
+                  <div className="h-full p-3.5 rounded-2xl bg-white/5 dark:bg-[#130E26]/80 border border-purple-400/25 backdrop-blur-md shadow-sm hover:border-purple-400/60 transition-all group">
+                    <div className="flex items-center gap-2.5 mb-1.5">
+                      <span className="text-base">⚡</span>
+                      <h4 className="text-xs font-black text-white leading-tight">
+                        {lang === 'ar'
+                          ? 'هيكل انسيابي فائق النحافة'
+                          : 'Ultra-Slim One-Piece Body'}
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-purple-200/80 leading-snug">
                       {lang === 'ar'
-                        ? 'هيكل انسيابي فائق النحافة'
-                        : 'Ultra-Slim One-Piece Body'}
-                    </h4>
+                        ? 'ملمس ناعم بدون حواف حادة مع خفة وزن مذهلة'
+                        : 'One-piece sculpted glass with aerospace lightweight alloy'}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-purple-200/80 leading-snug">
-                    {lang === 'ar'
-                      ? 'ملمس ناعم بدون حواف حادة مع خفة وزن مذهلة'
-                      : 'One-piece sculpted glass with aerospace lightweight alloy'}
-                  </p>
-                </div>
+                </SpatialTiltCard>
               </div>
 
               {/* ===================================================================

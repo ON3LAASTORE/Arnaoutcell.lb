@@ -34,6 +34,8 @@ import {
   enforceFirestoreProductPayloadLimit,
   isFirestoreDocumentSizeError,
   sanitizeColorImagesForFirestore,
+  sanitizeMediaFilesForFirestore,
+  sanitizeProductAttachmentsForFirestore,
   sanitizeProductColorsForFirestore,
   sanitizeProductImagesForFirestore,
 } from '../utils/firestorePayloadHelpers';
@@ -325,6 +327,12 @@ export function mapFirestoreDocToProduct(
           .map((img: string) => resolveFullResolutionImageUrl(img.trim()))
           .filter(Boolean)
       : [],
+    ...(Array.isArray(data.mediaFiles)
+      ? { mediaFiles: sanitizeMediaFilesForFirestore(data.mediaFiles).mediaFiles }
+      : {}),
+    ...(Array.isArray(data.attachments)
+      ? { attachments: sanitizeProductAttachmentsForFirestore(data.attachments) }
+      : {}),
     videoUrl:
       typeof data.videoUrl === 'string' && data.videoUrl
         ? normalizeLocalAssetPath(data.videoUrl) || undefined
@@ -527,6 +535,13 @@ export function cleanProductForFirestore(product: Product): Record<string, unkno
       };
     });
   }
+
+  data.mediaFiles = Array.isArray(product.mediaFiles)
+    ? sanitizeMediaFilesForFirestore(product.mediaFiles).mediaFiles
+    : [];
+  data.attachments = Array.isArray(product.attachments)
+    ? sanitizeProductAttachmentsForFirestore(product.attachments)
+    : [];
 
   return data;
 }
@@ -1076,6 +1091,7 @@ export async function mapUploadedImageUrlToProductDocument(
     colorImages: patchResult.nextColorImages,
     colors: patchResult.nextColors,
     variants: patchResult.nextVariants,
+    mediaFiles: patchResult.nextMediaFiles,
   };
 
   storefrontCache.upsertProduct(updatedProduct, 'mutation');

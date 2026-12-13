@@ -8,6 +8,8 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
+import { ScrollReveal } from './animations/ScrollReveal';
+import { SpatialTiltCard } from './animations/SpatialTiltCard';
 
 export const ServiceSection: React.FC = () => {
   const { lang, setCurrentView } = useShop();
@@ -65,28 +67,31 @@ export const ServiceSection: React.FC = () => {
     <section className="py-16 md:py-24 bg-[#F5F8FC] dark:bg-[#070C16] border-b border-[#DCE5F0] dark:border-[#1E293B] relative transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-14">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#0F1B33] border border-[#BAE6FD] dark:border-[#1E3A5F] text-[#007AFF] dark:text-[#38BDF8] text-xs font-bold tracking-wider mb-3">
-            <CreditCard className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'خدمات المحفظة الرقمية والاتصالات' : 'DIGITAL WALLET & TELECOM SERVICES'}</span>
+        <ScrollReveal>
+          <div className="text-center max-w-3xl mx-auto mb-14">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#0F1B33] border border-[#BAE6FD] dark:border-[#1E3A5F] text-[#007AFF] dark:text-[#38BDF8] text-xs font-bold tracking-wider mb-3">
+              <CreditCard className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'خدمات المحفظة الرقمية والاتصالات' : 'DIGITAL WALLET & TELECOM SERVICES'}</span>
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
+              {lang === 'ar' ? 'كل ما تحتاجه في متجر واحد' : 'Your Complete Online Service Hub'}
+            </h2>
+            <p className="text-[#64748B] dark:text-slate-300 text-sm sm:text-base mt-2">
+              {lang === 'ar'
+                ? 'إلى جانب أحدث الإلكترونيات والتوصيل لجميع مناطق لبنان من مقرنا في الشوف، نوفر خدمات ويش موني والاتصالات.'
+                : 'Beyond electronics retail with delivery across all Lebanon from our Chouf hub, get Whish Money wallet support and Touch/Alfa telecom services.'}
+            </p>
           </div>
-          <h2 className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
-            {lang === 'ar' ? 'كل ما تحتاجه في متجر واحد' : 'Your Complete Online Service Hub'}
-          </h2>
-          <p className="text-[#64748B] dark:text-slate-300 text-sm sm:text-base mt-2">
-            {lang === 'ar'
-              ? 'إلى جانب أحدث الإلكترونيات والتوصيل لجميع مناطق لبنان من مقرنا في الشوف، نوفر خدمات ويش موني والاتصالات.'
-              : 'Beyond electronics retail with delivery across all Lebanon from our Chouf hub, get Whish Money wallet support and Touch/Alfa telecom services.'}
-          </p>
-        </div>
+        </ScrollReveal>
 
         {/* Service Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {services.map((svc) => (
-            <div
-              key={svc.id}
-              className="rounded-3xl p-6 sm:p-8 bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] transition-all duration-300 hover:shadow-[0_8px_24px_-4px_rgba(0,122,255,0.12)] shadow-xs flex flex-col justify-between"
-            >
+          {services.map((svc, svcIdx) => (
+            <ScrollReveal key={svc.id} index={svcIdx} className="h-full">
+              <SpatialTiltCard maxTilt={4} scaleOnHover={1.012} glowColor="rgba(0, 122, 255, 0.14)" className="rounded-3xl h-full">
+                <div
+                  className="h-full rounded-3xl p-6 sm:p-8 bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] transition-all duration-300 hover:shadow-[0_12px_32px_-6px_rgba(0,122,255,0.16)] shadow-xs flex flex-col justify-between"
+                >
               <div>
                 <div className="flex items-center justify-between mb-4">
                   <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border dark:bg-[#0F1B33] dark:border-[#1E3A5F] dark:text-[#38BDF8] ${svc.color}`}>
@@ -143,7 +148,9 @@ export const ServiceSection: React.FC = () => {
                   </a>
                 </div>
               </div>
-            </div>
+                </div>
+              </SpatialTiltCard>
+            </ScrollReveal>
           ))}
         </div>
 

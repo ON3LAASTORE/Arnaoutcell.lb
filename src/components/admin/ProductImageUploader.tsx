@@ -36,6 +36,16 @@ export interface ProductImageUploadMeta {
   storagePath?: string;
   source: 'firebase' | 'server' | 'base64';
   bucket?: string;
+  contentType?: string;
+  sizeBytes?: number;
+  uploadedAt?: string;
+}
+
+export interface ProductImageUploadBatchFailure {
+  file: File;
+  fileName: string;
+  message: string;
+  code?: string;
 }
 
 export interface ProductImageUploaderProps {
@@ -48,10 +58,12 @@ export interface ProductImageUploaderProps {
     result: DirectFirebaseUploadResult,
     meta: { setAsPrimary: boolean }
   ) => void | Promise<void>;
+  onUploadError?: (err: { fileName: string; message: string; code?: string }) => void;
   onUploadingChange?: (uploading: boolean) => void;
   productId?: string | null;
   maxSizeBytes?: number;
   uploadMode?: 'firebase' | 'server' | 'base64';
+  multiple?: boolean;
   title?: string;
   className?: string;
   resetAfterUpload?: boolean;
@@ -62,10 +74,12 @@ export interface ProductImageUploaderProps {
 export default function ProductImageUploader({
   onImageConverted,
   onFirebaseUploadComplete,
+  onUploadError,
   onUploadingChange,
   productId,
   maxSizeBytes = PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   uploadMode = 'server',
+  multiple = true,
   title,
   className = '',
   resetAfterUpload = false,
@@ -92,9 +106,17 @@ export default function ProductImageUploader({
   const [progressPercent, setProgressPercent] = useState<number>(0);
   const [bytesTransferred, setBytesTransferred] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(0);
+  const [batchProgress, setBatchProgress] = useState<{
+    currentIndex: number;
+    totalFiles: number;
+    succeededCount: number;
+    failedCount: number;
+  } | null>(null);
+  const [batchFailures, setBatchFailures] = useState<ProductImageUploadBatchFailure[]>([]);
 
   const objectPreviewRef = useRef<string | null>(null);
   const cancelTaskRef = useRef<(() => void) | null>(null);
+  const batchCancelRequestedRef = useRef<boolean>(false);
   const lastSelectedFileRef = useRef<File | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -106,11 +128,11 @@ export default function ProductImageUploader({
     title ||
     (uploadMode === 'server'
       ? isAr
-        ? 'رفع صورة المنتج إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
-        : 'Upload Product Image to Local Store Media (JPG, PNG, WebP)'
+        ? 'رفع صور المنتج إلى مخزن المتجر المحلي (JPG, PNG, WebP)'
+        : 'Upload Product Images to Local Store Media (JPG, PNG, WebP)'
       : isAr
-      ? 'رفع صورة المنتج (JPG, PNG, WebP)'
-      : 'Upload Product Image (JPG, PNG, WebP)');
+      ? 'رفع صور المنتج (JPG, PNG, WebP)'
+      : 'Upload Product Images (JPG, PNG, WebP)');
 
   const bucketName = getFirebaseStorageBucket();
   const maxSizeMbLabel = Math.max(1, Math.round(maxSizeBytes / (1024 * 1024)));
@@ -128,6 +150,7 @@ export default function ProductImageUploader({
 
   useEffect(() => {
     return () => {
+      batchCancelRequestedRef.current = true;
       cancelTaskRef.current?.();
       revokeActiveObjectUrl();
       if (copiedTimerRef.current !== null && typeof window !== 'undefined') {
@@ -144,27 +167,24 @@ export default function ProductImageUploader({
     cancelTaskRef.current = null;
   };
 
-  const executeUpload = async (
+  const uploadSingleFile = async (
     file: File,
-    overrideMode?: 'firebase' | 'server' | 'base64'
-  ) => {
-    const mode = overrideMode ?? uploadMode;
-    lastSelectedFileRef.current = file;
-
+    mode: 'firebase' | 'server' | 'base64',
+    promotePrimary: boolean
+  ): Promise<{
+    persistedUrl: string;
+    uploadedPath: string;
+    uploadedBucket: string;
+    resolvedSource: 'firebase' | 'server' | 'base64';
+  }> => {
     const validation = validateImageFile(file, maxSizeBytes);
     if (!validation.valid) {
-      setError(validation.error || 'Invalid file format or size.');
-      setErrorCode('storage/invalid-file');
-      setStage('error');
-      return;
+      throw new FirebaseStorageUploadError(
+        validation.error || 'Invalid file format or size.',
+        'storage/invalid-file'
+      );
     }
 
-    setError('');
-    setErrorCode('');
-    setUploadSuccess('');
-    setMappedUrl('');
-    setMappedStoragePath('');
-    setCopiedUrl(false);
     setFileName(file.name);
     setFileSizeLabel(formatFileSize(file.size));
     setTotalBytes(file.size);
@@ -180,119 +200,249 @@ export default function ProductImageUploader({
       setImagePreviewUrl(instantPreview);
     }
 
-    onUploadingChange?.(true);
+    let persistedUrl = '';
+    let uploadedPath = '';
+    let uploadedBucket = bucketName;
+    let resolvedSource: 'firebase' | 'server' | 'base64' = mode;
+    let resolvedContentType = file.type || 'image/jpeg';
+    let resolvedSizeBytes = file.size;
 
-    try {
-      let persistedUrl = '';
-      let uploadedPath = '';
-      let uploadedBucket = bucketName;
-      let resolvedSource: 'firebase' | 'server' | 'base64' = mode;
+    const runServerFallbackUpload = async () => {
+      resolvedSource = 'server';
+      setActiveTransferTarget('server');
+      setStage('uploading');
+      const initialProgress = computeUploadProgress(Math.round(file.size * 0.05), file.size);
+      setProgressPercent(Math.max(5, initialProgress.percent));
+      setBytesTransferred(initialProgress.bytesTransferred);
+      setTotalBytes(initialProgress.totalBytes);
 
-      const runServerFallbackUpload = async () => {
-        resolvedSource = 'server';
-        setActiveTransferTarget('server');
-        setStage('uploading');
-        const initialProgress = computeUploadProgress(Math.round(file.size * 0.05), file.size);
-        setProgressPercent(Math.max(5, initialProgress.percent));
-        setBytesTransferred(initialProgress.bytesTransferred);
-        setTotalBytes(initialProgress.totalBytes);
+      const uploaded = await uploadProductImageFile(file, {
+        onProgress: (ev) => {
+          setProgressPercent(ev.percent);
+          setBytesTransferred(ev.loaded);
+          setTotalBytes(ev.total);
+        },
+        onAbortReady: (abortFn) => {
+          cancelTaskRef.current = abortFn;
+        },
+      });
+      persistedUrl = uploaded.url;
+      uploadedPath = '';
+      uploadedBucket = '';
+      setStage('mapping');
+      setProgressPercent(100);
+      setBytesTransferred(file.size);
+    };
 
-        const uploaded = await uploadProductImageFile(file, {
-          onProgress: (ev) => {
-            setProgressPercent(ev.percent);
-            setBytesTransferred(ev.loaded);
-            setTotalBytes(ev.total);
-          },
-          onAbortReady: (abortFn) => {
-            cancelTaskRef.current = abortFn;
-          },
-        });
-        persistedUrl = uploaded.url;
-        uploadedPath = '';
-        uploadedBucket = '';
-        setStage('mapping');
-        setProgressPercent(100);
-        setBytesTransferred(file.size);
-      };
-
-      if (mode === 'firebase') {
-        const firebaseBucketReady = await isFirebaseStorageBucketAvailable();
-        if (!firebaseBucketReady) {
-          await runServerFallbackUpload();
-        } else {
-          try {
-            setActiveTransferTarget('firebase');
-            const firebaseResult = await uploadProductImageToFirebaseStorage({
-              file,
-              productId,
-              maxSizeBytes,
-              onProgress: (ev) => {
-                setStage(ev.stage);
-                setProgressPercent(ev.percent);
-                setBytesTransferred(ev.bytesTransferred);
-                setTotalBytes(ev.totalBytes);
-                setMappedStoragePath(ev.storagePath);
-              },
-              onTaskCreated: (cancelFn) => {
-                cancelTaskRef.current = cancelFn;
-              },
-            });
-
-            persistedUrl = firebaseResult.downloadUrl;
-            uploadedPath = firebaseResult.storagePath;
-            uploadedBucket = firebaseResult.bucket;
-            setStage('mapping');
-            setProgressPercent(100);
-
-            if (onFirebaseUploadComplete) {
-              await onFirebaseUploadComplete(firebaseResult, { setAsPrimary });
-            }
-          } catch (firebaseErr) {
-            if (shouldFallbackToStoreServerUpload(firebaseErr)) {
-              await runServerFallbackUpload();
-            } else {
-              throw firebaseErr;
-            }
-          }
-        }
-      } else if (mode === 'server') {
+    if (mode === 'firebase') {
+      const firebaseBucketReady = await isFirebaseStorageBucketAvailable();
+      if (!firebaseBucketReady) {
         await runServerFallbackUpload();
       } else {
-        setActiveTransferTarget('base64');
-        setStage('uploading');
-        setProgressPercent(50);
-        persistedUrl = await optimizeUploadedImage(file, {
-          maxDimension: 1400,
-          maxDataUrlLength: 180_000,
-          initialQuality: 0.85,
-          preserveOriginal: false,
+        try {
+          setActiveTransferTarget('firebase');
+          const firebaseResult = await uploadProductImageToFirebaseStorage({
+            file,
+            productId,
+            maxSizeBytes,
+            onProgress: (ev) => {
+              setStage(ev.stage);
+              setProgressPercent(ev.percent);
+              setBytesTransferred(ev.bytesTransferred);
+              setTotalBytes(ev.totalBytes);
+              setMappedStoragePath(ev.storagePath);
+            },
+            onTaskCreated: (cancelFn) => {
+              cancelTaskRef.current = cancelFn;
+            },
+          });
+
+          persistedUrl = firebaseResult.downloadUrl;
+          uploadedPath = firebaseResult.storagePath;
+          uploadedBucket = firebaseResult.bucket;
+          resolvedContentType = firebaseResult.contentType || resolvedContentType;
+          resolvedSizeBytes = firebaseResult.sizeBytes || resolvedSizeBytes;
+          setStage('mapping');
+          setProgressPercent(100);
+
+          if (onFirebaseUploadComplete) {
+            await onFirebaseUploadComplete(firebaseResult, { setAsPrimary: promotePrimary });
+          }
+        } catch (firebaseErr) {
+          if (shouldFallbackToStoreServerUpload(firebaseErr)) {
+            await runServerFallbackUpload();
+          } else {
+            throw firebaseErr;
+          }
+        }
+      }
+    } else if (mode === 'server') {
+      await runServerFallbackUpload();
+    } else {
+      setActiveTransferTarget('base64');
+      setStage('uploading');
+      setProgressPercent(50);
+      persistedUrl = await optimizeUploadedImage(file, {
+        maxDimension: 1400,
+        maxDataUrlLength: 180_000,
+        initialQuality: 0.85,
+        preserveOriginal: false,
+      });
+      resolvedContentType = 'image/webp';
+      setStage('mapping');
+      setProgressPercent(100);
+      setBytesTransferred(file.size);
+    }
+
+    if (onImageConverted) {
+      await onImageConverted(persistedUrl, file.name, {
+        setAsPrimary: promotePrimary,
+        storagePath: uploadedPath || undefined,
+        source: resolvedSource,
+        bucket: uploadedBucket || undefined,
+        contentType: resolvedContentType,
+        sizeBytes: resolvedSizeBytes,
+        uploadedAt: new Date().toISOString(),
+      });
+    }
+
+    revokeActiveObjectUrl();
+    return { persistedUrl, uploadedPath, uploadedBucket, resolvedSource };
+  };
+
+  const executeBatchUpload = async (
+    rawFiles: File[],
+    overrideMode?: 'firebase' | 'server' | 'base64'
+  ) => {
+    const files = rawFiles.filter(Boolean);
+    if (files.length === 0) return;
+
+    const mode = overrideMode ?? uploadMode;
+    lastSelectedFileRef.current = files[0];
+    batchCancelRequestedRef.current = false;
+
+    setError('');
+    setErrorCode('');
+    setUploadSuccess('');
+    setMappedUrl('');
+    setMappedStoragePath('');
+    setCopiedUrl(false);
+    setBatchFailures([]);
+    onUploadingChange?.(true);
+
+    const successes: Array<{
+      fileName: string;
+      persistedUrl: string;
+      uploadedPath: string;
+      resolvedSource: 'firebase' | 'server' | 'base64';
+    }> = [];
+    const failures: ProductImageUploadBatchFailure[] = [];
+    let wasCanceled = false;
+
+    try {
+      for (let i = 0; i < files.length; i += 1) {
+        if (batchCancelRequestedRef.current) {
+          wasCanceled = true;
+          break;
+        }
+        const file = files[i];
+        lastSelectedFileRef.current = file;
+        setBatchProgress({
+          currentIndex: i + 1,
+          totalFiles: files.length,
+          succeededCount: successes.length,
+          failedCount: failures.length,
         });
-        setStage('mapping');
-        setProgressPercent(100);
-        setBytesTransferred(file.size);
+
+        try {
+          const outcome = await uploadSingleFile(file, mode, setAsPrimary && i === 0);
+          successes.push({
+            fileName: file.name,
+            persistedUrl: outcome.persistedUrl,
+            uploadedPath: outcome.uploadedPath,
+            resolvedSource: outcome.resolvedSource,
+          });
+        } catch (err) {
+          revokeActiveObjectUrl();
+          const code =
+            err instanceof FirebaseStorageUploadError
+              ? err.code || ''
+              : err && typeof err === 'object' && 'code' in err
+              ? String((err as { code?: unknown }).code || '')
+              : '';
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Failed to upload product image. Please try another JPG, PNG, or WebP file.';
+
+          if (code === 'storage/canceled' || batchCancelRequestedRef.current) {
+            wasCanceled = true;
+            setErrorCode(code || 'storage/canceled');
+            break;
+          }
+
+          console.warn(`Product image upload warning (${file.name}):`, err);
+          failures.push({ file, fileName: file.name, message, code });
+          onUploadError?.({ fileName: file.name, message, code });
+        } finally {
+          cancelTaskRef.current = null;
+        }
       }
 
-      if (onImageConverted) {
-        await onImageConverted(persistedUrl, file.name, {
-          setAsPrimary,
-          storagePath: uploadedPath || undefined,
-          source: resolvedSource,
-          bucket: uploadedBucket || undefined,
-        });
+      if (wasCanceled) {
+        setStage('canceled');
+        setError(
+          successes.length > 0
+            ? isAr
+              ? `تم رفع ${successes.length} ملف قبل إلغاء الباقي.`
+              : `Uploaded ${successes.length} file(s); remaining uploads were canceled.`
+            : isAr
+            ? 'تم إلغاء رفع الصورة قبل اكتماله.'
+            : 'Image upload was canceled.'
+        );
+        setImagePreviewUrl('');
+        resetProgressIndicators();
+        return;
       }
 
-      revokeActiveObjectUrl();
+      if (failures.length > 0) {
+        setBatchFailures(failures);
+        setStage('error');
+        setErrorCode(failures[0].code || '');
+        if (successes.length > 0) {
+          setError(
+            isAr
+              ? `تم رفع ${successes.length} من أصل ${files.length} ملف بنجاح، وفشل رفع ${failures.length} ملف:`
+              : `Partial upload: ${successes.length} of ${files.length} file(s) succeeded, ${failures.length} failed:`
+          );
+          const lastOk = successes[successes.length - 1];
+          setMappedUrl(lastOk.persistedUrl);
+          setMappedStoragePath(lastOk.uploadedPath);
+        } else {
+          setError(failures[0].message);
+          setImagePreviewUrl('');
+          resetProgressIndicators();
+        }
+        return;
+      }
+
+      // All succeeded
+      const lastOutcome = successes[successes.length - 1];
       setStage('success');
-      setMappedUrl(persistedUrl);
-      setMappedStoragePath(uploadedPath);
+      setMappedUrl(lastOutcome.persistedUrl);
+      setMappedStoragePath(lastOutcome.uploadedPath);
       setUploadSuccess(
-        resolvedSource === 'firebase'
+        successes.length > 1
           ? isAr
-            ? `تم رفع "${file.name}" إلى Firebase Storage وربط الرابط ببيانات المنتج.`
-            : `Uploaded "${file.name}" to Firebase Storage and mapped public URL to product.`
+            ? `تم رفع ${successes.length} صور بنجاح وربطها بمعرض المنتج.`
+            : `Uploaded ${successes.length} photos and mapped them to product gallery.`
+          : lastOutcome.resolvedSource === 'firebase'
+          ? isAr
+            ? `تم رفع "${lastOutcome.fileName}" إلى Firebase Storage وربط الرابط ببيانات المنتج.`
+            : `Uploaded "${lastOutcome.fileName}" to Firebase Storage and mapped public URL to product.`
           : isAr
-          ? `تم رفع "${file.name}" وإضافته إلى معرض المنتج.`
-          : `Uploaded "${file.name}" and attached to product gallery.`
+          ? `تم رفع "${lastOutcome.fileName}" وإضافته إلى معرض المنتج.`
+          : `Uploaded "${lastOutcome.fileName}" and attached to product gallery.`
       );
 
       if (resetAfterUpload) {
@@ -300,43 +450,20 @@ export default function ProductImageUploader({
         setFileName('');
         setFileSizeLabel('');
       } else {
-        setImagePreviewUrl(persistedUrl);
+        setImagePreviewUrl(lastOutcome.persistedUrl);
       }
-    } catch (err) {
-      revokeActiveObjectUrl();
-      const code =
-        err instanceof FirebaseStorageUploadError
-          ? err.code || ''
-          : err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Failed to upload product image. Please try another JPG, PNG, or WebP file.';
-
-      if (code === 'storage/canceled') {
-        setStage('canceled');
-        setError(isAr ? 'تم إلغاء رفع الصورة قبل اكتماله.' : 'Image upload was canceled.');
-      } else {
-        console.warn('Product image upload warning:', err);
-        setStage('error');
-        setError(message);
-      }
-      setErrorCode(code);
-      setImagePreviewUrl('');
-      resetProgressIndicators();
     } finally {
       cancelTaskRef.current = null;
+      setBatchProgress(null);
       onUploadingChange?.(false);
     }
   };
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
-    await executeUpload(file);
+    if (selectedFiles.length === 0) return;
+    await executeBatchUpload(multiple ? selectedFiles : selectedFiles.slice(0, 1));
   };
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
@@ -344,12 +471,13 @@ export default function ProductImageUploader({
     e.stopPropagation();
     setIsDragging(false);
     if (isUploading) return;
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    await executeUpload(file);
+    const droppedFiles = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    if (droppedFiles.length === 0) return;
+    await executeBatchUpload(multiple ? droppedFiles : droppedFiles.slice(0, 1));
   };
 
   const handleCancelUpload = () => {
+    batchCancelRequestedRef.current = true;
     cancelTaskRef.current?.();
   };
 
@@ -377,6 +505,7 @@ export default function ProductImageUploader({
     setFileSizeLabel('');
     setError('');
     setErrorCode('');
+    setBatchFailures([]);
     setUploadSuccess('');
     setMappedUrl('');
     setMappedStoragePath('');
@@ -384,30 +513,48 @@ export default function ProductImageUploader({
     resetProgressIndicators();
   };
 
+  const queuePrefix =
+    batchProgress && batchProgress.totalFiles > 1
+      ? `[${batchProgress.currentIndex}/${batchProgress.totalFiles}] `
+      : '';
+
   const stageLabel = (() => {
     switch (stage) {
       case 'preparing':
-        return isAr ? 'جارٍ تحضير الصورة للرفع...' : 'Preparing image for upload...';
+        return queuePrefix + (isAr ? 'جارٍ تحضير الصورة للرفع...' : 'Preparing image for upload...');
       case 'uploading':
-        return activeTransferTarget === 'firebase'
-          ? isAr
-            ? 'جارٍ الرفع إلى Firebase Storage...'
-            : 'Transferring to Firebase Storage...'
-          : activeTransferTarget === 'server'
-          ? isAr
-            ? 'جارٍ رفع الصورة إلى خادم المتجر...'
-            : 'Uploading image to Store Server...'
-          : isAr
-          ? 'جارٍ ضغط وتجهيز الصورة...'
-          : 'Optimizing product photo...';
+        return (
+          queuePrefix +
+          (activeTransferTarget === 'firebase'
+            ? isAr
+              ? 'جارٍ الرفع إلى Firebase Storage...'
+              : 'Transferring to Firebase Storage...'
+            : activeTransferTarget === 'server'
+            ? isAr
+              ? 'جارٍ رفع الصورة إلى خادم المتجر...'
+              : 'Uploading image to Store Server...'
+            : isAr
+            ? 'جارٍ ضغط وتجهيز الصورة...'
+            : 'Optimizing product photo...')
+        );
       case 'mapping':
-        return isAr
-          ? 'جارٍ ربط الرابط العام بمستند المنتج...'
-          : 'Mapping public URL to product gallery...';
+        return (
+          queuePrefix +
+          (isAr
+            ? 'جارٍ ربط الرابط العام بمستند المنتج...'
+            : 'Mapping public URL to product gallery...')
+        );
       default:
         return '';
     }
   })();
+
+  const retryFiles =
+    batchFailures.length > 0
+      ? batchFailures.map((f) => f.file)
+      : lastSelectedFileRef.current
+      ? [lastSelectedFileRef.current]
+      : [];
 
   return (
     <div
@@ -469,7 +616,11 @@ export default function ProductImageUploader({
           </div>
           <div className="min-w-0 text-xs">
             <p className="font-semibold text-[#172033] dark:text-slate-100 truncate">
-              {isAr
+              {multiple
+                ? isAr
+                  ? 'اسحب صورة أو أكثر هنا أو اختر من جهازك'
+                  : 'Drag and drop one or more product photos, or browse from device'
+                : isAr
                 ? 'اسحب صورة المنتج هنا أو اختر ملفاً'
                 : 'Drag and drop a product photo, or browse from device'}
             </p>
@@ -484,6 +635,7 @@ export default function ProductImageUploader({
             ref={fileInputRef}
             id={`product-uploader-input-${productId || 'draft'}`}
             type="file"
+            multiple={multiple}
             data-testid="product-image-file-input"
             accept="image/png, image/jpeg, image/jpg, image/webp,.png,.jpg,.jpeg,.webp"
             disabled={isUploading}
@@ -498,7 +650,15 @@ export default function ProductImageUploader({
             className="px-4 py-2 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] focus-visible:ring-offset-2"
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            <span>{isAr ? 'اختر صورة' : 'Choose Image'}</span>
+            <span>
+              {multiple
+                ? isAr
+                  ? 'اختر صور'
+                  : 'Choose Images'
+                : isAr
+                ? 'اختر صورة'
+                : 'Choose Image'}
+            </span>
           </button>
         </div>
       </div>
@@ -576,7 +736,7 @@ export default function ProductImageUploader({
         </div>
       )}
 
-      {/* Error & Actionable Recovery */}
+      {/* Error & Partial Multi-File Recovery */}
       {!isUploading && error && (
         <div
           role="alert"
@@ -585,8 +745,17 @@ export default function ProductImageUploader({
         >
           <div className="flex items-start gap-2 text-xs text-[#DC2626] dark:text-red-400 font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
+            <div className="space-y-1 flex-1 min-w-0">
               <p>{error}</p>
+              {batchFailures.length > 0 && (
+                <ul className="space-y-0.5 text-[11px] font-normal text-[#991B1B] dark:text-red-300">
+                  {batchFailures.map((fail, idx) => (
+                    <li key={`${fail.fileName}-${idx}`} className="truncate">
+                      <span className="font-mono font-bold">{fail.fileName}</span>: {fail.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {errorCode && (
                 <p className="text-[11px] font-mono text-[#991B1B] dark:text-red-300/80">
                   Code: {errorCode}
@@ -595,31 +764,43 @@ export default function ProductImageUploader({
             </div>
           </div>
 
-          {lastSelectedFileRef.current && (
+          {retryFiles.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 data-testid="retry-firebase-upload-btn"
-                onClick={() =>
-                  lastSelectedFileRef.current && void executeUpload(lastSelectedFileRef.current, uploadMode)
-                }
+                onClick={() => void executeBatchUpload(retryFiles, uploadMode)}
                 className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-100/60 border border-red-200 text-xs font-bold text-[#DC2626] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{isAr ? 'إعادة المحاولة' : 'Retry Upload'}</span>
+                <span>
+                  {retryFiles.length > 1
+                    ? isAr
+                      ? `إعادة المحاولة (${retryFiles.length})`
+                      : `Retry Failed (${retryFiles.length})`
+                    : isAr
+                    ? 'إعادة المحاولة'
+                    : 'Retry Upload'}
+                </span>
               </button>
 
               {uploadMode === 'firebase' && (
                 <button
                   type="button"
                   data-testid="fallback-server-upload-btn"
-                  onClick={() =>
-                    lastSelectedFileRef.current && void executeUpload(lastSelectedFileRef.current, 'server')
-                  }
+                  onClick={() => void executeBatchUpload(retryFiles, 'server')}
                   className="px-3 py-1.5 rounded-lg bg-white hover:bg-[#EAF3FF] border border-[#DCE5F0] text-xs font-bold text-[#007AFF] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Server className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'الرفع عبر خادم المتجر' : 'Upload via Store Server'}</span>
+                  <span>
+                    {retryFiles.length > 1
+                      ? isAr
+                        ? 'رفع الملفات المتبقية عبر خادم المتجر'
+                        : 'Upload Failed via Store Server'
+                      : isAr
+                      ? 'الرفع عبر خادم المتجر'
+                      : 'Upload via Store Server'}
+                  </span>
                 </button>
               )}
             </div>

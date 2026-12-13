@@ -21,6 +21,7 @@ import {
   CHOUF_STORE_DATA,
   buildLocationShareData,
 } from '../utils/storeLocatorHelpers';
+import { ScrollReveal } from './animations/ScrollReveal';
 
 export const StoreLocatorSection: React.FC = () => {
   const { lang, storeSettings } = useShop();
@@ -64,39 +65,41 @@ export const StoreLocatorSection: React.FC = () => {
         {/* =========================================================================
             1. SECTION HEADER
         ========================================================================== */}
-        <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16 space-y-3">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#007AFF]/10 dark:bg-[#007AFF]/20 text-[#007AFF] dark:text-[#38BDF8] text-xs font-black tracking-wider uppercase border border-[#007AFF]/20">
-            <Globe className="w-3.5 h-3.5 text-[#007AFF]" />
-            <span>{isArabic ? 'متجر إلكتروني — مقره الشوف' : 'ONLINE TECH STORE — BASED IN CHOUF'}</span>
+        <ScrollReveal>
+          <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16 space-y-3">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#007AFF]/10 dark:bg-[#007AFF]/20 text-[#007AFF] dark:text-[#38BDF8] text-xs font-black tracking-wider uppercase border border-[#007AFF]/20">
+              <Globe className="w-3.5 h-3.5 text-[#007AFF]" />
+              <span>{isArabic ? 'متجر إلكتروني — مقره الشوف' : 'ONLINE TECH STORE — BASED IN CHOUF'}</span>
+            </div>
+
+            <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black text-[#172033] dark:text-white tracking-tight">
+              {isArabic ? (
+                <>
+                  <span className="text-[#007AFF]">{storeSettings.storeNameAr || 'متجر ON ALAA'}</span> — التوصيل متاح لجميع مناطق لبنان
+                </>
+              ) : (
+                <>
+                  <span className="text-[#007AFF]">{storeSettings.storeName || 'ON ALAA STORE'}</span> — Delivery Available to All Lebanon
+                </>
+              )}
+            </h2>
+
+            <p className="text-xs sm:text-sm md:text-base text-[#64748B] dark:text-slate-400 leading-relaxed font-normal">
+              {isArabic
+                ? 'متجر إلكتروني متخصص بأحدث الهواتف الذكية والإلكترونيات مقره الشوف، مع خدمة شحن سريع وآمن ومباشر لكافة الأراضي اللبنانية وكفالة رسمية معتمدة.'
+                : 'Specialized online electronics and smartphone store based in Chouf, offering fast, insured door-to-door delivery across all Lebanon with official warranty.'}
+            </p>
+
+            {/* Dynamic Real-time Open/Closed Status Pill */}
+            <div className="pt-2 flex justify-center">
+              <StoreStatusBadge
+                schedule={storeSettings.openingSchedule}
+                isArabic={isArabic}
+                variant="pill"
+              />
+            </div>
           </div>
-
-          <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black text-[#172033] dark:text-white tracking-tight">
-            {isArabic ? (
-              <>
-                <span className="text-[#007AFF]">{storeSettings.storeNameAr || 'متجر ON ALAA'}</span> — التوصيل متاح لجميع مناطق لبنان
-              </>
-            ) : (
-              <>
-                <span className="text-[#007AFF]">{storeSettings.storeName || 'ON ALAA STORE'}</span> — Delivery Available to All Lebanon
-              </>
-            )}
-          </h2>
-
-          <p className="text-xs sm:text-sm md:text-base text-[#64748B] dark:text-slate-400 leading-relaxed font-normal">
-            {isArabic
-              ? 'متجر إلكتروني متخصص بأحدث الهواتف الذكية والإلكترونيات مقره الشوف، مع خدمة شحن سريع وآمن ومباشر لكافة الأراضي اللبنانية وكفالة رسمية معتمدة.'
-              : 'Specialized online electronics and smartphone store based in Chouf, offering fast, insured door-to-door delivery across all Lebanon with official warranty.'}
-          </p>
-
-          {/* Dynamic Real-time Open/Closed Status Pill */}
-          <div className="pt-2 flex justify-center">
-            <StoreStatusBadge
-              schedule={storeSettings.openingSchedule}
-              isArabic={isArabic}
-              variant="pill"
-            />
-          </div>
-        </div>
+        </ScrollReveal>
 
         {/* =========================================================================
             2. TWO-COLUMN RESPONSIVE LAYOUT

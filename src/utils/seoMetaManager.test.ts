@@ -15,6 +15,7 @@ import {
   buildRouteSeoMetadata,
   parseDynamicNavigationLocation,
 } from './seoMetaHelpers';
+import { injectRouteSeoIntoHtml } from './seoHtmlInjector';
 import {
   INITIAL_BRANDS,
   INITIAL_CATEGORIES,
@@ -365,3 +366,97 @@ test('syncDynamicNavigationHistory pushes clean URLs and protects security reset
   assert.equal(skipped, null);
   assert.equal(calls.length, 1);
 });
+
+test('SeoMetaManager & injectRouteSeoIntoHtml manage custom ON ALAA STORE OpenGraph and Twitter Card tags cleanly without duplicates', () => {
+  const mock = createMockDocument();
+  const manager = createSeoMetaManager({
+    targetDocument: mock.doc,
+    defaultOrigin: 'https://onalaastore.com',
+    defaultStoreName: 'ON ALAA STORE',
+  });
+
+  manager.updateForRoute({
+    currentView: 'home',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeSettings: INITIAL_STORE_SETTINGS,
+  });
+
+  assert.equal(
+    mock.getMetaContent('property', 'og:image'),
+    'https://onalaastore.com/images/on-alaa-store-catalog-og.jpg'
+  );
+  assert.equal(mock.getMetaContent('property', 'og:locale:alternate'), 'ar_LB');
+  assert.equal(
+    mock.getMetaContent('property', 'og:see_also'),
+    'https://www.instagram.com/onalaastore.lb/'
+  );
+  assert.equal(mock.getMetaContent('property', 'business:contact_data:locality'), 'Chouf');
+  assert.equal(mock.getMetaContent('property', 'business:contact_data:phone_number'), '+96170773067');
+  assert.equal(mock.getMetaContent('name', 'twitter:site'), '@ONAlAAStore');
+  assert.equal(mock.getMetaContent('name', 'twitter:creator'), '@ONAlAAStore');
+  assert.equal(mock.getMetaContent('name', 'twitter:url'), 'https://onalaastore.com/');
+  assert.equal(mock.getMetaContent('name', 'twitter:label1'), 'Featured Brands');
+  assert.equal(mock.getMetaContent('name', 'twitter:label2'), 'Catalog & Delivery');
+
+  // Navigating to checkout cleans up catalog Twitter labels and business contact metadata
+  manager.updateForRoute({
+    currentView: 'checkout',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeSettings: INITIAL_STORE_SETTINGS,
+  });
+  assert.equal(mock.getMetaContent('name', 'twitter:label1'), null);
+  assert.equal(mock.getMetaContent('name', 'twitter:data1'), null);
+  assert.equal(mock.getMetaContent('property', 'business:contact_data:locality'), null);
+  assert.equal(mock.getMetaContent('property', 'og:see_also'), null);
+
+  // Returning to brand filter injects tailored Twitter & OG metadata without duplicates
+  manager.updateForRoute({
+    currentView: 'products',
+    selectedBrandName: 'Apple',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeSettings: INITIAL_STORE_SETTINGS,
+  });
+  assert.equal(mock.getMetaContent('name', 'twitter:label1'), 'Authorized Brand');
+  assert.ok(mock.getMetaContent('name', 'twitter:data1')?.includes('Apple'));
+  assert.equal(mock.countMetaTags('name', 'twitter:site'), 1);
+  assert.equal(mock.countMetaTags('name', 'twitter:label1'), 1);
+
+  // Verify SSR HTML injection emits every custom OpenGraph & Twitter tag cleanly with zero duplicates
+  const homeSeo = buildRouteSeoMetadata({
+    currentView: 'home',
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    brands: INITIAL_BRANDS,
+    lang: 'en',
+    storeName: 'ON ALAA STORE',
+    logoUrl: '/on-alaa-store-profile.png',
+    origin: 'https://onalaastore.com',
+  });
+  const baseHtml = `<!doctype html><html lang="en" dir="ltr"><head><title>Init</title><meta property="og:title" content="Init" /><meta name="twitter:site" content="@old" /></head><body></body></html>`;
+  const ssrHtml = injectRouteSeoIntoHtml(
+    baseHtml,
+    homeSeo,
+    { '@context': 'https://schema.org', '@graph': [] },
+    'ON ALAA STORE',
+    'en'
+  );
+  assert.match(ssrHtml, /<meta name="twitter:site" content="@ONAlAAStore" \/>/);
+  assert.match(ssrHtml, /<meta name="twitter:creator" content="@ONAlAAStore" \/>/);
+  assert.match(ssrHtml, /<meta name="twitter:url" content="https:\/\/onalaastore\.com\/" \/>/);
+  assert.match(ssrHtml, /<meta name="twitter:label1" content="Featured Brands" \/>/);
+  assert.match(ssrHtml, /<meta property="og:locale:alternate" content="ar_LB" \/>/);
+  assert.match(ssrHtml, /<meta property="og:see_also" content="https:\/\/www\.instagram\.com\/onalaastore\.lb\/" \/>/);
+  assert.match(ssrHtml, /<meta property="business:contact_data:locality" content="Chouf" \/>/);
+  assert.equal((ssrHtml.match(/name="twitter:site"/g) || []).length, 1);
+  assert.equal((ssrHtml.match(/property="og:title"/g) || []).length, 1);
+});
+

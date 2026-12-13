@@ -24,7 +24,7 @@ import { resolveStoreLogoUrl } from './storeSettingsHelpers';
 export const SEO_STRUCTURED_DATA_SCRIPT_ID = 'schema-structured-data';
 export const DEFAULT_STORE_ORIGIN = 'https://onalaastore.com';
 export const DEFAULT_STORE_NAME = 'ON ALAA STORE';
-export const DEFAULT_STORE_LOGO = '/on-alaa-store-profile.png';
+export const DEFAULT_STORE_LOGO = '/images/on-alaa-store-catalog-og.jpg';
 export const SEO_TITLE_MAX_LENGTH = 68;
 export const SEO_DESCRIPTION_MIN_LENGTH = 120;
 export const SEO_DESCRIPTION_MAX_LENGTH = 160;
@@ -157,6 +157,13 @@ const PRODUCT_OG_PROPERTY_KEYS = [
   'product:category',
   'product:condition',
   'product:retailer_item_id',
+] as const;
+
+const BUSINESS_CONTACT_OG_KEYS = [
+  'business:contact_data:locality',
+  'business:contact_data:region',
+  'business:contact_data:country_name',
+  'business:contact_data:phone_number',
 ] as const;
 
 /**
@@ -439,9 +446,14 @@ export class SeoMetaManager {
       this.setMetaTag(doc, 'name', 'robots', normalizedMeta.robots);
       this.setMetaTag(doc, 'name', 'description', normalizedMeta.metaDescription);
 
+      const primaryLocale = normalizedMeta.ogLocale || (lang === 'ar' ? 'ar_LB' : 'en_US');
+      const alternateLocale =
+        normalizedMeta.ogAlternateLocale || (primaryLocale === 'ar_LB' ? 'en_US' : 'ar_LB');
+
       this.setMetaTag(doc, 'property', 'og:title', normalizedMeta.pageTitle);
       this.setMetaTag(doc, 'property', 'og:description', normalizedMeta.metaDescription);
-      this.setMetaTag(doc, 'property', 'og:locale', lang === 'ar' ? 'ar_LB' : 'en_US');
+      this.setMetaTag(doc, 'property', 'og:locale', primaryLocale);
+      this.setMetaTag(doc, 'property', 'og:locale:alternate', alternateLocale);
       this.setMetaTag(doc, 'property', 'og:type', normalizedMeta.ogType);
       this.setMetaTag(doc, 'property', 'og:url', normalizedMeta.canonicalUrl);
       this.setMetaTag(doc, 'property', 'og:image', normalizedMeta.ogImage);
@@ -468,11 +480,77 @@ export class SeoMetaManager {
         this.removeMetaTag(doc, 'property', 'og:image:height');
       }
 
-      this.setMetaTag(doc, 'name', 'twitter:card', 'summary_large_image');
+      if (normalizedMeta.ogSeeAlso) {
+        this.setMetaTag(doc, 'property', 'og:see_also', normalizedMeta.ogSeeAlso);
+      } else {
+        this.removeMetaTag(doc, 'property', 'og:see_also');
+      }
+
+      if (normalizedMeta.businessContact) {
+        this.setMetaTag(
+          doc,
+          'property',
+          'business:contact_data:locality',
+          normalizedMeta.businessContact.locality
+        );
+        this.setMetaTag(
+          doc,
+          'property',
+          'business:contact_data:region',
+          normalizedMeta.businessContact.region
+        );
+        this.setMetaTag(
+          doc,
+          'property',
+          'business:contact_data:country_name',
+          normalizedMeta.businessContact.countryName
+        );
+        this.setMetaTag(
+          doc,
+          'property',
+          'business:contact_data:phone_number',
+          normalizedMeta.businessContact.phoneNumber
+        );
+      } else {
+        for (const key of BUSINESS_CONTACT_OG_KEYS) {
+          this.removeMetaTag(doc, 'property', key);
+        }
+      }
+
+      this.setMetaTag(
+        doc,
+        'name',
+        'twitter:card',
+        normalizedMeta.twitterCard || 'summary_large_image'
+      );
+      this.setMetaTag(doc, 'name', 'twitter:site', normalizedMeta.twitterSite || '@ONAlAAStore');
+      this.setMetaTag(
+        doc,
+        'name',
+        'twitter:creator',
+        normalizedMeta.twitterCreator || '@ONAlAAStore'
+      );
+      this.setMetaTag(doc, 'name', 'twitter:url', normalizedMeta.canonicalUrl);
       this.setMetaTag(doc, 'name', 'twitter:title', normalizedMeta.pageTitle);
       this.setMetaTag(doc, 'name', 'twitter:description', normalizedMeta.metaDescription);
       this.setMetaTag(doc, 'name', 'twitter:image', normalizedMeta.ogImage);
       this.setMetaTag(doc, 'name', 'twitter:image:alt', normalizedMeta.ogImageAlt);
+
+      if (normalizedMeta.twitterLabels?.[0]) {
+        this.setMetaTag(doc, 'name', 'twitter:label1', normalizedMeta.twitterLabels[0].label);
+        this.setMetaTag(doc, 'name', 'twitter:data1', normalizedMeta.twitterLabels[0].data);
+      } else {
+        this.removeMetaTag(doc, 'name', 'twitter:label1');
+        this.removeMetaTag(doc, 'name', 'twitter:data1');
+      }
+
+      if (normalizedMeta.twitterLabels?.[1]) {
+        this.setMetaTag(doc, 'name', 'twitter:label2', normalizedMeta.twitterLabels[1].label);
+        this.setMetaTag(doc, 'name', 'twitter:data2', normalizedMeta.twitterLabels[1].data);
+      } else {
+        this.removeMetaTag(doc, 'name', 'twitter:label2');
+        this.removeMetaTag(doc, 'name', 'twitter:data2');
+      }
 
       if (normalizedMeta.ogType === 'product' && normalizedMeta.productMeta) {
         const pm = normalizedMeta.productMeta;

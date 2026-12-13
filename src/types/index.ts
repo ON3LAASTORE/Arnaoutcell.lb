@@ -87,6 +87,36 @@ export interface ProductColorOption {
 
 export type ProductColorEntry = string | ProductColorOption;
 
+export type ProductMediaRole = 'main' | 'gallery' | 'color' | 'attachment';
+
+export interface ProductMediaFile {
+  id: string;
+  url: string;
+  storagePath: string;
+  fileName: string;
+  contentType?: string;
+  sizeBytes?: number;
+  bucket?: string;
+  role: ProductMediaRole;
+  colorName?: string;
+  order: number;
+  uploadedAt: string;
+  source?: 'firebase' | 'server' | 'base64' | 'local';
+}
+
+export interface ProductAttachment {
+  id: string;
+  name: string;
+  url: string;
+  storagePath: string;
+  contentType?: string;
+  sizeBytes?: number;
+  bucket?: string;
+  order: number;
+  uploadedAt: string;
+  source?: 'firebase' | 'server' | 'local';
+}
+
 export interface ProductSpec {
   group?: string; // e.g. "Performance", "Display", "Battery"
   label: string;
@@ -117,6 +147,8 @@ export interface Product {
   stock: number;
   lowStockThreshold?: number;
   images: string[];
+  mediaFiles?: ProductMediaFile[];
+  attachments?: ProductAttachment[];
   videoUrl?: string;
   description: string;
   descriptionAr?: string;

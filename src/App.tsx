@@ -13,6 +13,7 @@ import { getDirectionTransitionClass } from './utils/languageToggleHelpers';
 import { recordStorefrontTrafficEvent } from './services/trafficAnalyticsService';
 import { PermissionDeniedModal } from './components/PermissionDeniedModal';
 import { resolveSnowfallThemeColor } from './utils/snowfallHelpers';
+import { PageTransitionShell } from './components/animations/PageTransitionShell';
 
 const EmptyOverlayFallback: React.FC = () => null;
 const EmptyScrollLinesFallback: React.FC<{
@@ -24,6 +25,10 @@ const EmptySnowfallFallback: React.FC<{
   color?: string;
   speed?: number;
   className?: string;
+}> = () => null;
+const EmptySmoothScrollFallback: React.FC<{
+  enabled?: boolean;
+  resetKey?: string;
 }> = () => null;
 
 // Lazy-loaded chrome, overlays, animations, and secondary pages (eliminates render-blocking JS from initial bundle)
@@ -51,6 +56,11 @@ const SnowfallOverlay = safeLazy(
   () => import('./components/animations/SnowfallOverlay'),
   'SnowfallOverlay',
   { fallbackComponent: EmptySnowfallFallback }
+);
+const SmoothScrollController = safeLazy(
+  () => import('./components/animations/SmoothScrollController'),
+  'SmoothScrollController',
+  { fallbackComponent: EmptySmoothScrollFallback }
 );
 const AdminPage = safeLazy(() => import('./pages/AdminPage'), 'AdminPage');
 const ProductsPage = safeLazy(() => import('./pages/ProductsPage'), 'ProductsPage');
@@ -206,41 +216,48 @@ const AppContent: React.FC = () => {
               />
             </React.Suspense>
           </ChunkErrorBoundary>
+          <ChunkErrorBoundary silent label="smooth-scroll">
+            <React.Suspense fallback={null}>
+              <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !isCompareModalOpen && !isQrScannerOpen} resetKey={currentView} />
+            </React.Suspense>
+          </ChunkErrorBoundary>
         </>
       )}
       <AnnouncementBar />
       <Navbar />
 
       <main className="flex-1 pb-16 md:pb-0">
-        {currentView === 'home' ? (
-          <ChunkErrorBoundary resetKey={currentView} label="home-page">
-            <HomePage />
-          </ChunkErrorBoundary>
-        ) : (
-          <ChunkErrorBoundary resetKey={currentView} label={`route-${currentView}`}>
-            <React.Suspense fallback={<FastSpinner />}>
-              {currentView === 'products' && <ProductsPage />}
-              {currentView === '3d-showcase' && <Phone3DShowcasePage />}
-              {currentView === 'product-detail' && <ProductDetailPage />}
-              {currentView === 'categories' && <CategoriesPage />}
-              {currentView === 'brands' && <BrandsPage />}
-              {currentView === 'offers' && (
-                <div className="py-8">
-                  <SpecialOffersColumn isStandalonePage />
-                </div>
-              )}
-              {currentView === 'videos' && <VideosPage />}
-              {currentView === 'cart' && <CartPage />}
-              {currentView === 'checkout' && <CheckoutPage />}
-              {currentView === 'order-confirmation' && <OrderConfirmationPage />}
-              {currentView === 'track-order' && <TrackOrderPage />}
-              {currentView === 'wishlist' && <WishlistPage />}
-              {currentView === 'services' && <ServicesPage />}
-              {currentView === 'contact' && <ContactPage />}
-              {currentView.startsWith('policy') && <PoliciesPage initialTab={currentView} />}
-            </React.Suspense>
-          </ChunkErrorBoundary>
-        )}
+        <PageTransitionShell viewKey={currentView}>
+          {currentView === 'home' ? (
+            <ChunkErrorBoundary resetKey={currentView} label="home-page">
+              <HomePage />
+            </ChunkErrorBoundary>
+          ) : (
+            <ChunkErrorBoundary resetKey={currentView} label={`route-${currentView}`}>
+              <React.Suspense fallback={<FastSpinner />}>
+                {currentView === 'products' && <ProductsPage />}
+                {currentView === '3d-showcase' && <Phone3DShowcasePage />}
+                {currentView === 'product-detail' && <ProductDetailPage />}
+                {currentView === 'categories' && <CategoriesPage />}
+                {currentView === 'brands' && <BrandsPage />}
+                {currentView === 'offers' && (
+                  <div className="py-8">
+                    <SpecialOffersColumn isStandalonePage />
+                  </div>
+                )}
+                {currentView === 'videos' && <VideosPage />}
+                {currentView === 'cart' && <CartPage />}
+                {currentView === 'checkout' && <CheckoutPage />}
+                {currentView === 'order-confirmation' && <OrderConfirmationPage />}
+                {currentView === 'track-order' && <TrackOrderPage />}
+                {currentView === 'wishlist' && <WishlistPage />}
+                {currentView === 'services' && <ServicesPage />}
+                {currentView === 'contact' && <ContactPage />}
+                {currentView.startsWith('policy') && <PoliciesPage initialTab={currentView} />}
+              </React.Suspense>
+            </ChunkErrorBoundary>
+          )}
+        </PageTransitionShell>
       </main>
 
       <DeferredSection minHeight={400} rootMargin="1200px 0px">

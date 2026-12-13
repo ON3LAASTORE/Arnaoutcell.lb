@@ -1,6 +1,12 @@
-import { Product } from '../types';
+import { Product, ProductMediaFile } from '../types';
 import { isStructuredColorOption } from './colorVariantHelpers';
 import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
+import { isTrustedFirebaseStorageUrl } from './localAssetRecovery';
+
+export interface MediaCleanupTarget {
+  url?: string;
+  storagePath?: string;
+}
 
 /**
  * Removes an image at `index` from a product's gallery array.
@@ -52,6 +58,31 @@ export function moveGalleryImage(
 }
 
 /**
+ * Extracts the decoded Cloud Storage object path from a Firebase Storage HTTPS download URL or `gs://` URI.
+ */
+export function extractStoragePathFromFirebaseUrl(url?: string | null): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('gs://')) {
+    const withoutScheme = trimmed.slice('gs://'.length);
+    const firstSlash = withoutScheme.indexOf('/');
+    return firstSlash >= 0 ? withoutScheme.slice(firstSlash + 1) : '';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const oIndex = parsed.pathname.indexOf('/o/');
+    if (oIndex >= 0) {
+      const encodedPath = parsed.pathname.slice(oIndex + 3);
+      return decodeURIComponent(encodedPath).replace(/^\/+/, '');
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/**
  * Collects all normalized image URLs referenced on a product across gallery images,
  * color swatches/maps, and variant records.
  */
@@ -92,6 +123,50 @@ export function extractAllProductMediaUrls(product: Partial<Product> | null | un
 }
 
 /**
+ * Extracts all persisted media & attachment cleanup targets (`url` + optional `storagePath`)
+ * referenced anywhere on a product so orphaned Firebase Storage files can be safely pruned.
+ */
+export function extractAllProductMediaTargets(
+  product: Partial<Product> | null | undefined
+): MediaCleanupTarget[] {
+  if (!product) return [];
+  const byKey = new Map<string, MediaCleanupTarget>();
+
+  const upsert = (rawUrl?: unknown, rawStoragePath?: unknown) => {
+    const cleanUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    const rawPath = typeof rawStoragePath === 'string' ? rawStoragePath.trim() : '';
+    const derivedPath = rawPath || extractStoragePathFromFirebaseUrl(cleanUrl);
+    if (!cleanUrl && !derivedPath) return;
+    const key = derivedPath || cleanUrl;
+    const prev = byKey.get(key);
+    byKey.set(key, {
+      url: cleanUrl || prev?.url || undefined,
+      storagePath: derivedPath || prev?.storagePath || undefined,
+    });
+  };
+
+  for (const url of extractAllProductMediaUrls(product)) {
+    upsert(url, undefined);
+  }
+  if (Array.isArray(product.mediaFiles)) {
+    for (const media of product.mediaFiles) {
+      if (media && typeof media === 'object') {
+        upsert(media.url, media.storagePath);
+      }
+    }
+  }
+  if (Array.isArray(product.attachments)) {
+    for (const att of product.attachments) {
+      if (att && typeof att === 'object') {
+        upsert(att.url, att.storagePath);
+      }
+    }
+  }
+
+  return Array.from(byKey.values());
+}
+
+/**
  * Returns only the media URLs present on `previousProduct` that are no longer
  * referenced anywhere on `nextProduct`.
  */
@@ -104,6 +179,132 @@ export function collectRemovedMediaUrls(
   if (prevUrls.length === 0) return [];
   const nextSet = new Set(extractAllProductMediaUrls(nextProduct));
   return prevUrls.filter((url) => !nextSet.has(url));
+}
+
+/**
+ * Returns removed media/attachment targets (`url` + `storagePath`) comparing `previousProduct` to `nextProduct`.
+ */
+export function collectRemovedMediaTargets(
+  previousProduct: Partial<Product> | null | undefined,
+  nextProduct: Partial<Product> | null | undefined
+): MediaCleanupTarget[] {
+  if (!previousProduct) return [];
+  const prevTargets = extractAllProductMediaTargets(previousProduct);
+  if (prevTargets.length === 0) return [];
+  const nextTargets = extractAllProductMediaTargets(nextProduct);
+  const activeUrls = new Set(nextTargets.map((t) => t.url).filter(Boolean));
+  const activePaths = new Set(nextTargets.map((t) => t.storagePath).filter(Boolean));
+
+  return prevTargets.filter((target) => {
+    if (target.storagePath && activePaths.has(target.storagePath)) return false;
+    if (target.url && activeUrls.has(target.url)) return false;
+    return true;
+  });
+}
+
+/**
+ * Synchronizes `mediaFiles` metadata so gallery items strictly match the exact `images` array order
+ * (`order: 0` = `'main'`, `order >= 1` = `'gallery'`), while retaining color-only metadata entries
+ * still referenced in `colorImages` / `colors`.
+ */
+export function syncMediaFilesWithGalleryAndColors(options: {
+  existingMediaFiles?: readonly ProductMediaFile[];
+  images: readonly string[];
+  colorImages?: Record<string, string>;
+  nowIso?: string;
+}): ProductMediaFile[] {
+  const { existingMediaFiles = [], images, colorImages = {}, nowIso = new Date().toISOString() } =
+    options;
+  const byUrl = new Map<string, ProductMediaFile>();
+
+  for (const item of existingMediaFiles) {
+    if (!item || typeof item !== 'object' || typeof item.url !== 'string') continue;
+    const cleanUrl = resolveFullResolutionImageUrl(item.url);
+    if (!cleanUrl) continue;
+    if (!byUrl.has(cleanUrl) || (item.storagePath && !byUrl.get(cleanUrl)?.storagePath)) {
+      byUrl.set(cleanUrl, { ...item, url: cleanUrl });
+    }
+  }
+
+  const synced: ProductMediaFile[] = [];
+  const seenGalleryUrls = new Set<string>();
+
+  images.forEach((rawUrl) => {
+    const cleanUrl = resolveFullResolutionImageUrl(rawUrl);
+    if (!cleanUrl || seenGalleryUrls.has(cleanUrl)) return;
+    seenGalleryUrls.add(cleanUrl);
+
+    const existing = byUrl.get(cleanUrl);
+    const order = synced.length;
+    const inferredStoragePath =
+      existing?.storagePath || extractStoragePathFromFirebaseUrl(cleanUrl);
+    const inferredSource: ProductMediaFile['source'] =
+      existing?.source ||
+      (isTrustedFirebaseStorageUrl(cleanUrl)
+        ? 'firebase'
+        : cleanUrl.startsWith('/api/catalog/media/')
+        ? 'server'
+        : cleanUrl.startsWith('data:')
+        ? 'base64'
+        : 'local');
+
+    synced.push({
+      id: existing?.id || `media-${order + 1}`,
+      url: cleanUrl,
+      storagePath: inferredStoragePath,
+      fileName:
+        existing?.fileName ||
+        cleanUrl.split('?')[0].split('/').pop() ||
+        `image-${order + 1}.jpg`,
+      ...(existing?.contentType ? { contentType: existing.contentType } : {}),
+      ...(typeof existing?.sizeBytes === 'number' && existing.sizeBytes >= 0
+        ? { sizeBytes: existing.sizeBytes }
+        : {}),
+      ...(existing?.bucket ? { bucket: existing.bucket } : {}),
+      role: order === 0 ? 'main' : 'gallery',
+      order,
+      uploadedAt: existing?.uploadedAt || nowIso,
+      source: inferredSource,
+    });
+  });
+
+  // Preserve color-specific image metadata for dedicated color images not in main gallery
+  for (const [colorName, rawColorUrl] of Object.entries(colorImages || {})) {
+    const cleanColorUrl = resolveFullResolutionImageUrl(rawColorUrl);
+    if (!cleanColorUrl || seenGalleryUrls.has(cleanColorUrl)) continue;
+    const existing = byUrl.get(cleanColorUrl);
+    const inferredStoragePath =
+      existing?.storagePath || extractStoragePathFromFirebaseUrl(cleanColorUrl);
+    const order = synced.length;
+    seenGalleryUrls.add(cleanColorUrl);
+    synced.push({
+      id: existing?.id || `media-color-${order + 1}`,
+      url: cleanColorUrl,
+      storagePath: inferredStoragePath,
+      fileName:
+        existing?.fileName ||
+        cleanColorUrl.split('?')[0].split('/').pop() ||
+        `color-${order + 1}.jpg`,
+      ...(existing?.contentType ? { contentType: existing.contentType } : {}),
+      ...(typeof existing?.sizeBytes === 'number' && existing.sizeBytes >= 0
+        ? { sizeBytes: existing.sizeBytes }
+        : {}),
+      ...(existing?.bucket ? { bucket: existing.bucket } : {}),
+      role: 'color',
+      colorName: colorName.trim(),
+      order,
+      uploadedAt: existing?.uploadedAt || nowIso,
+      source:
+        existing?.source ||
+        (isTrustedFirebaseStorageUrl(cleanColorUrl)
+          ? 'firebase'
+          : cleanColorUrl.startsWith('/api/catalog/media/')
+          ? 'server'
+          : 'local'),
+    });
+  }
+
+  return synced;
 }
 
 /**

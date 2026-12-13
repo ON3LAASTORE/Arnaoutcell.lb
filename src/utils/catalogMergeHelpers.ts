@@ -92,12 +92,28 @@ export function mergeRecoveredMediaIntoCloudProduct(
       (c) => typeof c === 'string' && c.toLowerCase().includes('nebula silver')
     );
 
+  const mergedAttachments =
+    Array.isArray(cloudProd.attachments) && cloudProd.attachments.length > 0
+      ? cloudProd.attachments
+      : Array.isArray(overlayProd.attachments) && overlayProd.attachments.length > 0
+      ? overlayProd.attachments
+      : undefined;
+
+  const mergedMediaFiles =
+    Array.isArray(overlayProd.mediaFiles) && overlayProd.mediaFiles.length > 0
+      ? overlayProd.mediaFiles
+      : Array.isArray(cloudProd.mediaFiles) && cloudProd.mediaFiles.length > 0
+      ? cloudProd.mediaFiles
+      : undefined;
+
   if (isRenamedRenoBag && Array.isArray(overlayProd.colors) && overlayProd.colors.length > 0) {
     return {
       ...cloudProd,
       images: nextImages,
       colors: overlayProd.colors,
       ...(overlayProd.colorImages ? { colorImages: overlayProd.colorImages } : {}),
+      ...(mergedMediaFiles ? { mediaFiles: mergedMediaFiles } : {}),
+      ...(mergedAttachments ? { attachments: mergedAttachments } : {}),
     };
   }
 
@@ -105,6 +121,8 @@ export function mergeRecoveredMediaIntoCloudProduct(
     ...cloudProd,
     images: nextImages,
     ...(nextColorImages ? { colorImages: nextColorImages } : {}),
+    ...(mergedMediaFiles ? { mediaFiles: mergedMediaFiles } : {}),
+    ...(mergedAttachments ? { attachments: mergedAttachments } : {}),
   };
 }
 

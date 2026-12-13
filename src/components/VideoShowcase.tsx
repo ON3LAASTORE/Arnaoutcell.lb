@@ -9,6 +9,8 @@ import {
   getBundledCategoryFallbackImage,
   LOCAL_SAFE_FALLBACK_ASSET,
 } from '../utils/localAssetRecovery';
+import { ScrollReveal } from './animations/ScrollReveal';
+import { SpatialTiltCard } from './animations/SpatialTiltCard';
 
 export const VideoShowcase: React.FC = () => {
   const { lang, marketingVideos, products, viewProductDetail } = useShop();
@@ -40,33 +42,36 @@ export const VideoShowcase: React.FC = () => {
     <section className="py-16 md:py-24 bg-white border-b border-[#DCE5F0] relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF3FF] border border-[#BAE6FD] text-[#007AFF] text-xs font-bold tracking-wider mb-2">
-              <Video className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'معاينات مرئية حية' : 'PRODUCT VIDEO REVIEWS'}</span>
+        <ScrollReveal>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF3FF] border border-[#BAE6FD] text-[#007AFF] text-xs font-bold tracking-wider mb-2">
+                <Video className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'معاينات مرئية حية' : 'PRODUCT VIDEO REVIEWS'}</span>
+              </div>
+              <h2 className="text-2xl sm:text-4xl font-black text-[#172033] tracking-tight">
+                {lang === 'ar' ? 'فيديوهات وتجارب المنتجات' : 'Watch & Shop Video Demos'}
+              </h2>
+              <p className="text-[#64748B] text-sm sm:text-base mt-1">
+                {lang === 'ar'
+                  ? 'شاهد اختبارات الأداء المباشرة والمواصفات الواقعية للأجهزة المتوفرة لدينا في ON ALAA STORE.'
+                  : 'Experience hands-on demos, real testing, and live unboxings from ON ALAA STORE.'}
+              </p>
             </div>
-            <h2 className="text-2xl sm:text-4xl font-black text-[#172033] tracking-tight">
-              {lang === 'ar' ? 'فيديوهات وتجارب المنتجات' : 'Watch & Shop Video Demos'}
-            </h2>
-            <p className="text-[#64748B] text-sm sm:text-base mt-1">
-              {lang === 'ar'
-                ? 'شاهد اختبارات الأداء المباشرة والمواصفات الواقعية للأجهزة المتوفرة لدينا في ON ALAA STORE.'
-                : 'Experience hands-on demos, real testing, and live unboxings from ON ALAA STORE.'}
-            </p>
           </div>
-        </div>
+        </ScrollReveal>
 
         {/* Video Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {publishedVideos.map((video) => {
+          {publishedVideos.map((video, vidIdx) => {
             const linkedProduct = products.find((p) => video.linkedProductIds.includes(p.id));
 
             return (
-              <div
-                key={video.id}
-                className="group rounded-2xl bg-white border border-[#DCE5F0] hover:border-[#007AFF] overflow-hidden shadow-xs hover:shadow-[0_8px_24px_-4px_rgba(0,122,255,0.12)] transition-all flex flex-col justify-between"
-              >
+              <ScrollReveal key={video.id} index={vidIdx % 6} className="h-full">
+                <SpatialTiltCard maxTilt={4} scaleOnHover={1.014} glowColor="rgba(0, 122, 255, 0.16)" className="rounded-2xl h-full">
+                  <div
+                    className="h-full group rounded-2xl bg-white border border-[#DCE5F0] hover:border-[#007AFF] overflow-hidden shadow-xs hover:shadow-[0_12px_28px_-6px_rgba(0,122,255,0.16)] transition-all flex flex-col justify-between"
+                  >
                 {/* Thumbnail with Play Trigger */}
                 <button
                   type="button"
@@ -165,7 +170,9 @@ export const VideoShowcase: React.FC = () => {
                     )}
                   </div>
                 </div>
-              </div>
+                  </div>
+                </SpatialTiltCard>
+              </ScrollReveal>
             );
           })}
         </div>

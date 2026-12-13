@@ -1,4 +1,4 @@
-import { Product } from '../types';
+import { Product, ProductMediaFile } from '../types';
 import { sanitizeProductId } from './adminProductFormHelpers';
 import {
   DEFAULT_FULL_RES_FALLBACK_IMAGE,
@@ -6,10 +6,12 @@ import {
 } from './imageResolutionHelpers';
 import {
   sanitizeColorImagesForFirestore,
+  sanitizeMediaFilesForFirestore,
   sanitizeProductColorsForFirestore,
   sanitizeProductImagesForFirestore,
 } from './firestorePayloadHelpers';
 import { isStructuredColorOption } from './colorVariantHelpers';
+import { syncMediaFilesWithGalleryAndColors } from './productMediaHelpers';
 
 export type FirebaseImageUploadStage =
   | 'idle'
@@ -31,6 +33,7 @@ export interface ProductImageUploadMappingOptions {
   isNewDraft?: boolean;
   maxImages?: number;
   targetColorName?: string;
+  uploadedMedia?: ProductMediaFile;
 }
 
 /**
@@ -58,13 +61,52 @@ export function sanitizeStorageFileName(rawFileName?: string): string {
 }
 
 /**
+ * Sanitizes an attachment filename into a safe Firebase Storage key leaf.
+ */
+export function sanitizeAttachmentFileName(rawFileName?: string): string {
+  if (!rawFileName || typeof rawFileName !== 'string') {
+    return 'attachment.pdf';
+  }
+  const trimmed = rawFileName.trim();
+  if (!trimmed) return 'attachment.pdf';
+
+  const lastDot = trimmed.lastIndexOf('.');
+  const rawBase = lastDot > 0 ? trimmed.slice(0, lastDot) : trimmed;
+  const rawExt = lastDot > 0 ? trimmed.slice(lastDot).toLowerCase() : '.pdf';
+  const allowedExts = [
+    '.pdf',
+    '.txt',
+    '.csv',
+    '.doc',
+    '.docx',
+    '.xls',
+    '.xlsx',
+    '.zip',
+    '.json',
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+  ];
+  const safeExt = allowedExts.includes(rawExt) ? rawExt : '.bin';
+  const safeBase = rawBase
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+
+  return `${safeBase || 'attachment'}${safeExt}`;
+}
+
+/**
  * Builds a deterministic, collision-resistant Firebase Storage object path under `products/{productId}/`.
  */
 export function buildProductStoragePath(
   productIdOrDraft?: string | null,
   fileName?: string,
   nowMs: number = Date.now(),
-  randomToken?: string
+  randomToken?: string,
+  subfolder?: 'attachments'
 ): string {
   const safeTs = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : Date.now();
   const folder =
@@ -75,8 +117,14 @@ export function buildProductStoragePath(
     typeof randomToken === 'string' && randomToken.trim().length > 0
       ? randomToken.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)
       : Math.random().toString(36).slice(2, 8);
-  const safeFile = sanitizeStorageFileName(fileName);
+  const safeFile =
+    subfolder === 'attachments'
+      ? sanitizeAttachmentFileName(fileName)
+      : sanitizeStorageFileName(fileName);
 
+  if (subfolder === 'attachments') {
+    return `products/${folder}/attachments/${safeTs}-${suffix}-${safeFile}`;
+  }
   return `products/${folder}/${safeTs}-${suffix}-${safeFile}`;
 }
 
@@ -116,7 +164,7 @@ export function computeUploadProgress(
 }
 
 /**
- * Validates whether a returned URL is a clean public HTTPS URL suitable for mapping into Firestore.
+ * Validates whether a returned URL is a clean public URL suitable for mapping into Firestore.
  */
 export function isPublicProductImageUrl(url: string): boolean {
   if (typeof url !== 'string') return false;
@@ -169,7 +217,7 @@ export function mapUploadedImageUrlToProductImages(
 
 /**
  * Produces updated product media fields and a Firestore-valid partial patch (`isValidProduct`)
- * mapping the uploaded public Firebase Storage URL onto the product document.
+ * mapping the uploaded public Firebase Storage URL and storage metadata onto the product document.
  */
 export function buildFirestoreProductImagePatch(
   product: Product,
@@ -180,6 +228,7 @@ export function buildFirestoreProductImagePatch(
   nextColorImages: Record<string, string>;
   nextColors: Product['colors'];
   nextVariants: Product['variants'];
+  nextMediaFiles: ProductMediaFile[];
   firestorePatch: Record<string, unknown>;
 } {
   const resolvedUrl = resolveFullResolutionImageUrl(uploadedUrl.trim());
@@ -188,12 +237,21 @@ export function buildFirestoreProductImagePatch(
       maxImagesCount: 30,
       allowEmpty: !Array.isArray(product.images) || product.images.length === 0,
     }).images;
+    const cleanColorImages = sanitizeColorImagesForFirestore(product.colorImages).colorImages;
+    const existingMedia = sanitizeMediaFilesForFirestore(
+      syncMediaFilesWithGalleryAndColors({
+        existingMediaFiles: product.mediaFiles,
+        images: cleanExisting,
+        colorImages: cleanColorImages,
+      })
+    ).mediaFiles;
     return {
       nextImages: cleanExisting,
-      nextColorImages: sanitizeColorImagesForFirestore(product.colorImages).colorImages,
+      nextColorImages: cleanColorImages,
       nextColors: Array.isArray(product.colors) ? product.colors : [],
       nextVariants: Array.isArray(product.variants) ? product.variants : [],
-      firestorePatch: { images: cleanExisting },
+      nextMediaFiles: existingMedia,
+      firestorePatch: { images: cleanExisting, mediaFiles: existingMedia },
     };
   }
   const nextImages = mapUploadedImageUrlToProductImages(product.images, resolvedUrl, options);
@@ -254,8 +312,20 @@ export function buildFirestoreProductImagePatch(
       })
     : [];
 
+  const candidateMediaFiles = [
+    ...(Array.isArray(product.mediaFiles) ? product.mediaFiles : []),
+    ...(options?.uploadedMedia ? [options.uploadedMedia] : []),
+  ];
+  const syncedMedia = syncMediaFilesWithGalleryAndColors({
+    existingMediaFiles: candidateMediaFiles,
+    images: sanitizedImages,
+    colorImages: sanitizedColorImages,
+  });
+  const nextMediaFiles = sanitizeMediaFilesForFirestore(syncedMedia).mediaFiles;
+
   const firestorePatch: Record<string, unknown> = {
     images: sanitizedImages,
+    mediaFiles: nextMediaFiles,
   };
 
   if (targetColor) {
@@ -281,6 +351,7 @@ export function buildFirestoreProductImagePatch(
     nextColorImages: sanitizedColorImages,
     nextColors,
     nextVariants,
+    nextMediaFiles,
     firestorePatch,
   };
 }

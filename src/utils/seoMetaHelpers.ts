@@ -60,16 +60,36 @@ export interface ProductOgMetaFields {
   sku?: string;
 }
 
+export interface BusinessContactOgFields {
+  locality: string;
+  region: string;
+  countryName: string;
+  phoneNumber: string;
+}
+
+export interface TwitterLabelPair {
+  label: string;
+  data: string;
+}
+
 export interface RouteSeoMetadata {
   pageTitle: string;
   metaDescription: string;
   canonicalUrl: string;
   ogType: string;
+  ogLocale: string;
+  ogAlternateLocale: string;
   ogImage: string;
   ogImageAlt: string;
   ogImageType?: string;
   ogImageWidth?: string;
   ogImageHeight?: string;
+  ogSeeAlso?: string;
+  businessContact?: BusinessContactOgFields;
+  twitterCard: 'summary_large_image' | 'summary';
+  twitterSite: string;
+  twitterCreator: string;
+  twitterLabels?: TwitterLabelPair[];
   productMeta?: ProductOgMetaFields;
   robots: string;
 }
@@ -81,7 +101,10 @@ export interface ParsedProductDeepLink {
   lang?: Language;
 }
 
-const DEFAULT_OG_IMAGE_PATH = '/on-alaa-store-profile.png';
+export const DEFAULT_OG_IMAGE_PATH = '/images/on-alaa-store-catalog-og.jpg';
+export const DEFAULT_TWITTER_HANDLE = '@ONAlAAStore';
+export const DEFAULT_INSTAGRAM_URL = 'https://www.instagram.com/onalaastore.lb/';
+const LEGACY_SQUARE_LOGO_PATH = '/on-alaa-store-profile.png';
 const MAX_META_DESCRIPTION_LENGTH = 160;
 const MIN_TARGET_META_DESCRIPTION_LENGTH = 120;
 
@@ -631,9 +654,19 @@ export function resolveDynamicOgImage(params: {
   storeName: string;
 }): ResolvedOgImage {
   const cleanOrigin = params.origin.replace(/\/+$/, '');
-  const fallbackLogo =
-    resolveSchemaUrl(params.logoUrl, cleanOrigin) || `${cleanOrigin}${DEFAULT_OG_IMAGE_PATH}`;
-  const defaultAlt = `${params.storeName} — Online Tech Store in Lebanon`;
+  const trimmedLogo = (params.logoUrl || '').trim();
+  const isCustomBrandBanner =
+    Boolean(trimmedLogo) &&
+    !trimmedLogo.endsWith(LEGACY_SQUARE_LOGO_PATH) &&
+    !trimmedLogo.endsWith(DEFAULT_OG_IMAGE_PATH);
+  const customBannerUrl = isCustomBrandBanner
+    ? resolveSchemaUrl(trimmedLogo, cleanOrigin)
+    : undefined;
+  const catalogBannerUrl = customBannerUrl || `${cleanOrigin}${DEFAULT_OG_IMAGE_PATH}`;
+  const catalogBannerAlt =
+    params.lang === 'ar'
+      ? `${params.storeName} — كتالوج الهواتف واللابتوبات وشواحن GaN والصوتيات في لبنان`
+      : `${params.storeName} Brand Catalog — Flagship Smartphones, MacBooks, GaN Chargers & Audio Gear in Lebanon`;
 
   if (params.currentView === 'product-detail' && params.activeProduct) {
     const product = params.activeProduct;
@@ -701,26 +734,29 @@ export function resolveDynamicOgImage(params: {
       };
     }
 
-    const matchingInventory = selectInventoryProductsForSchema(params.products, {
-      currentView: 'products',
-      activeCategory: params.activeCategory,
-      selectedBrandName: params.selectedBrandName,
-      maxItems: 8,
-    });
+    const hasExplicitFilter = Boolean(params.activeCategory || params.selectedBrandName);
+    if (hasExplicitFilter) {
+      const matchingInventory = selectInventoryProductsForSchema(params.products, {
+        currentView: 'products',
+        activeCategory: params.activeCategory,
+        selectedBrandName: params.selectedBrandName,
+        maxItems: 8,
+      });
 
-    for (const candidate of matchingInventory) {
-      const imgs = collectProductSchemaImages(candidate, cleanOrigin);
-      if (imgs.length > 0) {
-        const subject = params.activeCategory
-          ? params.lang === 'ar'
-            ? params.activeCategory.nameAr
-            : params.activeCategory.name
-          : params.selectedBrandName || candidate.name;
-        return {
-          url: imgs[0],
-          alt: `${subject} — ${candidate.name} | ${params.storeName}`,
-          type: inferOgImageMimeType(imgs[0]),
-        };
+      for (const candidate of matchingInventory) {
+        const imgs = collectProductSchemaImages(candidate, cleanOrigin);
+        if (imgs.length > 0) {
+          const subject = params.activeCategory
+            ? params.lang === 'ar'
+              ? params.activeCategory.nameAr
+              : params.activeCategory.name
+            : params.selectedBrandName || candidate.name;
+          return {
+            url: imgs[0],
+            alt: `${subject} — ${candidate.name} | ${params.storeName}`,
+            type: inferOgImageMimeType(imgs[0]),
+          };
+        }
       }
     }
 
@@ -756,28 +792,47 @@ export function resolveDynamicOgImage(params: {
     }
   }
 
-  if (params.currentView === 'categories' || params.currentView === 'brands') {
-    const flagshipInventory = selectInventoryProductsForSchema(params.products, {
-      currentView: params.currentView,
-      maxItems: 6,
-    });
-    for (const item of flagshipInventory) {
-      const imgs = collectProductSchemaImages(item, cleanOrigin);
-      if (imgs.length > 0) {
-        return {
-          url: imgs[0],
-          alt: `${item.brand} ${item.name} — ${params.storeName}`,
-          type: inferOgImageMimeType(imgs[0]),
-        };
+  return {
+    url: catalogBannerUrl,
+    alt: catalogBannerAlt,
+    type: inferOgImageMimeType(catalogBannerUrl) || 'image/jpeg',
+    ...(!customBannerUrl ? { width: '1376', height: '768' } : {}),
+  };
+}
+
+function summarizeCatalogBrands(
+  products: Product[],
+  brands?: Brand[],
+  maxCount = 5
+): string {
+  const seen = new Set<string>();
+  const names: string[] = [];
+
+  for (const b of brands || []) {
+    const clean = b?.name?.trim();
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      names.push(clean);
+    }
+    if (names.length >= maxCount) break;
+  }
+
+  if (names.length < maxCount) {
+    for (const p of products) {
+      if (p.isPublished === false) continue;
+      const clean = p?.brand?.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        names.push(clean);
       }
+      if (names.length >= maxCount) break;
     }
   }
 
-  return {
-    url: fallbackLogo,
-    alt: defaultAlt,
-    type: inferOgImageMimeType(fallbackLogo),
-  };
+  if (names.length === 0) {
+    return 'Apple, Samsung, Xiaomi, Anker, JBL & Baseus';
+  }
+  return names.length >= maxCount ? `${names.join(', ')} & more` : names.join(', ');
 }
 
 function summarizeTopProductNames(products: Product[], lang: Language, maxCount = 2): string {
@@ -827,6 +882,31 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
   let ogType = 'website';
   let robots = 'index, follow';
   let productMeta: ProductOgMetaFields | undefined;
+  let twitterLabels: TwitterLabelPair[] | undefined;
+
+  const isArabic = params.lang === 'ar';
+  const featuredBrandSummary = summarizeCatalogBrands(publishedProducts, params.brands);
+  const defaultCatalogTwitterLabels: TwitterLabelPair[] = isArabic
+    ? [
+        { label: 'أبرز العلامات', data: featuredBrandSummary },
+        {
+          label: 'الكتالوج والتوصيل',
+          data:
+            publishedProducts.length > 0
+              ? `${publishedProducts.length} منتج أصلي • توصيل لجميع لبنان`
+              : 'كفالة رسمية • توصيل لجميع مناطق لبنان',
+        },
+      ]
+    : [
+        { label: 'Featured Brands', data: featuredBrandSummary },
+        {
+          label: 'Catalog & Delivery',
+          data:
+            publishedProducts.length > 0
+              ? `${publishedProducts.length} Genuine Products • All Lebanon`
+              : 'Official Brand Warranty • All Lebanon Delivery',
+        },
+      ];
 
   switch (params.currentView) {
     case 'product-detail':
@@ -846,6 +926,26 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
             ? activeVariant.stock
             : params.activeProduct.stock;
         const effectiveSku = (activeVariant?.sku || params.activeProduct.sku || '').trim();
+        const hasDiscount = Number(params.activeProduct.originalPrice) > Number(effectivePrice);
+        const discountPct = hasDiscount
+          ? (!activeVariant && params.activeProduct.discountPercentage) ||
+            Math.round(
+              ((params.activeProduct.originalPrice - effectivePrice) /
+                params.activeProduct.originalPrice) *
+                100
+            )
+          : 0;
+        const priceDisplay = `${formatUsdPrice(effectivePrice)} USD${
+          discountPct > 0 ? ` (-${discountPct}%)` : ''
+        }`;
+        const warrantyLabel =
+          params.activeProduct.warrantyMonths > 0
+            ? isArabic
+              ? `كفالة ${params.activeProduct.warrantyMonths} شهر`
+              : `${params.activeProduct.warrantyMonths}-mo Warranty`
+            : isArabic
+            ? 'أصلي 100%'
+            : '100% Genuine';
 
         pageTitle = buildProductPageTitle(
           params.activeProduct,
@@ -872,6 +972,25 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           condition: 'new',
           ...(effectiveSku ? { sku: effectiveSku } : {}),
         };
+        twitterLabels = isArabic
+          ? [
+              { label: 'السعر', data: priceDisplay },
+              {
+                label: 'العلامة والتوفر',
+                data: `${params.activeProduct.brand} • ${
+                  effectiveStock > 0 ? 'متوفر' : 'نفذت الكمية'
+                } (${warrantyLabel})`,
+              },
+            ]
+          : [
+              { label: 'Price', data: priceDisplay },
+              {
+                label: 'Brand & Availability',
+                data: `${params.activeProduct.brand} • ${
+                  effectiveStock > 0 ? 'In Stock' : 'Out of Stock'
+                } (${warrantyLabel})`,
+              },
+            ];
       }
       break;
 
@@ -928,6 +1047,21 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           currentView: 'products',
           categorySlug: resolvedCategory.slug,
         })}`;
+        twitterLabels = isArabic
+          ? [
+              {
+                label: 'القسم',
+                data: `${catTitle}${matchingSlice.length > 0 ? ` (${matchingSlice.length} منتج)` : ''}`,
+              },
+              { label: 'الكفالة والتوصيل', data: 'كفالة رسمية • توصيل لجميع لبنان' },
+            ]
+          : [
+              {
+                label: 'Category',
+                data: `${catTitle}${matchingSlice.length > 0 ? ` (${matchingSlice.length} Items)` : ''}`,
+              },
+              { label: 'Warranty & Delivery', data: 'Official Brand Warranty • All Lebanon' },
+            ];
       } else if (params.selectedBrandName) {
         pageTitle =
           params.lang === 'ar'
@@ -946,6 +1080,21 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           currentView: 'products',
           brandName: params.selectedBrandName,
         })}`;
+        twitterLabels = isArabic
+          ? [
+              {
+                label: 'علامة معتمدة',
+                data: `${params.selectedBrandName}${matchingSlice.length > 0 ? ` (${matchingSlice.length} منتج)` : ''}`,
+              },
+              { label: 'الأصالة والضمان', data: 'أصلي 100% • كفالة رسمية' },
+            ]
+          : [
+              {
+                label: 'Authorized Brand',
+                data: `${params.selectedBrandName}${matchingSlice.length > 0 ? ` (${matchingSlice.length} Items)` : ''}`,
+              },
+              { label: 'Authenticity', data: '100% Genuine • Official Warranty' },
+            ];
       } else if (params.productCollectionPreset === 'new') {
         pageTitle =
           params.lang === 'ar'
@@ -960,6 +1109,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           currentView: 'products',
           collectionPreset: 'new',
         })}`;
+        twitterLabels = defaultCatalogTwitterLabels;
       } else if (params.productCollectionPreset === 'bestseller') {
         pageTitle =
           params.lang === 'ar'
@@ -974,6 +1124,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           currentView: 'products',
           collectionPreset: 'bestseller',
         })}`;
+        twitterLabels = defaultCatalogTwitterLabels;
       } else {
         pageTitle =
           params.lang === 'ar'
@@ -989,6 +1140,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
             : `Explore our comprehensive online catalog of smartphones, laptops, GaN chargers, and tech accessories with delivery to all Lebanon.`
         );
         canonicalUrl = `${cleanOrigin}/products`;
+        twitterLabels = defaultCatalogTwitterLabels;
       }
       break;
     }
@@ -1004,6 +1156,15 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Discover ${params.categories.length} electronics departments & ${publishedProducts.length} stocked items at ${storeName}: smartphones, GaN chargers, gaming gear & audio.`
       );
       canonicalUrl = `${cleanOrigin}/categories`;
+      twitterLabels = isArabic
+        ? [
+            { label: 'الأقسام', data: `${params.categories.length} قسم متخصص` },
+            { label: 'المتوفر', data: `${publishedProducts.length} منتج أصلي • لبنان` },
+          ]
+        : [
+            { label: 'Departments', data: `${params.categories.length} Tech Categories` },
+            { label: 'Inventory', data: `${publishedProducts.length} Genuine Items • Lebanon` },
+          ];
       break;
 
     case 'brands':
@@ -1017,6 +1178,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Shop ${params.brands?.length || 12}+ top electronics brands at ${storeName} in Lebanon: Apple, Samsung, Xiaomi, Anker, JBL & Baseus with official warranty.`
       );
       canonicalUrl = `${cleanOrigin}/brands`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case 'offers': {
@@ -1047,6 +1209,21 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Curated daily discounts and flash deals on flagship smartphones, power banks, and tech accessories at ${storeName} across Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/offers`;
+      twitterLabels = isArabic
+        ? [
+            {
+              label: 'عروض مباشرة',
+              data: `${offerProducts.length} عرض${maxDiscount > 0 ? ` (خصم حتى ${maxDiscount}%)` : ''}`,
+            },
+            { label: 'الدفع والتوصيل', data: 'كاش دولار وWhish • توصيل لبنان' },
+          ]
+        : [
+            {
+              label: 'Live Deals',
+              data: `${offerProducts.length} Offers${maxDiscount > 0 ? ` (Up to ${maxDiscount}% Off)` : ''}`,
+            },
+            { label: 'Checkout', data: 'Cash USD & Whish • Lebanon Delivery' },
+          ];
       break;
     }
 
@@ -1061,6 +1238,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Watch hands-on product videos, unboxings, and charging benchmarks for featured electronics at ${storeName} before you order across Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/videos`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case '3d-showcase':
@@ -1074,6 +1252,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Inspect live Mobile Phones in interactive 3D at ${storeName} — switch colors, storage capacities, and order with fast delivery across Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/3d-showcase`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case 'services':
@@ -1085,6 +1264,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
         `Official telecom and Whish Money support at ${storeName} (Chouf): Touch & Alfa line renewal and digital wallet help open 10:00 AM – 10:00 PM.`
       );
       canonicalUrl = `${cleanOrigin}/services`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case 'track-order':
@@ -1096,6 +1276,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
         `Track your ${storeName} order in real time. Enter your order ID (e.g., OAA-2027-1001) for instant courier updates across all Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/track-order`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case 'wishlist':
@@ -1136,6 +1317,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
         `Contact ${storeName} in Chouf for Lebanon-wide tech delivery. Open 10:00 AM – 10:00 PM daily. Call or WhatsApp 70 773 067.`
       );
       canonicalUrl = `${cleanOrigin}/contact`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
 
     case 'policy-terms':
@@ -1174,6 +1356,7 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
       pageTitle = params.lang === 'ar' ? entry.ar : entry.en;
       metaDescription = truncateMetaDescription(entry.desc);
       canonicalUrl = `${cleanOrigin}/${params.currentView}`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
     }
 
@@ -1189,31 +1372,51 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
       pageTitle =
         params.lang === 'ar'
           ? `${storeName} | متجر إلكترونيات في الشوف • توصيل لجميع مناطق لبنان`
-          : `${storeName} | Online Tech Store Based in Chouf • All Lebanon Delivery`;
+          : `${storeName} | Flagship Tech & Mobile Catalog Lebanon`;
       metaDescription = truncateMetaDescription(
         params.lang === 'ar'
           ? featuredNames
             ? `تسوّق ${publishedProducts.length} منتجاً تقنياً أصلياً في ${storeName} (الشوف): ${featuredNames} والمزيد مع كفالة رسمية وتوصيل لجميع مناطق لبنان.`
             : `متجر إلكترونيات موثوق في الشوف، لبنان. هواتف ذكية، شواحن سريعة، صوتيات وكفالة رسمية مع توصيل لجميع المناطق.`
           : featuredNames
-          ? `Shop ${publishedProducts.length} authentic tech products at ${storeName} (Chouf): ${featuredNames} & more with official warranty across Lebanon.`
-          : `Premier online electronics store based in Chouf, Lebanon. Flagship smartphones, GaN fast chargers, audio gear, and delivery to all Lebanon.`
+          ? `Explore ${publishedProducts.length} genuine items at ${storeName}: ${featuredNames} & more with official warranty and all-Lebanon delivery.`
+          : `Explore the ${storeName} catalog in Lebanon: flagship smartphones, MacBooks, GaN chargers & audio gear with official warranty and all-Lebanon delivery.`
       );
       canonicalUrl = `${cleanOrigin}/`;
+      twitterLabels = defaultCatalogTwitterLabels;
       break;
     }
   }
+
+  const isIndexableSocialView = !robots.startsWith('noindex');
 
   return {
     pageTitle,
     metaDescription,
     canonicalUrl,
     ogType,
+    ogLocale: isArabic ? 'ar_LB' : 'en_US',
+    ogAlternateLocale: isArabic ? 'en_US' : 'ar_LB',
     ogImage: ogImage.url,
     ogImageAlt: ogImage.alt,
     ...(ogImage.type ? { ogImageType: ogImage.type } : {}),
     ...(ogImage.width ? { ogImageWidth: ogImage.width } : {}),
     ...(ogImage.height ? { ogImageHeight: ogImage.height } : {}),
+    ...(isIndexableSocialView ? { ogSeeAlso: DEFAULT_INSTAGRAM_URL } : {}),
+    ...(isIndexableSocialView
+      ? {
+          businessContact: {
+            locality: 'Chouf',
+            region: 'Mount Lebanon',
+            countryName: 'Lebanon',
+            phoneNumber: '+96170773067',
+          },
+        }
+      : {}),
+    twitterCard: 'summary_large_image',
+    twitterSite: DEFAULT_TWITTER_HANDLE,
+    twitterCreator: DEFAULT_TWITTER_HANDLE,
+    ...(isIndexableSocialView && twitterLabels ? { twitterLabels } : {}),
     ...(productMeta ? { productMeta } : {}),
     robots,
   };
