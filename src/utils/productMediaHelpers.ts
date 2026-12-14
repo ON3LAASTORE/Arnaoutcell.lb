@@ -2,6 +2,7 @@ import { Product, ProductMediaFile } from '../types';
 import { isStructuredColorOption } from './colorVariantHelpers';
 import { resolveFullResolutionImageUrl } from './imageResolutionHelpers';
 import { isTrustedFirebaseStorageUrl } from './localAssetRecovery';
+import { isServerCatalogAssetUrl } from './apiUrlHelpers';
 
 export interface MediaCleanupTarget {
   url?: string;
@@ -242,7 +243,7 @@ export function syncMediaFilesWithGalleryAndColors(options: {
       existing?.source ||
       (isTrustedFirebaseStorageUrl(cleanUrl)
         ? 'firebase'
-        : cleanUrl.startsWith('/api/catalog/media/')
+        : isServerCatalogAssetUrl(cleanUrl)
         ? 'server'
         : cleanUrl.startsWith('data:')
         ? 'base64'
@@ -298,7 +299,7 @@ export function syncMediaFilesWithGalleryAndColors(options: {
         existing?.source ||
         (isTrustedFirebaseStorageUrl(cleanColorUrl)
           ? 'firebase'
-          : cleanColorUrl.startsWith('/api/catalog/media/')
+          : isServerCatalogAssetUrl(cleanColorUrl)
           ? 'server'
           : 'local'),
     });

@@ -1,4 +1,5 @@
 import type { Product } from '../types';
+import { getApiFetchCredentials, resolveApiUrl } from './apiUrlHelpers';
 
 export interface CatalogServerMutationResult {
   ok: boolean;
@@ -116,13 +117,14 @@ async function executeWithAuthAndRouteFallback(
   let lastErrorMessage = '';
 
   for (const attempt of attempts) {
+    const resolvedUrl = resolveApiUrl(attempt.url);
     const sendOnce = () =>
-      fetchFn(attempt.url, {
+      fetchFn(resolvedUrl, {
         method: attempt.method,
         headers: deps.getHeaders(
           attempt.body !== undefined ? { 'Content-Type': 'application/json' } : undefined
         ),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(resolvedUrl),
         ...(attempt.body !== undefined ? { body: attempt.body } : {}),
       });
 

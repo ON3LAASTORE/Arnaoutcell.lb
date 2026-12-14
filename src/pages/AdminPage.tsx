@@ -9,7 +9,8 @@ import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 import { safeLazy } from '../utils/lazyImportHelpers';
 import { resolveAdminRouteGate } from '../utils/firebaseAuthHelpers';
 import { firebaseApp } from '../firebase';
-import { saveCategories, saveProducts } from '../services/storageService';
+import { getProducts, saveCategories, saveProducts } from '../services/storageService';
+import { flushPendingStorageCleanupQueue } from '../services/productMediaService';
 import {
   seedInitialProductsToCloud,
   subscribeToLiveProducts,
@@ -82,15 +83,24 @@ export const AdminPage: React.FC = () => {
   // preserving storefront read quota and cleanly unsubscribing on unmount.
   useEffect(() => {
     if (!fullyAuthenticated) return;
+    let hasFlushedPendingCleanups = false;
 
     const unsubscribeProducts = subscribeToLiveProducts(
       (liveProducts) => {
         if (liveProducts && liveProducts.length > 0) {
           saveProducts(liveProducts);
           refreshData();
+          if (!hasFlushedPendingCleanups) {
+            hasFlushedPendingCleanups = true;
+            void flushPendingStorageCleanupQueue(liveProducts);
+          }
         }
       },
       () => {
+        if (!hasFlushedPendingCleanups) {
+          hasFlushedPendingCleanups = true;
+          void flushPendingStorageCleanupQueue(getProducts());
+        }
         if (canSeedProducts) {
           seedInitialProductsToCloud().catch(console.error);
         }

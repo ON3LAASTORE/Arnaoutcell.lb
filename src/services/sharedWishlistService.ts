@@ -16,6 +16,7 @@ import {
   probeFirestoreAvailability,
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 export const SHARED_WISHLISTS_COLLECTION = 'shared_wishlists';
 const LOCAL_SHARED_WISHLISTS_STORAGE_KEY = 'arnaout_shared_wishlists_v1';
@@ -114,11 +115,12 @@ async function persistSharedWishlistToServer(
   if (!resolvedFetch) return false;
 
   try {
+    const url = resolveApiUrl('/api/wishlists');
     const res = await withTimeout(
-      resolvedFetch('/api/wishlists', {
+      resolvedFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(url),
         body: JSON.stringify({
           id: record.id,
           productIds: record.productIds,
@@ -146,11 +148,12 @@ async function fetchSharedWishlistFromServer(
   if (!resolvedFetch) return null;
 
   try {
+    const url = resolveApiUrl(`/api/wishlists/${encodeURIComponent(shareId)}`);
     const res = await withTimeout(
-      resolvedFetch(`/api/wishlists/${encodeURIComponent(shareId)}`, {
+      resolvedFetch(url, {
         method: 'GET',
         cache: 'no-store',
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(url),
       }),
       2500,
       'Server wishlist lookup timed out.'

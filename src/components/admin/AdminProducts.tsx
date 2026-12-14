@@ -2,12 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { Product, ProductAttachment, ProductMediaFile, ProductSpec } from '../../types';
-import { saveProductAsync, deleteProductAsync, uploadProductImageFile } from '../../services/storageService';
+import {
+  saveProductAsync,
+  deleteProductAsync,
+  uploadProductAttachmentFile,
+  uploadProductImageFile,
+} from '../../services/storageService';
 import {
   getAdminApiHeaders,
   getAdminApiToken,
   restoreAdminApiSession,
 } from '../../services/authService';
+import { getApiFetchCredentials, resolveApiUrl } from '../../utils/apiUrlHelpers';
 import { maybeTriggerRestockNotifications } from '../../services/stockNotificationService';
 import { buildAdminProductRecord, sanitizeProductId } from '../../utils/adminProductFormHelpers';
 import {
@@ -39,6 +45,7 @@ import {
   ArrowDown,
   ExternalLink,
   RefreshCw,
+  Server,
 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import ProductImageUploader from './ProductImageUploader';
@@ -54,7 +61,14 @@ import {
   setPrimaryGalleryImage,
   syncMediaFilesWithGalleryAndColors,
 } from '../../utils/productMediaHelpers';
-import { cleanupProductMediaTargets } from '../../services/productMediaService';
+import {
+  cleanupProductMediaTargets,
+  rollbackUploadedMediaOnWriteFailure,
+} from '../../services/productMediaService';
+import {
+  createUploadCancellationRegistry,
+  stagePendingStorageUploads,
+} from '../../utils/storageCleanupHelpers';
 import {
   isFirebaseStorageBucketAvailable,
   PRODUCT_ATTACHMENT_MAX_SIZE,
@@ -111,9 +125,47 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const modalScrollRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const uploadRegistryRef = useRef(createUploadCancellationRegistry());
+  const galleryCancelUnregisterRef = useRef<(() => void) | null>(null);
+  const saveAbortControllerRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
+  const isModalOpenRef = useRef(isModalOpen);
+  isModalOpenRef.current = isModalOpen;
+  const [modalCancelTrigger, setModalCancelTrigger] = useState(0);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    const handlePageHide = () => {
+      const staged = sessionUploadedTargetsRef.current;
+      if (staged.length > 0) {
+        stagePendingStorageUploads(staged, {
+          productId: editingProductRef.current?.id || draftProductIdRef.current,
+          reason: 'canceled',
+          lastError: 'Browser tab closed or navigated away before product save completed.',
+        });
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', handlePageHide);
+    }
+
     return () => {
+      isMountedRef.current = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', handlePageHide);
+      }
+      uploadRegistryRef.current.cancelAllActiveUploads();
+      saveAbortControllerRef.current?.abort();
+      saveAbortControllerRef.current = null;
+      const orphaned = sessionUploadedTargetsRef.current;
+      sessionUploadedTargetsRef.current = [];
+      if (orphaned.length > 0) {
+        void rollbackUploadedMediaOnWriteFailure({
+          targets: orphaned,
+          productId: editingProductRef.current?.id || draftProductIdRef.current,
+          reason: 'canceled',
+        });
+      }
       if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
         window.clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = null;
@@ -204,16 +256,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     const cleanPath = typeof target.storagePath === 'string' ? target.storagePath.trim() : '';
     const cleanUrl = typeof target.url === 'string' ? target.url.trim() : '';
     if (!cleanPath && !(cleanUrl && isFirebaseStorageUrl(cleanUrl))) return;
+    const entryTarget: MediaCleanupTarget = {
+      url: cleanUrl || undefined,
+      storagePath: cleanPath || undefined,
+    };
     const exists = sessionUploadedTargetsRef.current.some(
       (entry) =>
         (cleanPath && entry.storagePath === cleanPath) || (cleanUrl && entry.url === cleanUrl)
     );
     if (!exists) {
-      sessionUploadedTargetsRef.current = [
-        ...sessionUploadedTargetsRef.current,
-        { url: cleanUrl || undefined, storagePath: cleanPath || undefined },
-      ];
+      sessionUploadedTargetsRef.current = [...sessionUploadedTargetsRef.current, entryTarget];
     }
+    stagePendingStorageUploads([entryTarget], {
+      productId: editingProductRef.current?.id || draftProductIdRef.current,
+      reason: 'staged',
+    });
   };
 
   const syncGalleryMediaState = (
@@ -246,10 +303,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       if (!getAdminApiToken()) {
         await restoreAdminApiSession();
       }
-      const res = await fetch('/api/catalog/media', {
+      const mediaUrl = resolveApiUrl('/api/catalog/media');
+      const res = await fetch(mediaUrl, {
         method: 'GET',
         headers: getAdminApiHeaders(),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(mediaUrl),
         cache: 'no-store',
       });
       if (!res.ok) return;
@@ -284,10 +342,16 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
 
   const handleCloseModal = () => {
     if (isSavingRef.current || isSaving) return;
+    uploadRegistryRef.current.cancelAllActiveUploads();
+    setModalCancelTrigger((prev) => prev + 1);
     const orphanedTargets = sessionUploadedTargetsRef.current;
     sessionUploadedTargetsRef.current = [];
     if (orphanedTargets.length > 0) {
-      void cleanupProductMediaTargets(orphanedTargets).then((cleanupRes) => {
+      void rollbackUploadedMediaOnWriteFailure({
+        targets: orphanedTargets,
+        productId: activeProductId,
+        reason: 'canceled',
+      }).then((cleanupRes) => {
         if (cleanupRes.failedPaths.length > 0) {
           console.warn('Cancel modal Storage cleanup warnings:', cleanupRes.failedPaths);
         }
@@ -324,7 +388,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     );
     setDraftProductId(nextDraftId);
-    draftProductIdRef.current = nextDraftId;
+    uploadRegistryRef.current.cancelAllActiveUploads();
     sessionUploadedTargetsRef.current = [];
     setEditingProduct(null);
     setFormName('');
@@ -389,6 +453,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     ) {
       return;
     }
+    uploadRegistryRef.current.cancelAllActiveUploads();
     sessionUploadedTargetsRef.current = [];
     setEditingProduct(p);
     setFormName(p.name || '');
@@ -660,6 +725,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       return;
     }
 
+    const sessionToken = uploadRegistryRef.current.getGeneration();
+    const cancelHolder: { fn: (() => void) | null } = { fn: null };
     setColorUploadError(null);
     setColorUploadProgress({ index, percent: 0 });
     setIsUploadingImage(true);
@@ -668,20 +735,28 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       let uploadedUrl = '';
       let uploadedPath = '';
       let uploadedBucket = '';
-      let uploadedSource: 'firebase' | 'server' = 'firebase';
+      let uploadedSource: 'firebase' | 'server' | 'base64' = 'firebase';
 
       const uploadColorToServer = async () => {
-        uploadedSource = 'server';
         setColorUploadProgress({ index, percent: 25 });
         const serverUploaded = await uploadProductImageFile(file, {
           onProgress: (ev) => {
-            setColorUploadProgress({ index, percent: ev.percent });
+            if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+              setColorUploadProgress({ index, percent: ev.percent });
+            }
+          },
+          onAbortReady: (abortFn) => {
+            cancelHolder.fn?.();
+            cancelHolder.fn = uploadRegistryRef.current.registerCancelTask(abortFn);
           },
         });
         uploadedUrl = serverUploaded.url;
-        uploadedPath = '';
+        uploadedPath = serverUploaded.path || serverUploaded.storagePath || '';
         uploadedBucket = '';
-        void loadServerMediaLibrary();
+        uploadedSource = serverUploaded.storageMode === 'inline_fallback' ? 'base64' : 'server';
+        if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+          void loadServerMediaLibrary();
+        }
       };
 
       const bucketReady = await isFirebaseStorageBucketAvailable();
@@ -693,20 +768,53 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
             file,
             productId: activeProductId,
             onProgress: (ev) => {
-              setColorUploadProgress({ index, percent: ev.percent });
+              if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+                setColorUploadProgress({ index, percent: ev.percent });
+              }
+            },
+            onTaskCreated: (cancelFn) => {
+              cancelHolder.fn?.();
+              cancelHolder.fn = uploadRegistryRef.current.registerCancelTask(cancelFn);
             },
           });
           uploadedUrl = fbRes.downloadUrl;
           uploadedPath = fbRes.storagePath;
           uploadedBucket = fbRes.bucket;
+
+          if (uploadRegistryRef.current.isStale(sessionToken) || !isMountedRef.current) {
+            void rollbackUploadedMediaOnWriteFailure({
+              targets: [{ url: uploadedUrl, storagePath: uploadedPath }],
+              productId: activeProductId,
+              reason: 'canceled',
+            });
+            return;
+          }
           recordSessionUploadedTarget({ url: uploadedUrl, storagePath: uploadedPath });
         } catch (fbErr) {
+          const fbCode =
+            fbErr && typeof fbErr === 'object' && 'code' in fbErr
+              ? String((fbErr as { code?: unknown }).code || '')
+              : '';
+          if (fbCode === 'storage/canceled' || uploadRegistryRef.current.isStale(sessionToken)) {
+            return;
+          }
           if (shouldFallbackToStoreServerUpload(fbErr)) {
             await uploadColorToServer();
           } else {
             throw fbErr;
           }
         }
+      }
+
+      if (uploadRegistryRef.current.isStale(sessionToken) || !isMountedRef.current) {
+        if (uploadedPath || isFirebaseStorageUrl(uploadedUrl)) {
+          void rollbackUploadedMediaOnWriteFailure({
+            targets: [{ url: uploadedUrl, storagePath: uploadedPath }],
+            productId: activeProductId,
+            reason: 'canceled',
+          });
+        }
+        return;
       }
 
       setColorUploadProgress({ index, percent: 100 });
@@ -745,21 +853,41 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           : 'Color photo uploaded and staged on product. Click Save Product to persist to Firestore.'
       );
     } catch (err) {
-      setColorUploadError(
-        err instanceof Error
-          ? err.message
-          : 'Could not upload color image file. Please try another JPG, PNG, or WebP.'
-      );
+      if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+        setColorUploadError(
+          err instanceof Error
+            ? err.message
+            : 'Could not upload color image file. Please try another JPG, PNG, or WebP.'
+        );
+      }
     } finally {
-      setColorUploadProgress(null);
-      setIsUploadingImage(false);
+      cancelHolder.fn?.();
+      if (isMountedRef.current) {
+        setColorUploadProgress(null);
+        setIsUploadingImage(false);
+      }
     }
   };
 
-  const executeAttachmentUploadBatch = async (files: File[]) => {
+  const handleCancelActiveAttachmentBatch = () => {
+    uploadRegistryRef.current.cancelAllActiveUploads();
+    setAttachmentUploadProgress(null);
+    setAttachmentUploadError(
+      lang === 'ar'
+        ? 'تم إلغاء رفع المرفقات وحذف أي ملف غير مكتمل.'
+        : 'Attachment upload canceled before saving.'
+    );
+  };
+
+  const executeAttachmentUploadBatch = async (
+    files: File[],
+    options?: { mode?: 'auto' | 'server' }
+  ) => {
     const candidates = files.filter(Boolean);
     if (candidates.length === 0) return;
 
+    const uploadMode = options?.mode ?? 'auto';
+    const sessionToken = uploadRegistryRef.current.getGeneration();
     setAttachmentUploadError(null);
     setAttachmentUploadFailures([]);
     setIsUploadingAttachment(true);
@@ -768,7 +896,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     const failures: Array<{ file: File; fileName: string; message: string }> = [];
 
     try {
+      const firebaseBucketReady =
+        uploadMode === 'server' ? false : await isFirebaseStorageBucketAvailable();
+
       for (let i = 0; i < candidates.length; i += 1) {
+        if (uploadRegistryRef.current.isStale(sessionToken) || !isMountedRef.current) {
+          break;
+        }
         const file = candidates[i];
         const validation = validateAttachmentFile(file, PRODUCT_ATTACHMENT_MAX_SIZE);
         if (!validation.valid) {
@@ -787,41 +921,149 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           totalFiles: candidates.length,
         });
 
-        try {
-          const uploaded = await uploadProductAttachmentToFirebaseStorage({
-            file,
-            productId: activeProductId,
+        const cancelHolder: { fn: (() => void) | null } = { fn: null };
+        const uploadAttachmentViaStoreServer = async () => {
+          const srv = await uploadProductAttachmentFile(file, {
             onProgress: (ev) => {
-              setAttachmentUploadProgress({
-                fileName: file.name,
-                percent: ev.percent,
-                currentIndex: i + 1,
-                totalFiles: candidates.length,
-              });
+              if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+                setAttachmentUploadProgress({
+                  fileName: file.name,
+                  percent: ev.percent,
+                  currentIndex: i + 1,
+                  totalFiles: candidates.length,
+                });
+              }
+            },
+            onAbortReady: (abortFn) => {
+              cancelHolder.fn?.();
+              cancelHolder.fn = uploadRegistryRef.current.registerCancelTask(abortFn);
             },
           });
+          return {
+            downloadUrl: srv.url,
+            storagePath: srv.path || srv.storagePath || '',
+            contentType: srv.mimeType || file.type || 'application/octet-stream',
+            sizeBytes: srv.sizeBytes || file.size,
+            bucket: undefined as string | undefined,
+            source: (srv.storageMode === 'inline_fallback' ? 'local' : 'server') as ProductAttachment['source'],
+          };
+        };
+
+        try {
+          let resolvedUpload: {
+            downloadUrl: string;
+            storagePath: string;
+            contentType: string;
+            sizeBytes: number;
+            bucket?: string;
+            source: ProductAttachment['source'];
+          };
+
+          if (uploadMode === 'server' || !firebaseBucketReady) {
+            resolvedUpload = await uploadAttachmentViaStoreServer();
+          } else {
+            try {
+              const fb = await uploadProductAttachmentToFirebaseStorage({
+                file,
+                productId: activeProductId,
+                onProgress: (ev) => {
+                  if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
+                    setAttachmentUploadProgress({
+                      fileName: file.name,
+                      percent: ev.percent,
+                      currentIndex: i + 1,
+                      totalFiles: candidates.length,
+                    });
+                  }
+                },
+                onTaskCreated: (cancelFn) => {
+                  cancelHolder.fn?.();
+                  cancelHolder.fn = uploadRegistryRef.current.registerCancelTask(cancelFn);
+                },
+              });
+              resolvedUpload = {
+                downloadUrl: fb.downloadUrl,
+                storagePath: fb.storagePath,
+                contentType: fb.contentType,
+                sizeBytes: fb.sizeBytes,
+                bucket: fb.bucket,
+                source: 'firebase',
+              };
+            } catch (fbErr) {
+              const fbCode =
+                fbErr && typeof fbErr === 'object' && 'code' in fbErr
+                  ? String((fbErr as { code?: unknown }).code || '')
+                  : '';
+              if (fbCode === 'storage/canceled' || uploadRegistryRef.current.isStale(sessionToken)) {
+                throw fbErr;
+              }
+              if (shouldFallbackToStoreServerUpload(fbErr)) {
+                resolvedUpload = await uploadAttachmentViaStoreServer();
+              } else {
+                throw fbErr;
+              }
+            }
+          }
+
+          if (uploadRegistryRef.current.isStale(sessionToken) || !isMountedRef.current) {
+            if (resolvedUpload.storagePath || isFirebaseStorageUrl(resolvedUpload.downloadUrl)) {
+              void rollbackUploadedMediaOnWriteFailure({
+                targets: [
+                  {
+                    url: resolvedUpload.downloadUrl,
+                    storagePath: resolvedUpload.storagePath,
+                  },
+                ],
+                productId: activeProductId,
+                reason: 'canceled',
+              });
+            }
+            break;
+          }
 
           recordSessionUploadedTarget({
-            url: uploaded.downloadUrl,
-            storagePath: uploaded.storagePath,
+            url: resolvedUpload.downloadUrl,
+            storagePath: resolvedUpload.storagePath,
           });
 
           const entry: ProductAttachment = {
             id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             name: file.name,
-            url: uploaded.downloadUrl,
-            storagePath: uploaded.storagePath,
-            contentType: uploaded.contentType,
-            sizeBytes: uploaded.sizeBytes,
+            url: resolvedUpload.downloadUrl,
+            storagePath: resolvedUpload.storagePath,
+            contentType: resolvedUpload.contentType,
+            sizeBytes: resolvedUpload.sizeBytes,
+            ...(resolvedUpload.bucket ? { bucket: resolvedUpload.bucket } : {}),
+            source: resolvedUpload.source,
             order: formAttachmentsRef.current.length + successes.length,
             uploadedAt: new Date().toISOString(),
           };
           successes.push(entry);
         } catch (err) {
+          const code =
+            err && typeof err === 'object' && 'code' in err
+              ? String((err as { code?: unknown }).code || '')
+              : '';
+          if (code === 'storage/canceled' || uploadRegistryRef.current.isStale(sessionToken)) {
+            break;
+          }
           const msg = err instanceof Error ? err.message : 'Failed to upload attachment.';
           console.warn(`Product attachment upload error (${file.name}):`, err);
           failures.push({ file, fileName: file.name, message: msg });
+        } finally {
+          cancelHolder.fn?.();
         }
+      }
+
+      if (uploadRegistryRef.current.isStale(sessionToken) || !isMountedRef.current) {
+        if (successes.length > 0) {
+          void rollbackUploadedMediaOnWriteFailure({
+            targets: successes.map((att) => ({ url: att.url, storagePath: att.storagePath })),
+            productId: activeProductId,
+            reason: 'canceled',
+          });
+        }
+        return;
       }
 
       if (successes.length > 0) {
@@ -844,8 +1086,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         );
       }
     } finally {
-      setAttachmentUploadProgress(null);
-      setIsUploadingAttachment(false);
+      if (isMountedRef.current) {
+        setAttachmentUploadProgress(null);
+        setIsUploadingAttachment(false);
+      }
     }
   };
 
@@ -983,22 +1227,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
 
     const savedProduct = built.product;
     const previousStock = editingProduct ? editingProduct.stock : savedProduct.stock;
+    const uploadedThisSession = [...sessionUploadedTargetsRef.current];
 
-    const rollbackSessionUploadedFiles = async (): Promise<string[]> => {
-      const uploadedThisSession = sessionUploadedTargetsRef.current;
-      if (uploadedThisSession.length === 0) return [];
-      sessionUploadedTargetsRef.current = [];
-
+    const stripRolledBackTargetsFromFormState = (targetsToStrip: readonly MediaCleanupTarget[]) => {
+      if (targetsToStrip.length === 0) return;
       const rolledBackUrls = new Set(
-        uploadedThisSession.map((t) => t.url).filter((u): u is string => Boolean(u))
+        targetsToStrip.map((t) => t.url).filter((u): u is string => Boolean(u))
       );
       const rolledBackPaths = new Set(
-        uploadedThisSession.map((t) => t.storagePath).filter((p): p is string => Boolean(p))
+        targetsToStrip.map((t) => t.storagePath).filter((p): p is string => Boolean(p))
       );
 
-      const cleanupOutcome = await cleanupProductMediaTargets(uploadedThisSession);
-
-      // Strip rolled-back targets from local form state so user does not re-submit dead Storage URLs
       const isRolledBack = (url?: string, storagePath?: string) =>
         Boolean(
           (url && rolledBackUrls.has(url)) || (storagePath && rolledBackPaths.has(storagePath))
@@ -1025,24 +1264,30 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
           row.image && isRolledBack(row.image) ? { ...row, image: '' } : row
         )
       );
-
-      return cleanupOutcome.failedPaths;
     };
 
+    const saveAbortController = new AbortController();
+    saveAbortControllerRef.current = saveAbortController;
     isSavingRef.current = true;
     setIsSaving(true);
     try {
-      const result = await saveProductAsync(savedProduct);
+      const result = await saveProductAsync(savedProduct, {
+        cleanupTargetsOnFailure: uploadedThisSession,
+        signal: saveAbortController.signal,
+      });
+      if (!isMountedRef.current) return;
       refreshData();
 
       if (!result.ok) {
-        const failedRollbackPaths = await rollbackSessionUploadedFiles();
+        sessionUploadedTargetsRef.current = [];
+        stripRolledBackTargetsFromFormState(uploadedThisSession);
+        const failedRollbackPaths = result.cleanupFailedPaths ?? [];
         const baseErrMsg =
           result.errorMessage ||
           'Unable to persist product to database. Please check permissions and retry.';
         const errMsg =
           failedRollbackPaths.length > 0
-            ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically: ${failedRollbackPaths.join(', ')})`
+            ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically and were queued for retry: ${failedRollbackPaths.join(', ')})`
             : baseErrMsg;
         console.error('Admin product save failed:', errMsg);
         setModalError(errMsg);
@@ -1050,7 +1295,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         return;
       }
 
-      // Compute all Storage cleanup targets:
+      // Compute remaining Storage cleanup targets after successful Firestore save:
       // 1. Existing product files removed during edit
       // 2. Any newly uploaded files in this session that were subsequently removed before clicking Save
       const savedTargetKeys = new Set(
@@ -1061,7 +1306,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       const removedFromExisting = editingProduct
         ? collectRemovedMediaTargets(editingProduct, savedProduct)
         : [];
-      const unusedSessionUploads = sessionUploadedTargetsRef.current.filter((t) => {
+      const unusedSessionUploads = uploadedThisSession.filter((t) => {
         const key = t.storagePath || t.url;
         return Boolean(key && !savedTargetKeys.has(key));
       });
@@ -1070,7 +1315,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       const cleanupTargets = [...removedFromExisting, ...unusedSessionUploads];
       let cleanupWarning = '';
       if (cleanupTargets.length > 0) {
-        const cleanupRes = await cleanupProductMediaTargets(cleanupTargets);
+        const cleanupRes = await cleanupProductMediaTargets(cleanupTargets, {
+          productId: savedProduct.id,
+          queueFailuresForRetry: true,
+        });
         if (cleanupRes.failedPaths.length > 0) {
           cleanupWarning = ` (Storage cleanup incomplete for: ${cleanupRes.failedPaths.join(', ')})`;
           console.warn('Removed media cleanup warnings:', cleanupRes.failedPaths);
@@ -1111,18 +1359,32 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         feedbackTimerRef.current = null;
       }, 5000);
     } catch (err) {
-      const failedRollbackPaths = await rollbackSessionUploadedFiles();
+      sessionUploadedTargetsRef.current = [];
+      let failedRollbackPaths: string[] = [];
+      if (uploadedThisSession.length > 0) {
+        const rollbackOutcome = await rollbackUploadedMediaOnWriteFailure({
+          targets: uploadedThisSession,
+          productId: savedProduct.id,
+          reason: 'save_failed',
+        });
+        failedRollbackPaths = rollbackOutcome.failedPaths;
+      }
+      if (!isMountedRef.current) return;
+      stripRolledBackTargetsFromFormState(uploadedThisSession);
       const baseErrMsg = err instanceof Error ? err.message : 'Unexpected error saving product.';
       const errMsg =
         failedRollbackPaths.length > 0
-          ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically: ${failedRollbackPaths.join(', ')})`
+          ? `${baseErrMsg} (Some newly uploaded Storage files could not be deleted automatically and were queued for retry: ${failedRollbackPaths.join(', ')})`
           : baseErrMsg;
       console.error('Admin product save exception:', err);
       setModalError(errMsg);
       setFeedback({ type: 'error', msg: errMsg });
     } finally {
+      saveAbortControllerRef.current = null;
       isSavingRef.current = false;
-      setIsSaving(false);
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
     }
   };
 
@@ -1834,9 +2096,34 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   uploadMode="firebase"
                   multiple={true}
                   productId={activeProductId}
+                  cancelTrigger={modalCancelTrigger}
+                  onCancelHandleChange={(cancelFn) => {
+                    galleryCancelUnregisterRef.current?.();
+                    galleryCancelUnregisterRef.current = cancelFn
+                      ? uploadRegistryRef.current.registerCancelTask(cancelFn)
+                      : null;
+                  }}
+                  onCleanupCanceledUpload={(target) => {
+                    sessionUploadedTargetsRef.current = sessionUploadedTargetsRef.current.filter(
+                      (entry) =>
+                        !(target.storagePath && entry.storagePath === target.storagePath) &&
+                        !(target.url && entry.url === target.url)
+                    );
+                  }}
                   resetAfterUpload={true}
                   onUploadingChange={setIsUploadingImage}
                   onImageConverted={async (uploadedUrl, uploadedFileName, meta) => {
+                    if (!isMountedRef.current || !isModalOpenRef.current) {
+                      if (meta?.source === 'firebase' || meta?.storagePath) {
+                        void rollbackUploadedMediaOnWriteFailure({
+                          targets: [{ url: uploadedUrl, storagePath: meta?.storagePath }],
+                          productId: activeProductId,
+                          reason: 'canceled',
+                        });
+                      }
+                      return;
+                    }
+
                     const currentEditing = editingProductRef.current;
                     const nextDraftImages = mapUploadedImageUrlToProductImages(
                       formImagesRef.current,
@@ -2097,7 +2384,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                     data-testid="admin-attachment-progress"
                     className="p-3 rounded-xl bg-[#EAF3FF] border border-[#BAE6FD] space-y-1.5"
                   >
-                    <div className="flex items-center justify-between text-xs text-[#0369A1] font-semibold">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#0369A1] font-semibold">
                       <span className="inline-flex items-center gap-1.5 truncate">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[#007AFF] shrink-0" />
                         <span className="truncate">
@@ -2107,9 +2394,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                           {attachmentUploadProgress.fileName}
                         </span>
                       </span>
-                      <span className="font-mono tabular-nums font-bold text-[#007AFF]">
-                        {attachmentUploadProgress.percent}%
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono tabular-nums font-bold text-[#007AFF]">
+                          {attachmentUploadProgress.percent}%
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="admin-attachment-cancel-btn"
+                          onClick={handleCancelActiveAttachmentBatch}
+                          aria-label={lang === 'ar' ? 'إلغاء رفع المرفقات' : 'Cancel attachment upload'}
+                          className="px-2 py-0.5 rounded-lg bg-white hover:bg-red-50 border border-[#BAE6FD] text-[11px] font-bold text-[#DC2626] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="w-full h-2 rounded-full bg-white overflow-hidden">
                       <div
@@ -2142,23 +2441,45 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                       </div>
                     </div>
                     {attachmentUploadFailures.length > 0 && (
-                      <button
-                        type="button"
-                        data-testid="admin-attachment-retry-btn"
-                        onClick={() =>
-                          void executeAttachmentUploadBatch(
-                            attachmentUploadFailures.map((f) => f.file)
-                          )
-                        }
-                        className="px-3 py-1 rounded-lg bg-white hover:bg-red-100/60 border border-red-200 text-xs font-bold text-[#DC2626] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>
-                          {lang === 'ar'
-                            ? `إعادة رفع (${attachmentUploadFailures.length})`
-                            : `Retry Failed (${attachmentUploadFailures.length})`}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          data-testid="admin-attachment-retry-btn"
+                          onClick={() =>
+                            void executeAttachmentUploadBatch(
+                              attachmentUploadFailures.map((f) => f.file)
+                            )
+                          }
+                          className="px-3 py-1 rounded-lg bg-white hover:bg-red-100/60 border border-red-200 text-xs font-bold text-[#DC2626] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>
+                            {attachmentUploadFailures.length > 1
+                              ? lang === 'ar'
+                                ? `إعادة رفع (${attachmentUploadFailures.length})`
+                                : `Retry Failed (${attachmentUploadFailures.length})`
+                              : lang === 'ar'
+                              ? 'إعادة المحاولة'
+                              : 'Retry Upload'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="admin-attachment-server-fallback-btn"
+                          onClick={() =>
+                            void executeAttachmentUploadBatch(
+                              attachmentUploadFailures.map((f) => f.file),
+                              { mode: 'server' }
+                            )
+                          }
+                          className="px-3 py-1 rounded-lg bg-white hover:bg-[#EAF3FF] border border-[#DCE5F0] text-xs font-bold text-[#007AFF] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Server className="w-3 h-3" />
+                          <span>
+                            {lang === 'ar' ? 'الرفع عبر خادم المتجر' : 'Upload via Store Server'}
+                          </span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

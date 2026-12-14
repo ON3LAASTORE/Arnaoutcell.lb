@@ -1,5 +1,6 @@
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from './imageResolutionHelpers';
 import { isTrustedFirebaseStorageUrl } from './localAssetRecovery';
+import { isTrustedStoreServerAssetUrl } from './apiUrlHelpers';
 import { ProductAttachment, ProductMediaFile } from '../types';
 
 /**
@@ -263,8 +264,18 @@ export function sanitizeProductColorsForFirestore(
 function isAllowedAttachmentDownloadUrl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return '';
-  if (isTrustedFirebaseStorageUrl(trimmed)) return trimmed;
-  if (trimmed.startsWith('/api/catalog/media/') || trimmed.startsWith('/uploads/')) {
+  if (isTrustedFirebaseStorageUrl(trimmed) || isTrustedStoreServerAssetUrl(trimmed)) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('/api/catalog/media/') ||
+    lower.startsWith('/api/catalog/attachments/') ||
+    lower.startsWith('/uploads/')
+  ) {
+    return trimmed;
+  }
+  if (lower.startsWith('data:') && trimmed.length <= FIRESTORE_MAX_INLINE_IMAGE_CHARS) {
     return trimmed;
   }
   return resolveFullResolutionImageUrl(trimmed);

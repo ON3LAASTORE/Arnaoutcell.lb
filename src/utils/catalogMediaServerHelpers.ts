@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const CATALOG_MEDIA_MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+export const CATALOG_ATTACHMENT_MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15MB
 
 export interface ParsedImageUpload {
   fileName: string;
@@ -21,9 +22,29 @@ export interface InvalidCatalogImage {
   valid: false;
   error: string;
   statusCode: number;
+  code?: string;
 }
 
 export type CatalogImageValidationResult = ValidatedCatalogImage | InvalidCatalogImage;
+
+export interface ValidatedCatalogAttachment {
+  valid: true;
+  mimeType: string;
+  extension: string;
+  originalFileName: string;
+  buffer: Buffer;
+}
+
+export interface InvalidCatalogAttachment {
+  valid: false;
+  error: string;
+  statusCode: number;
+  code: string;
+}
+
+export type CatalogAttachmentValidationResult =
+  | ValidatedCatalogAttachment
+  | InvalidCatalogAttachment;
 
 const CONTENT_TYPE_TO_MIME: Record<string, 'image/jpeg' | 'image/png' | 'image/webp'> = {
   'image/jpeg': 'image/jpeg',
@@ -127,12 +148,13 @@ export function validateUploadedImageBuffer(
 }
 
 /**
- * Parses a single-file `multipart/form-data` binary payload cleanly using Buffer boundaries
- * so binary JPEG/PNG/WebP bytes remain bit-exact without UTF-8 corruption.
+ * Parses any single-file `multipart/form-data` binary payload cleanly using Buffer boundaries
+ * so binary bytes (images, PDFs, DOCXs, ZIPs) remain bit-exact without UTF-8 corruption.
  */
-export function parseMultipartImageUpload(
+export function parseMultipartFileUpload(
   bodyBuffer: Buffer,
-  contentTypeHeader: string | undefined
+  contentTypeHeader: string | undefined,
+  defaultFileName: string = 'uploaded-file.bin'
 ): ParsedImageUpload | null {
   if (!Buffer.isBuffer(bodyBuffer) || bodyBuffer.length === 0 || !contentTypeHeader) {
     return null;
@@ -184,10 +206,16 @@ export function parseMultipartImageUpload(
     const filenameMatch = dispMatch?.[0].match(/filename\*?=(?:UTF-8''|"([^"]*)"|([^;\r\n\s]+))/i);
     if (filenameMatch) {
       const mimeMatch = headersText.match(/content-type:\s*([^\r\n;]+)/i);
-      const decodedName = filenameMatch[1] ?? filenameMatch[2] ?? 'product-image.jpg';
-      const rawName = path.basename(decodedName || 'product-image.jpg');
+      const rawEncodedName = filenameMatch[1] ?? filenameMatch[2] ?? defaultFileName;
+      let decodedName = rawEncodedName;
+      try {
+        decodedName = decodeURIComponent(rawEncodedName);
+      } catch {
+        decodedName = rawEncodedName;
+      }
+      const rawName = path.basename(decodedName || defaultFileName);
       return {
-        fileName: rawName || 'product-image.jpg',
+        fileName: rawName || defaultFileName,
         mimeType: (mimeMatch?.[1] || 'application/octet-stream').trim().toLowerCase(),
         buffer: bodyBuffer.subarray(dataStart, dataEnd),
       };
@@ -197,6 +225,16 @@ export function parseMultipartImageUpload(
   }
 
   return null;
+}
+
+/**
+ * Parses a single-file `multipart/form-data` binary image payload cleanly using Buffer boundaries.
+ */
+export function parseMultipartImageUpload(
+  bodyBuffer: Buffer,
+  contentTypeHeader: string | undefined
+): ParsedImageUpload | null {
+  return parseMultipartFileUpload(bodyBuffer, contentTypeHeader, 'product-image.jpg');
 }
 
 /**
@@ -221,14 +259,158 @@ export function parseDataUrlImageUpload(
   };
 }
 
+const ATTACHMENT_EXT_TO_MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.zip': 'application/zip',
+  '.json': 'application/json',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+/**
+ * Decodes a Base64 data URL (`data:<mime>;base64,...`) for product attachments.
+ */
+export function parseDataUrlAttachmentUpload(
+  dataUrl: string,
+  fileName: string = 'attachment.pdf'
+): ParsedImageUpload | null {
+  if (typeof dataUrl !== 'string') return null;
+  const match = dataUrl.trim().match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+
+  const mimeType = match[1].trim().toLowerCase();
+  const cleanPayload = match[2].replace(/\s+/g, '');
+  if (!cleanPayload) return null;
+
+  const buffer = Buffer.from(cleanPayload, 'base64');
+  return {
+    fileName: path.basename(fileName || 'attachment.pdf'),
+    mimeType,
+    buffer,
+  };
+}
+
+/**
+ * Validates product attachment payloads (PDF, DOC, DOCX, XLS, XLSX, TXT, CSV, ZIP, JSON, JPG, PNG, WebP)
+ * against max size, allowed extension, and binary signature checks where applicable.
+ */
+export function validateUploadedAttachmentBuffer(
+  buffer: Buffer,
+  fileName: string,
+  claimedMimeType?: string,
+  maxBytes: number = CATALOG_ATTACHMENT_MAX_UPLOAD_BYTES
+): CatalogAttachmentValidationResult {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    return {
+      valid: false,
+      statusCode: 400,
+      code: 'ATTACHMENT_EMPTY',
+      error: 'Uploaded attachment file is empty. Please choose a valid document or image.',
+    };
+  }
+
+  if (buffer.length > maxBytes) {
+    const maxMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+    return {
+      valid: false,
+      statusCode: 413,
+      code: 'ATTACHMENT_TOO_LARGE',
+      error: `Attachment exceeds maximum size limit of ${maxMb} MB.`,
+    };
+  }
+
+  const cleanName = path.basename((fileName || '').trim() || 'attachment.pdf');
+  const rawExt = path.extname(cleanName).toLowerCase();
+  const canonicalMime = ATTACHMENT_EXT_TO_MIME[rawExt];
+  if (!rawExt || !canonicalMime) {
+    return {
+      valid: false,
+      statusCode: 400,
+      code: 'ATTACHMENT_UNSUPPORTED_TYPE',
+      error:
+        'Unsupported attachment format. Allowed formats: PDF, DOC, DOCX, XLS, XLSX, TXT, CSV, ZIP, JSON, JPG, PNG, WebP.',
+    };
+  }
+
+  if (rawExt === '.pdf') {
+    const header = buffer.subarray(0, 8).toString('ascii');
+    if (!header.includes('%PDF-')) {
+      return {
+        valid: false,
+        statusCode: 400,
+        code: 'ATTACHMENT_INVALID_PDF',
+        error: 'Uploaded PDF file does not match a valid PDF document signature.',
+      };
+    }
+  } else if (rawExt === '.jpg' || rawExt === '.jpeg' || rawExt === '.png' || rawExt === '.webp') {
+    const detected = detectImageMimeFromMagicBytes(buffer);
+    if (!detected) {
+      return {
+        valid: false,
+        statusCode: 400,
+        code: 'ATTACHMENT_INVALID_IMAGE',
+        error: 'Unsupported or corrupted image attachment. Please upload a valid JPG, PNG, or WebP file.',
+      };
+    }
+  } else if (rawExt === '.zip' || rawExt === '.docx' || rawExt === '.xlsx') {
+    const isZipMagic =
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      ((buffer[2] === 0x03 && buffer[3] === 0x04) || (buffer[2] === 0x05 && buffer[3] === 0x06));
+    if (!isZipMagic) {
+      return {
+        valid: false,
+        statusCode: 400,
+        code: 'ATTACHMENT_INVALID_ARCHIVE',
+        error: `Uploaded ${rawExt.toUpperCase()} file has an invalid archive header.`,
+      };
+    }
+  } else if (rawExt === '.txt' || rawExt === '.csv' || rawExt === '.json') {
+    const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+    if (sample.includes(0x00)) {
+      return {
+        valid: false,
+        statusCode: 400,
+        code: 'ATTACHMENT_INVALID_TEXT',
+        error: `Uploaded ${rawExt.toUpperCase()} file contains invalid binary data.`,
+      };
+    }
+  }
+
+  const normalizedClaimed = typeof claimedMimeType === 'string'
+    ? claimedMimeType.split(';')[0].trim().toLowerCase()
+    : '';
+  const finalMimeType =
+    normalizedClaimed && normalizedClaimed !== 'application/octet-stream'
+      ? normalizedClaimed
+      : canonicalMime.split(';')[0].trim();
+
+  return {
+    valid: true,
+    mimeType: finalMimeType,
+    extension: rawExt.slice(1),
+    originalFileName: cleanName,
+    buffer,
+  };
+}
+
 /**
  * Persists a validated image buffer inside `mediaDir` with a safe generated filename
- * and returns its public `/api/catalog/media/...` route URL.
+ * and returns its public `/api/catalog/media/...` route URL and relative storagePath.
  */
 export function persistCatalogMediaFile(
   mediaDir: string,
   validated: ValidatedCatalogImage
-): { fileName: string; filePath: string; publicUrl: string } {
+): { fileName: string; filePath: string; publicUrl: string; storagePath: string } {
   fs.mkdirSync(mediaDir, { recursive: true });
   const randomSuffix = crypto.randomBytes(6).toString('hex');
   const fileName = `prod-img-${Date.now()}-${randomSuffix}.${validated.extension}`;
@@ -239,6 +421,74 @@ export function persistCatalogMediaFile(
     fileName,
     filePath,
     publicUrl: `/api/catalog/media/${fileName}`,
+    storagePath: `media/${fileName}`,
+  };
+}
+
+/**
+ * Persists a validated attachment buffer inside `attachmentsDir` with a safe generated filename
+ * and returns its `/api/catalog/attachments/...` URL and relative `attachments/...` storagePath.
+ */
+export function persistCatalogAttachmentFile(
+  attachmentsDir: string,
+  validated: ValidatedCatalogAttachment
+): { fileName: string; filePath: string; publicUrl: string; storagePath: string } {
+  fs.mkdirSync(attachmentsDir, { recursive: true });
+  const randomSuffix = crypto.randomBytes(6).toString('hex');
+  const rawStem = path.basename(
+    validated.originalFileName,
+    path.extname(validated.originalFileName)
+  );
+  const safeStem = rawStem
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const fileName = `prod-att-${Date.now()}-${randomSuffix}-${safeStem || 'file'}.${validated.extension}`;
+  const filePath = path.join(attachmentsDir, fileName);
+  fs.writeFileSync(filePath, validated.buffer);
+
+  return {
+    fileName,
+    filePath,
+    publicUrl: `/api/catalog/attachments/${fileName}`,
+    storagePath: `attachments/${fileName}`,
+  };
+}
+
+/**
+ * Safely resolves a requested attachment filename inside `attachmentsDir`, blocking traversal.
+ */
+export function resolveSafeCatalogAttachmentPath(
+  attachmentsDir: string,
+  requestedFileName: string
+): { filePath: string; mimeType: string; downloadName: string } | null {
+  if (typeof requestedFileName !== 'string') return null;
+  const raw = requestedFileName.trim();
+  if (!raw || raw.includes('/') || raw.includes('\\') || raw.includes('..')) {
+    return null;
+  }
+  const clean = path.basename(raw);
+  if (!/^[a-zA-Z0-9._-]+$/.test(clean)) {
+    return null;
+  }
+
+  const ext = path.extname(clean).toLowerCase();
+  const mimeType = ATTACHMENT_EXT_TO_MIME[ext];
+  if (!mimeType) {
+    return null;
+  }
+
+  const resolvedDir = path.resolve(attachmentsDir);
+  const resolvedTarget = path.resolve(resolvedDir, clean);
+  if (!resolvedTarget.startsWith(resolvedDir + path.sep)) {
+    return null;
+  }
+
+  return {
+    filePath: resolvedTarget,
+    mimeType,
+    downloadName: clean,
   };
 }
 
@@ -250,7 +500,11 @@ export function resolveSafeCatalogMediaPath(
   requestedFileName: string
 ): { filePath: string; mimeType: string } | null {
   if (typeof requestedFileName !== 'string') return null;
-  const clean = path.basename(requestedFileName.trim());
+  const raw = requestedFileName.trim();
+  if (!raw || raw.includes('/') || raw.includes('\\') || raw.includes('..')) {
+    return null;
+  }
+  const clean = path.basename(raw);
   if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(clean)) {
     return null;
   }

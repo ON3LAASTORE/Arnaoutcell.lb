@@ -28,6 +28,10 @@ import {
   validateImageFile,
 } from '../utils/imageUploadHelpers';
 import {
+  PRODUCT_ATTACHMENT_MAX_SIZE,
+  validateAttachmentFile,
+} from './firebaseStorageService';
+import {
   executeProductImageUploadTransport,
   ProductImageUploadProgressEvent,
   UploadTransportResult,
@@ -56,6 +60,15 @@ import {
   DEFAULT_FULL_RES_FALLBACK_IMAGE,
   resolveFullResolutionImageUrl,
 } from '../utils/imageResolutionHelpers';
+import {
+  extractAllProductMediaTargets,
+  MediaCleanupTarget,
+} from '../utils/productMediaHelpers';
+import { commitStorageUploads } from '../utils/storageCleanupHelpers';
+import {
+  ProductMediaCleanupDeps,
+  rollbackUploadedMediaOnWriteFailure,
+} from './productMediaService';
 import {
   getLocalProductFallbackByCategory,
   normalizeLocalAssetPath,
@@ -363,10 +376,18 @@ export function saveProducts(products: Product[]): void {
 
 export interface SaveProductResult {
   ok: boolean;
+  canceled?: boolean;
   product: Product;
   persistedToServer: boolean;
   persistedToFirestore: boolean;
   errorMessage?: string;
+  cleanupFailedPaths?: string[];
+}
+
+export interface SaveProductOptions {
+  cleanupTargetsOnFailure?: readonly MediaCleanupTarget[];
+  signal?: AbortSignal;
+  cleanupDeps?: ProductMediaCleanupDeps;
 }
 
 export interface DeleteProductResult {
@@ -491,9 +512,56 @@ export async function uploadProductImageFile(
       );
       return {
         url: compactDataUrl,
+        path: '',
+        storagePath: '',
         fileName: uploadFileName,
         mimeType,
         sizeBytes: compactDataUrl.length,
+        storageMode: 'inline_fallback',
+      };
+    },
+  });
+}
+
+export async function uploadProductAttachmentFile(
+  file: File,
+  options?: {
+    onProgress?: (event: ProductImageUploadProgressEvent) => void;
+    onAbortReady?: (abortFn: () => void) => void;
+  }
+): Promise<UploadedCatalogImageResult> {
+  const validation = validateAttachmentFile(file, PRODUCT_ATTACHMENT_MAX_SIZE);
+  if (!validation.valid) {
+    throw new Error(validation.error || 'Invalid product attachment file.');
+  }
+
+  const uploadFileName = file.name || 'attachment.pdf';
+  return executeProductImageUploadTransport({
+    uploadBlob: file,
+    uploadFileName,
+    endpointUrl: '/api/catalog/upload-attachment',
+    fallbackErrorMessage: 'Failed to upload product attachment via Store Server',
+    onUploadProgress: options?.onProgress,
+    onAbortReady: options?.onAbortReady,
+    hasAdminToken: () => Boolean(getAdminApiToken()),
+    ensureAdminSession: restoreAdminApiSession,
+    onSessionExpired: () => emitAdminSessionExpired('server_401'),
+    getHeaders: getAdminApiHeaders,
+    blobToDataUrl,
+    buildOfflineInlineFallback: async () => {
+      const dataUrl = await blobToDataUrl(file);
+      if (dataUrl.length > 140_000) {
+        throw new Error(
+          'Store Server upload endpoint is unreachable and attachment exceeds inline Firestore limit.'
+        );
+      }
+      return {
+        url: dataUrl,
+        path: '',
+        storagePath: '',
+        fileName: uploadFileName,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size || dataUrl.length,
         storageMode: 'inline_fallback',
       };
     },
@@ -605,8 +673,41 @@ function logProductSaveActivity(normalized: Product, existing?: Product): void {
   }
 }
 
-export async function saveProductAsync(product: Product): Promise<SaveProductResult> {
+export async function saveProductAsync(
+  product: Product,
+  options?: SaveProductOptions
+): Promise<SaveProductResult> {
   const safeId = sanitizeProductId(product.id);
+  const cleanupTargets = options?.cleanupTargetsOnFailure ?? [];
+
+  const cleanupStagedStorageOnFailure = async (
+    reason: 'firestore_error' | 'canceled' | 'aborted' | 'save_failed'
+  ): Promise<string[]> => {
+    if (!Array.isArray(cleanupTargets) || cleanupTargets.length === 0) {
+      return [];
+    }
+    const outcome = await rollbackUploadedMediaOnWriteFailure({
+      targets: cleanupTargets,
+      productId: safeId,
+      reason,
+      deps: options?.cleanupDeps,
+    });
+    return outcome.failedPaths;
+  };
+
+  if (options?.signal?.aborted) {
+    const cleanupFailedPaths = await cleanupStagedStorageOnFailure('canceled');
+    return {
+      ok: false,
+      canceled: true,
+      product,
+      persistedToServer: false,
+      persistedToFirestore: false,
+      errorMessage: 'Product save was canceled before persistence.',
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
   const previousProducts = getProducts();
   const wasDeletedPreviously = getLocalDeletedProductIds().includes(safeId);
   const previousOverlayRecord = getCachedServerCatalogOverlay().records.find(
@@ -632,31 +733,76 @@ export async function saveProductAsync(product: Product): Promise<SaveProductRes
 
   const { normalized, existing } = applyLocalProductSave(product);
 
-  const [cloudResult, serverResult] = await Promise.all([
-    persistProductToCloud(normalized),
-    persistProductToServer(normalized, false),
-  ]);
+  let cloudResult: Awaited<ReturnType<typeof persistProductToCloud>>;
+  let serverResult: Awaited<ReturnType<typeof persistProductToServer>>;
+  try {
+    [cloudResult, serverResult] = await Promise.all([
+      persistProductToCloud(normalized, {
+        signal: options?.signal,
+        cleanupDeps: options?.cleanupDeps,
+      }),
+      persistProductToServer(normalized, false),
+    ]);
+  } catch (err) {
+    const isCanceled = Boolean(options?.signal?.aborted);
+    rollbackSave();
+    const cleanupFailedPaths = await cleanupStagedStorageOnFailure(
+      isCanceled ? 'aborted' : 'save_failed'
+    );
+    return {
+      ok: false,
+      ...(isCanceled ? { canceled: true } : {}),
+      product: normalized,
+      persistedToServer: false,
+      persistedToFirestore: false,
+      errorMessage: err instanceof Error ? err.message : 'Unexpected database save failure.',
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
 
   if (cloudResult.status === 'saved') {
     upsertLocalServerOverlayRecord(normalized, true);
     persistProductToServer(normalized, true).catch(() => {});
   }
 
-  if (cloudResult.status === 'error') {
-    const errMsg = cloudResult.errorMessage || 'Firestore rejected product save.';
-    console.error(`Failed to save product "${normalized.name}" (${normalized.id}) to Firestore:`, errMsg);
+  const rollbackServerMirrorIfWritten = () => {
     if (serverResult.ok && !existing) {
       deleteProductFromServer(safeId).catch(() => {});
     } else if (serverResult.ok && existing) {
-      persistProductToServer(existing, Boolean(previousOverlayRecord?.syncedToFirestore)).catch(() => {});
+      persistProductToServer(existing, Boolean(previousOverlayRecord?.syncedToFirestore)).catch(
+        () => {}
+      );
     }
+  };
+
+  if (cloudResult.status === 'canceled' || (options?.signal?.aborted && !cloudResult.persisted)) {
+    rollbackServerMirrorIfWritten();
     rollbackSave();
+    const cleanupFailedPaths = await cleanupStagedStorageOnFailure('canceled');
+    return {
+      ok: false,
+      canceled: true,
+      product: normalized,
+      persistedToServer: false,
+      persistedToFirestore: false,
+      errorMessage: cloudResult.errorMessage || 'Product save was canceled.',
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
+  if (cloudResult.status === 'error') {
+    const errMsg = cloudResult.errorMessage || 'Firestore rejected product save.';
+    console.error(`Failed to save product "${normalized.name}" (${normalized.id}) to Firestore:`, errMsg);
+    rollbackServerMirrorIfWritten();
+    rollbackSave();
+    const cleanupFailedPaths = await cleanupStagedStorageOnFailure('firestore_error');
     return {
       ok: false,
       product: normalized,
       persistedToServer: false,
       persistedToFirestore: false,
       errorMessage: errMsg,
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
     };
   }
 
@@ -667,15 +813,21 @@ export async function saveProductAsync(product: Product): Promise<SaveProductRes
       'Unable to persist product to database. Please verify your admin session and retry.';
     console.error(`Failed to persist product "${normalized.name}" (${normalized.id}):`, errMsg);
     rollbackSave();
+    const cleanupFailedPaths = await cleanupStagedStorageOnFailure('save_failed');
     return {
       ok: false,
       product: normalized,
       persistedToServer: false,
       persistedToFirestore: false,
       errorMessage: errMsg,
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
     };
   }
 
+  commitStorageUploads(
+    extractAllProductMediaTargets(normalized),
+    options?.cleanupDeps?.storage
+  );
   logProductSaveActivity(normalized, existing);
   return {
     ok: true,

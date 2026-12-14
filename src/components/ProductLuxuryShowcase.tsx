@@ -31,6 +31,7 @@ import {
 } from '../utils/colorVariantHelpers';
 import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
 import { buildProductImageCandidates } from '../utils/localAssetRecovery';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 import {
   buildCapacityOptions,
   buildLuxuryCarouselImages,
@@ -509,9 +510,11 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     setIsSidekickOpen(true);
 
     try {
-      const response = await fetch('/api/sidekick/ask', {
+      const sidekickUrl = resolveApiUrl('/api/sidekick/ask');
+      const response = await fetch(sidekickUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: getApiFetchCredentials(sidekickUrl),
         signal: controller.signal,
         body: JSON.stringify({
           productName: rawTitle,

@@ -1,5 +1,6 @@
 import { Product, ProductColorOption } from '../types';
 import { isStructuredColorOption } from './colorVariantHelpers';
+import { isTrustedStoreServerAssetUrl } from './apiUrlHelpers';
 
 export const LOCAL_SAFE_FALLBACK_ASSET = '/on-alaa-store-profile.png';
 
@@ -219,6 +220,7 @@ function isLocalRootPath(pathname: string): boolean {
     lower.startsWith('/videos/') ||
     lower.startsWith('/assets/') ||
     lower.startsWith('/api/catalog/media/') ||
+    lower.startsWith('/api/catalog/attachments/') ||
     lower.startsWith('/products/') ||
     lower.startsWith('/uploads/') ||
     Boolean(CANONICAL_PUBLIC_ASSET_MAP[extractFilenameFromPath(lower)])
@@ -261,7 +263,10 @@ export function normalizeLocalAssetPath(
       if (parsed.hostname.toLowerCase().endsWith('mixkit.co')) {
         return '/videos/oppo-reno16-series-5g.mp4';
       }
-      if (!trimmed.startsWith('//') && isTrustedFirebaseStorageUrl(trimmed)) {
+      if (
+        !trimmed.startsWith('//') &&
+        (isTrustedFirebaseStorageUrl(trimmed) || isTrustedStoreServerAssetUrl(trimmed))
+      ) {
         return trimmed;
       }
       const pathname = parsed.pathname;
@@ -270,6 +275,9 @@ export function normalizeLocalAssetPath(
         const suffix = pathname.slice('/api/catalog/media/'.length);
         const alias = LEGACY_CATALOG_MEDIA_ALIASES[suffix.toLowerCase()];
         return alias || pathname;
+      }
+      if (pathnameLower.startsWith('/api/catalog/attachments/')) {
+        return pathname;
       }
       const filename = extractFilenameFromPath(pathnameLower);
       if (CANONICAL_PUBLIC_ASSET_MAP[filename]) {
@@ -298,11 +306,15 @@ export function normalizeLocalAssetPath(
     cleaned = cleaned.replace(/^\/?public/i, '');
   }
 
-  // Preserve server-persisted catalog media URLs (including accidental missing leading slash)
+  // Preserve server-persisted catalog media & attachment URLs (including accidental missing leading slash)
   if (/^\/?api\/catalog\/media\//i.test(cleaned)) {
     const suffix = cleaned.replace(/^\/?api\/catalog\/media\//i, '');
     const alias = LEGACY_CATALOG_MEDIA_ALIASES[suffix.toLowerCase()];
     return alias || `/api/catalog/media/${suffix}`;
+  }
+  if (/^\/?api\/catalog\/attachments\//i.test(cleaned)) {
+    const suffix = cleaned.replace(/^\/?api\/catalog\/attachments\//i, '');
+    return `/api/catalog/attachments/${suffix}`;
   }
 
   // Preserve Vite /assets/ output hashes as root-relative paths
@@ -347,7 +359,12 @@ export function isAllowedLocalOrUploadedMediaUrl(url?: string | null): boolean {
     return true;
   }
   const normalized = normalizeLocalAssetPath(trimmed);
-  return Boolean(normalized && (normalized.startsWith('/') || isTrustedFirebaseStorageUrl(normalized)));
+  return Boolean(
+    normalized &&
+      (normalized.startsWith('/') ||
+        isTrustedFirebaseStorageUrl(normalized) ||
+        isTrustedStoreServerAssetUrl(normalized))
+  );
 }
 
 /**
@@ -366,6 +383,7 @@ export function isLocalOrBundledAssetPath(url?: string | null): boolean {
     trimmed.startsWith('/videos/') ||
     trimmed.startsWith('/assets/') ||
     trimmed.startsWith('/api/catalog/media/') ||
+    trimmed.startsWith('/api/catalog/attachments/') ||
     trimmed.startsWith('/products/') ||
     trimmed.startsWith('/uploads/')
   ) {

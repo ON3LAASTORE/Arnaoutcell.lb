@@ -3,6 +3,7 @@ import {
   isTrustedFirebaseStorageUrl,
   normalizeLocalAssetPath,
 } from './localAssetRecovery';
+import { isTrustedStoreServerAssetUrl } from './apiUrlHelpers';
 
 export const FOUR_K_MAX_WIDTH = 3840;
 export const FOUR_K_MAX_HEIGHT = 2160;
@@ -106,7 +107,11 @@ export function resolveFullResolutionImageUrl(src: string | undefined | null): s
   }
 
   const localNormalized = normalizeLocalAssetPath(trimmed);
-  if (localNormalized.startsWith('/') || isTrustedFirebaseStorageUrl(localNormalized)) {
+  if (
+    localNormalized.startsWith('/') ||
+    isTrustedFirebaseStorageUrl(localNormalized) ||
+    isTrustedStoreServerAssetUrl(localNormalized)
+  ) {
     return localNormalized;
   }
 

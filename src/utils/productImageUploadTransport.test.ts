@@ -337,3 +337,48 @@ test('computes upload progress percentages safely and reports progress milestone
   assert.equal(reportedPercents[0], 5);
   assert.equal(reportedPercents[reportedPercents.length - 1], 100);
 });
+
+test('falls back via JSON & inline fallback when server returns HTTP 404 non-JSON HTML and preserves storagePath on success', async () => {
+  const seenUrls: string[] = [];
+  let attempt = 0;
+
+  const resFrom404Fallback = await executeProductImageUploadTransport({
+    uploadBlob: createTinyBlob(),
+    uploadFileName: 'acefast-e27-manual-suction-cup-magnetic-phone-holder.jpg',
+    endpointUrl: '/api/catalog/upload-attachment',
+    retryDelayMs: 0,
+    hasAdminToken: () => true,
+    ensureAdminSession: async () => ({ authenticated: true }),
+    onSessionExpired: () => {},
+    getHeaders: (extra) => ({ ...(extra || {}) }),
+    blobToDataUrl: async () => 'data:image/png;base64,iVBORw0K',
+    fetchFn: (async (url) => {
+      seenUrls.push(String(url));
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response('<!doctype html><html><body>404 Not Found</body></html>', {
+          status: 404,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          url: '/api/catalog/attachments/prod-att-1-acefast.jpg',
+          path: '/api/catalog/attachments/prod-att-1-acefast.jpg',
+          storagePath: 'attachments/prod-att-1-acefast.jpg',
+          fileName: 'prod-att-1-acefast.jpg',
+          mimeType: 'image/png',
+          sizeBytes: 8,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch,
+  });
+
+  assert.equal(seenUrls.every((u) => u.endsWith('/api/catalog/upload-attachment')), true);
+  assert.equal(resFrom404Fallback.url, '/api/catalog/attachments/prod-att-1-acefast.jpg');
+  assert.equal(resFrom404Fallback.path, '/api/catalog/attachments/prod-att-1-acefast.jpg');
+  assert.equal(resFrom404Fallback.storagePath, 'attachments/prod-att-1-acefast.jpg');
+});
+

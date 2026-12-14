@@ -4,6 +4,8 @@
  * local/cached data without throwing uncaught exceptions or spamming exhausted projects.
  */
 
+import { getApiFetchCredentials, resolveApiUrl } from './apiUrlHelpers';
+
 export const FIRESTORE_QUOTA_COOLDOWN_KEY = 'arnaout_firestore_quota_cooldown_until';
 export const DEFAULT_FIRESTORE_QUOTA_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -322,10 +324,11 @@ export async function probeFirestoreAvailability(options?: {
       : null;
 
     try {
-      const response = await resolvedFetch('/api/firestore/status', {
+      const statusUrl = resolveApiUrl('/api/firestore/status');
+      const response = await resolvedFetch(statusUrl, {
         method: 'GET',
         cache: 'no-store',
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(statusUrl),
         ...(controller ? { signal: controller.signal } : {}),
       });
 

@@ -10,6 +10,7 @@ import {
   markFirestoreQuotaExceeded,
 } from '../utils/firestoreQuotaHelpers';
 import { getAdminApiHeaders } from './authService';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 const STORAGE_KEYS = {
   POSTS: 'arnaout_social_posts_v2',
@@ -434,10 +435,11 @@ export async function publishDirectViaBackend(params: {
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/social/publish-direct', {
+    const url = resolveApiUrl('/api/social/publish-direct');
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify(params),
     });
 
@@ -473,10 +475,11 @@ export async function publishDirectViaBackend(params: {
  */
 export async function fetchBackendSocialAccounts(): Promise<SocialAccountConfig[]> {
   try {
-    const res = await fetch('/api/social/accounts', {
+    const url = resolveApiUrl('/api/social/accounts');
+    const res = await fetch(url, {
       method: 'GET',
       headers: getAdminApiHeaders(),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
     if (res.ok) {
       const data = await res.json();
@@ -499,10 +502,11 @@ export async function saveBackendSocialAccount(accountData: Partial<SocialAccoun
   twitterAccessToken?: string;
 }): Promise<{ success: boolean; message: string; error?: string }> {
   try {
-    const res = await fetch('/api/social/accounts/save', {
+    const url = resolveApiUrl('/api/social/accounts/save');
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify(accountData),
     });
     return await res.json();
@@ -525,10 +529,11 @@ export async function verifyBackendSocialAccount(platform: SocialPlatform): Prom
   data?: Record<string, unknown>;
 }> {
   try {
-    const res = await fetch('/api/social/accounts/verify', {
+    const url = resolveApiUrl('/api/social/accounts/verify');
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({ platform }),
     });
     return await res.json();
@@ -545,10 +550,11 @@ export async function verifyBackendSocialAccount(platform: SocialPlatform): Prom
  */
 export async function disconnectBackendSocialAccount(platform: SocialPlatform): Promise<{ success: boolean }> {
   try {
-    const res = await fetch('/api/social/accounts/disconnect', {
+    const url = resolveApiUrl('/api/social/accounts/disconnect');
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({ platform }),
     });
     return await res.json();
@@ -562,10 +568,11 @@ export async function disconnectBackendSocialAccount(platform: SocialPlatform): 
  */
 export async function fetchBackendPublishLogs(): Promise<Record<string, unknown>[]> {
   try {
-    const res = await fetch('/api/social/logs', {
+    const url = resolveApiUrl('/api/social/logs');
+    const res = await fetch(url, {
       method: 'GET',
       headers: getAdminApiHeaders(),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
     if (res.ok) {
       const data = await res.json();
@@ -591,10 +598,11 @@ export async function fetchInstagramStatus(): Promise<{
   directPublishSupported: boolean;
 }> {
   try {
-    const res = await fetch('/api/social/instagram-status', {
+    const url = resolveApiUrl('/api/social/instagram-status');
+    const res = await fetch(url, {
       method: 'GET',
       headers: getAdminApiHeaders(),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
     if (res.ok) {
       return await res.json();
@@ -635,10 +643,11 @@ export async function publishToInstagramDirectly(params: {
   metaSubcode?: number;
 }> {
   try {
-    const res = await fetch('/api/social/publish-instagram', {
+    const url = resolveApiUrl('/api/social/publish-instagram');
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify(params),
     });
     return await res.json();

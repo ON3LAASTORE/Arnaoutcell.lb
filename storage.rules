@@ -1,0 +1,49 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'optimatech.lb@gmail.com',
+          'alaa@onalaastore.com',
+          'admin@arnaoutcell.com',
+          'admin@onalaastore.com'
+        ];
+    }
+
+    function isAllowedProductImageUpload() {
+      return request.resource != null
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    function isAllowedProductAttachmentUpload() {
+      return request.resource != null
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches(
+          '(application/pdf|text/plain|text/csv|application/msword|application/vnd\\.openxmlformats-officedocument\\..*|application/vnd\\.ms-excel|application/zip|application/x-zip-compressed|application/json|application/octet-stream|image/(jpeg|jpg|png|webp))'
+        );
+    }
+
+    // Product attachments (manuals, spec sheets, PDFs, docs)
+    match /products/{productId}/attachments/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isAllowedProductAttachmentUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Product gallery, primary photos & color swatches
+    match /products/{productId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isAllowedProductImageUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Fallback default-deny for all other paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

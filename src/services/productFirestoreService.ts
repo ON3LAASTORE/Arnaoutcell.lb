@@ -30,6 +30,7 @@ import {
   shouldLogFirestoreQuotaWarning,
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 import {
   enforceFirestoreProductPayloadLimit,
   isFirestoreDocumentSizeError,
@@ -56,6 +57,15 @@ import {
   buildFirestoreProductImagePatch,
   ProductImageUploadMappingOptions,
 } from '../utils/firebaseStorageUploadHelpers';
+import {
+  extractAllProductMediaTargets,
+  MediaCleanupTarget,
+} from '../utils/productMediaHelpers';
+import { commitStorageUploads } from '../utils/storageCleanupHelpers';
+import {
+  ProductMediaCleanupDeps,
+  rollbackUploadedMediaOnWriteFailure,
+} from './productMediaService';
 
 const PRODUCTS_COLLECTION = 'products';
 const INVENTORY_COLLECTION = 'inventory';
@@ -65,8 +75,21 @@ const LOCAL_DELETED_PRODUCTS_KEY = 'arnaout_cell_deleted_product_ids_v1';
 
 export interface PersistProductResult {
   persisted: boolean;
-  status: 'saved' | 'skipped_unauthenticated' | 'skipped_quota' | 'error';
+  status: 'saved' | 'canceled' | 'skipped_unauthenticated' | 'skipped_quota' | 'error';
   errorMessage?: string;
+  cleanupFailedPaths?: string[];
+}
+
+export interface PersistProductOptions {
+  signal?: AbortSignal;
+  cleanupTargetsOnFailure?: readonly MediaCleanupTarget[];
+  cleanupDeps?: ProductMediaCleanupDeps;
+}
+
+export interface MapImageToProductDocOptions extends ProductImageUploadMappingOptions {
+  signal?: AbortSignal;
+  cleanupTargetOnFailure?: MediaCleanupTarget;
+  cleanupDeps?: ProductMediaCleanupDeps;
 }
 
 function readPersistedLocalDeletedIds(): string[] {
@@ -178,10 +201,11 @@ export async function fetchServerCatalogOverlay(
 
   inFlightOverlayFetch = (async (): Promise<ServerCatalogOverlayState> => {
     try {
-      const response = await fetch('/api/catalog/products', {
+      const url = resolveApiUrl('/api/catalog/products');
+      const response = await fetch(url, {
         method: 'GET',
         cache: 'no-store',
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(url),
       });
       if (!response.ok) {
         return serverOverlayState;
@@ -953,11 +977,131 @@ function buildFirestoreWriteFailureResult(
 }
 
 /**
- * Saves or updates a product in the cloud Firestore database and immediately
- * patches the shared storefront cache. Cloud write requires an authenticated
- * Firebase session (`users/{uid}` with `role == 'super_admin'` and `'full_stock'`).
+ * Executes a Firestore product write operation with automated Firebase Storage cleanup on failure
+ * or cancellation (`AbortSignal`), and clears committed media targets from the orphan ledger on save.
  */
-export async function persistProductToCloud(product: Product): Promise<PersistProductResult> {
+export async function executeFirestoreWriteWithStorageCleanup(params: {
+  productId: string;
+  writeFn: () => Promise<PersistProductResult>;
+  cleanupTargetsOnFailure?: readonly MediaCleanupTarget[];
+  committedTargetsOnSuccess?: readonly MediaCleanupTarget[];
+  signal?: AbortSignal;
+  cleanupDeps?: ProductMediaCleanupDeps;
+}): Promise<PersistProductResult> {
+  const {
+    productId,
+    writeFn,
+    cleanupTargetsOnFailure = [],
+    committedTargetsOnSuccess = [],
+    signal,
+    cleanupDeps,
+  } = params;
+
+  const runCleanup = async (
+    reason: 'firestore_error' | 'canceled' | 'aborted'
+  ): Promise<string[]> => {
+    if (!Array.isArray(cleanupTargetsOnFailure) || cleanupTargetsOnFailure.length === 0) {
+      return [];
+    }
+    const outcome = await rollbackUploadedMediaOnWriteFailure({
+      targets: cleanupTargetsOnFailure,
+      productId,
+      reason,
+      deps: cleanupDeps,
+    });
+    return outcome.failedPaths;
+  };
+
+  if (signal?.aborted) {
+    const cleanupFailedPaths = await runCleanup('canceled');
+    return {
+      persisted: false,
+      status: 'canceled',
+      errorMessage: 'Product write was canceled before Firestore update.',
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
+  let result: PersistProductResult;
+  try {
+    result = await writeFn();
+  } catch (err) {
+    const isAbort =
+      Boolean(signal?.aborted) ||
+      (err instanceof Error && err.name === 'AbortError');
+    const cleanupFailedPaths = await runCleanup(isAbort ? 'aborted' : 'firestore_error');
+    return {
+      persisted: false,
+      status: isAbort ? 'canceled' : 'error',
+      errorMessage: err instanceof Error ? err.message : String(err),
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
+  if (result.status === 'saved') {
+    const allCommitted = [
+      ...committedTargetsOnSuccess,
+      ...cleanupTargetsOnFailure,
+    ];
+    if (allCommitted.length > 0) {
+      commitStorageUploads(allCommitted, cleanupDeps?.storage);
+    }
+    return result;
+  }
+
+  if (result.status === 'canceled' || (signal?.aborted && !result.persisted)) {
+    const cleanupFailedPaths = await runCleanup('canceled');
+    return {
+      ...result,
+      persisted: false,
+      status: 'canceled',
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
+  if (result.status === 'error') {
+    const cleanupFailedPaths = await runCleanup('firestore_error');
+    return {
+      ...result,
+      ...(cleanupFailedPaths.length > 0 ? { cleanupFailedPaths } : {}),
+    };
+  }
+
+  return result;
+}
+
+/**
+ * Saves or updates a product in the cloud Firestore database and immediately
+ * patches the shared storefront cache. Automatically cleans up newly uploaded Storage files
+ * if the Firestore write fails or is canceled via `options.signal`.
+ */
+export async function persistProductToCloud(
+  product: Product,
+  options?: PersistProductOptions
+): Promise<PersistProductResult> {
+  const safeDocId = sanitizeProductId(product.id);
+  const cleanupTargets = options?.cleanupTargetsOnFailure ?? [];
+
+  if (options?.signal?.aborted) {
+    const failedPaths =
+      cleanupTargets.length > 0
+        ? (
+            await rollbackUploadedMediaOnWriteFailure({
+              targets: cleanupTargets,
+              productId: safeDocId,
+              reason: 'canceled',
+              deps: options.cleanupDeps,
+            })
+          ).failedPaths
+        : [];
+    return {
+      persisted: false,
+      status: 'canceled',
+      errorMessage: 'Product save was canceled before writing to Firestore.',
+      ...(failedPaths.length > 0 ? { cleanupFailedPaths: failedPaths } : {}),
+    };
+  }
+
   storefrontCache.upsertProduct(product, 'mutation');
 
   if (!auth.currentUser) {
@@ -974,7 +1118,6 @@ export async function persistProductToCloud(product: Product): Promise<PersistPr
     };
   }
 
-  const safeDocId = sanitizeProductId(product.id);
   const docRef = doc(db, PRODUCTS_COLLECTION, safeDocId);
   const cleaned = cleanProductForFirestore({ ...product, id: safeDocId });
   const { payload, wasCompacted } = enforceFirestoreProductPayloadLimit(cleaned);
@@ -985,69 +1128,87 @@ export async function persistProductToCloud(product: Product): Promise<PersistPr
     );
   }
 
-  try {
-    await setDoc(docRef, payload, { merge: true });
-    await persistInventoryRecordToCloud({ ...product, id: safeDocId });
-    return { persisted: true, status: 'saved' };
-  } catch (error) {
-    if (isFirestoreQuotaExceededError(error)) {
-      markFirestoreQuotaExceeded();
-      updateSyncMeta({ fromCache: true, isQuotaLimited: true, hasServerError: false });
-      if (shouldLogFirestoreQuotaWarning('products_write')) {
-        console.warn('Firestore write deferred due to daily quota limit; product saved locally.');
-      }
-      return {
-        persisted: false,
-        status: 'skipped_quota',
-        errorMessage: 'Firestore daily write quota exceeded.',
-      };
-    }
-
-    if (isFirestoreDocumentSizeError(error)) {
-      const hadEmptyImages =
-        Array.isArray(payload.images) && payload.images.length === 0;
-      const strippedImages = sanitizeProductImagesForFirestore(payload.images, {
-        stripAllDataUrls: true,
-        allowEmpty: hadEmptyImages,
-      }).images;
-      const strippedColors = sanitizeProductColorsForFirestore(payload.colors, {
-        stripAllDataUrls: true,
-      }).colors;
-      const strippedColorImages = sanitizeColorImagesForFirestore(payload.colorImages, {
-        stripAllDataUrls: true,
-      }).colorImages;
-      const emergencyPayload = enforceFirestoreProductPayloadLimit(
-        {
-          ...payload,
-          images: strippedImages,
-          colors: strippedColors,
-          colorImages: strippedColorImages,
-        },
-        450_000
-      ).payload;
-
+  return executeFirestoreWriteWithStorageCleanup({
+    productId: safeDocId,
+    cleanupTargetsOnFailure: cleanupTargets,
+    committedTargetsOnSuccess: extractAllProductMediaTargets({ ...product, id: safeDocId }),
+    signal: options?.signal,
+    cleanupDeps: options?.cleanupDeps,
+    writeFn: async (): Promise<PersistProductResult> => {
       try {
-        await setDoc(docRef, emergencyPayload, { merge: true });
+        await setDoc(docRef, payload, { merge: true });
         await persistInventoryRecordToCloud({ ...product, id: safeDocId });
-        console.warn(
-          `Retried products/${safeDocId} write with stripped inline blobs after Firestore 1 MiB size error.`
-        );
         return { persisted: true, status: 'saved' };
-      } catch (retryError) {
+      } catch (error) {
+        if (options?.signal?.aborted) {
+          return {
+            persisted: false,
+            status: 'canceled',
+            errorMessage: 'Firestore product write was canceled.',
+          };
+        }
+        if (isFirestoreQuotaExceededError(error)) {
+          markFirestoreQuotaExceeded();
+          updateSyncMeta({ fromCache: true, isQuotaLimited: true, hasServerError: false });
+          if (shouldLogFirestoreQuotaWarning('products_write')) {
+            console.warn(
+              'Firestore write deferred due to daily quota limit; product saved locally.'
+            );
+          }
+          return {
+            persisted: false,
+            status: 'skipped_quota',
+            errorMessage: 'Firestore daily write quota exceeded.',
+          };
+        }
+
+        if (isFirestoreDocumentSizeError(error)) {
+          const hadEmptyImages =
+            Array.isArray(payload.images) && payload.images.length === 0;
+          const strippedImages = sanitizeProductImagesForFirestore(payload.images, {
+            stripAllDataUrls: true,
+            allowEmpty: hadEmptyImages,
+          }).images;
+          const strippedColors = sanitizeProductColorsForFirestore(payload.colors, {
+            stripAllDataUrls: true,
+          }).colors;
+          const strippedColorImages = sanitizeColorImagesForFirestore(payload.colorImages, {
+            stripAllDataUrls: true,
+          }).colorImages;
+          const emergencyPayload = enforceFirestoreProductPayloadLimit(
+            {
+              ...payload,
+              images: strippedImages,
+              colors: strippedColors,
+              colorImages: strippedColorImages,
+            },
+            450_000
+          ).payload;
+
+          try {
+            await setDoc(docRef, emergencyPayload, { merge: true });
+            await persistInventoryRecordToCloud({ ...product, id: safeDocId });
+            console.warn(
+              `Retried products/${safeDocId} write with stripped inline blobs after Firestore 1 MiB size error.`
+            );
+            return { persisted: true, status: 'saved' };
+          } catch (retryError) {
+            return buildFirestoreWriteFailureResult(
+              retryError,
+              OperationType.WRITE,
+              `${PRODUCTS_COLLECTION}/${safeDocId}`
+            );
+          }
+        }
+
         return buildFirestoreWriteFailureResult(
-          retryError,
+          error,
           OperationType.WRITE,
           `${PRODUCTS_COLLECTION}/${safeDocId}`
         );
       }
-    }
-
-    return buildFirestoreWriteFailureResult(
-      error,
-      OperationType.WRITE,
-      `${PRODUCTS_COLLECTION}/${safeDocId}`
-    );
-  }
+    },
+  });
 }
 
 export interface MapImageToProductDocResult {
@@ -1056,6 +1217,7 @@ export interface MapImageToProductDocResult {
   persistedToFirestore: boolean;
   status: PersistProductResult['status'];
   errorMessage?: string;
+  cleanupFailedPaths?: string[];
 }
 
 function isFirestoreDocNotFoundError(error: unknown): boolean {
@@ -1071,13 +1233,36 @@ function isFirestoreDocNotFoundError(error: unknown): boolean {
 /**
  * Maps an uploaded public image URL (e.g. Firebase Storage `https://firebasestorage.googleapis.com/...`)
  * onto a product record and updates the `/products/{productId}` document in Firestore.
+ * If the Firestore write fails or is canceled, automatically cleans up the uploaded Storage file.
  */
 export async function mapUploadedImageUrlToProductDocument(
   product: Product,
   uploadedUrl: string,
-  options?: ProductImageUploadMappingOptions
+  options?: MapImageToProductDocOptions
 ): Promise<MapImageToProductDocResult> {
   const safeDocId = sanitizeProductId(product.id);
+  const cleanupTarget: MediaCleanupTarget = options?.cleanupTargetOnFailure ?? {
+    url: uploadedUrl,
+    storagePath: options?.uploadedMedia?.storagePath,
+  };
+
+  if (options?.signal?.aborted) {
+    const rollback = await rollbackUploadedMediaOnWriteFailure({
+      targets: [cleanupTarget],
+      productId: safeDocId,
+      reason: 'canceled',
+      deps: options.cleanupDeps,
+    });
+    return {
+      mapped: false,
+      product,
+      persistedToFirestore: false,
+      status: 'canceled',
+      errorMessage: 'Image upload mapping was canceled before saving to Firestore.',
+      ...(rollback.failedPaths.length > 0 ? { cleanupFailedPaths: rollback.failedPaths } : {}),
+    };
+  }
+
   const patchResult = buildFirestoreProductImagePatch(
     { ...product, id: safeDocId },
     uploadedUrl,
@@ -1094,9 +1279,8 @@ export async function mapUploadedImageUrlToProductDocument(
     mediaFiles: patchResult.nextMediaFiles,
   };
 
-  storefrontCache.upsertProduct(updatedProduct, 'mutation');
-
   if (!auth.currentUser) {
+    storefrontCache.upsertProduct(updatedProduct, 'mutation');
     upsertLocalServerOverlayRecord(updatedProduct, false);
     return {
       mapped: true,
@@ -1107,6 +1291,7 @@ export async function mapUploadedImageUrlToProductDocument(
   }
 
   if (isFirestoreInQuotaCooldown()) {
+    storefrontCache.upsertProduct(updatedProduct, 'mutation');
     upsertLocalServerOverlayRecord(updatedProduct, false);
     return {
       mapped: true,
@@ -1119,8 +1304,51 @@ export async function mapUploadedImageUrlToProductDocument(
 
   const docRef = doc(db, PRODUCTS_COLLECTION, safeDocId);
 
-  try {
-    await updateDoc(docRef, patchResult.firestorePatch);
+  const writeOutcome = await executeFirestoreWriteWithStorageCleanup({
+    productId: safeDocId,
+    cleanupTargetsOnFailure: [cleanupTarget],
+    committedTargetsOnSuccess: [cleanupTarget],
+    signal: options?.signal,
+    cleanupDeps: options?.cleanupDeps,
+    writeFn: async (): Promise<PersistProductResult> => {
+      try {
+        await updateDoc(docRef, patchResult.firestorePatch);
+        return { persisted: true, status: 'saved' };
+      } catch (error) {
+        if (options?.signal?.aborted) {
+          return {
+            persisted: false,
+            status: 'canceled',
+            errorMessage: 'Image mapping Firestore write was canceled.',
+          };
+        }
+        if (isFirestoreDocNotFoundError(error)) {
+          return persistProductToCloud(updatedProduct, {
+            signal: options?.signal,
+          });
+        }
+
+        if (isFirestoreQuotaExceededError(error)) {
+          markFirestoreQuotaExceeded();
+          updateSyncMeta({ fromCache: true, isQuotaLimited: true, hasServerError: false });
+          return {
+            persisted: false,
+            status: 'skipped_quota',
+            errorMessage: 'Firestore daily write quota exceeded.',
+          };
+        }
+
+        return buildFirestoreWriteFailureResult(
+          error,
+          OperationType.UPDATE,
+          `${PRODUCTS_COLLECTION}/${safeDocId}`
+        );
+      }
+    },
+  });
+
+  if (writeOutcome.status === 'saved') {
+    storefrontCache.upsertProduct(updatedProduct, 'mutation');
     upsertLocalServerOverlayRecord(updatedProduct, true);
     return {
       mapped: true,
@@ -1128,46 +1356,29 @@ export async function mapUploadedImageUrlToProductDocument(
       persistedToFirestore: true,
       status: 'saved',
     };
-  } catch (error) {
-    if (isFirestoreDocNotFoundError(error)) {
-      const fullSave = await persistProductToCloud(updatedProduct);
-      upsertLocalServerOverlayRecord(updatedProduct, fullSave.persisted);
-      return {
-        mapped: true,
-        product: updatedProduct,
-        persistedToFirestore: fullSave.persisted,
-        status: fullSave.status,
-        ...(fullSave.errorMessage ? { errorMessage: fullSave.errorMessage } : {}),
-      };
-    }
+  }
 
-    if (isFirestoreQuotaExceededError(error)) {
-      markFirestoreQuotaExceeded();
-      updateSyncMeta({ fromCache: true, isQuotaLimited: true, hasServerError: false });
-      upsertLocalServerOverlayRecord(updatedProduct, false);
-      return {
-        mapped: true,
-        product: updatedProduct,
-        persistedToFirestore: false,
-        status: 'skipped_quota',
-        errorMessage: 'Firestore daily write quota exceeded.',
-      };
-    }
-
-    const failure = buildFirestoreWriteFailureResult(
-      error,
-      OperationType.UPDATE,
-      `${PRODUCTS_COLLECTION}/${safeDocId}`
-    );
+  if (writeOutcome.status === 'skipped_quota') {
+    storefrontCache.upsertProduct(updatedProduct, 'mutation');
     upsertLocalServerOverlayRecord(updatedProduct, false);
     return {
-      mapped: false,
+      mapped: true,
       product: updatedProduct,
       persistedToFirestore: false,
-      status: failure.status,
-      ...(failure.errorMessage ? { errorMessage: failure.errorMessage } : {}),
+      status: 'skipped_quota',
+      ...(writeOutcome.errorMessage ? { errorMessage: writeOutcome.errorMessage } : {}),
     };
   }
+
+  // Write failed or was canceled; Storage target has been rolled back, so do NOT keep orphan URL
+  return {
+    mapped: false,
+    product,
+    persistedToFirestore: false,
+    status: writeOutcome.status,
+    ...(writeOutcome.errorMessage ? { errorMessage: writeOutcome.errorMessage } : {}),
+    ...(writeOutcome.cleanupFailedPaths ? { cleanupFailedPaths: writeOutcome.cleanupFailedPaths } : {}),
+  };
 }
 
 /**

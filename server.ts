@@ -72,13 +72,19 @@ import {
   INITIAL_STORE_SETTINGS,
 } from './src/data/initialData';
 import {
+  CATALOG_ATTACHMENT_MAX_UPLOAD_BYTES,
   CATALOG_MEDIA_MAX_UPLOAD_BYTES,
+  parseDataUrlAttachmentUpload,
   parseDataUrlImageUpload,
+  parseMultipartFileUpload,
   parseMultipartImageUpload,
+  persistCatalogAttachmentFile,
   persistCatalogMediaFile,
   promoteProductInlineMediaToDisk,
   recoverCatalogStoreInlineMedia,
   resolveExistingCatalogMediaPath,
+  resolveSafeCatalogAttachmentPath,
+  validateUploadedAttachmentBuffer,
   validateUploadedImageBuffer,
 } from './src/utils/catalogMediaServerHelpers';
 import {
@@ -110,6 +116,49 @@ dotenv.config({ override: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function resolveWritableRuntimeDir(): { dir: string; isEphemeral: boolean } {
+  const configured = process.env.STORE_DATA_DIR?.trim();
+  if (configured) {
+    try {
+      fs.mkdirSync(configured, { recursive: true });
+      fs.accessSync(configured, fs.constants.W_OK);
+      return { dir: path.resolve(configured), isEphemeral: Boolean(process.env.VERCEL) };
+    } catch {
+      // Fall through to probing __dirname or /tmp
+    }
+  }
+
+  if (!process.env.VERCEL) {
+    try {
+      fs.accessSync(__dirname, fs.constants.W_OK);
+      return { dir: __dirname, isEphemeral: false };
+    } catch {
+      // Read-only deployment directory (e.g., serverless container)
+    }
+  }
+
+  const tmpDir = path.resolve('/tmp', 'onalaa_store');
+  try {
+    fs.mkdirSync(tmpDir, { recursive: true });
+  } catch {
+    // Ignore if /tmp already exists
+  }
+  return { dir: tmpDir, isEphemeral: true };
+}
+
+const RUNTIME_DIR_INFO = resolveWritableRuntimeDir();
+const RUNTIME_DATA_DIR = RUNTIME_DIR_INFO.dir;
+const IS_EPHEMERAL_RUNTIME_FS = RUNTIME_DIR_INFO.isEphemeral;
+
+function resolveReadableSeedFile(fileName: string): string {
+  const runtimePath = path.resolve(RUNTIME_DATA_DIR, fileName);
+  if (fs.existsSync(runtimePath)) {
+    return runtimePath;
+  }
+  const bundledPath = path.resolve(__dirname, fileName);
+  return fs.existsSync(bundledPath) ? bundledPath : runtimePath;
+}
 
 // In-memory media store for rendered canvas marketing images (serves public URLs for Meta Graph API)
 interface StoredMedia {
@@ -149,13 +198,14 @@ interface SecureSocialAccount {
   permissions?: string[];
 }
 
-const SECURE_STORE_FILE = path.resolve(__dirname, '.social_credentials.json');
+const SECURE_STORE_FILE = path.resolve(RUNTIME_DATA_DIR, '.social_credentials.json');
 
 function loadSecureAccounts(): Map<string, SecureSocialAccount> {
   const map = new Map<string, SecureSocialAccount>();
   try {
-    if (fs.existsSync(SECURE_STORE_FILE)) {
-      const raw = fs.readFileSync(SECURE_STORE_FILE, 'utf-8');
+    const readableStore = resolveReadableSeedFile('.social_credentials.json');
+    if (fs.existsSync(readableStore)) {
+      const raw = fs.readFileSync(readableStore, 'utf-8');
       const data = JSON.parse(raw);
       if (Array.isArray(data)) {
         for (const item of data) {
@@ -243,11 +293,12 @@ interface SocialPublishLog {
   createdAt: string;
 }
 
-const PUBLISH_LOGS_FILE = path.resolve(__dirname, '.social_publish_logs.json');
+const PUBLISH_LOGS_FILE = path.resolve(RUNTIME_DATA_DIR, '.social_publish_logs.json');
 function loadPublishLogs(): SocialPublishLog[] {
   try {
-    if (fs.existsSync(PUBLISH_LOGS_FILE)) {
-      return JSON.parse(fs.readFileSync(PUBLISH_LOGS_FILE, 'utf-8'));
+    const readableFile = resolveReadableSeedFile('.social_publish_logs.json');
+    if (fs.existsSync(readableFile)) {
+      return JSON.parse(fs.readFileSync(readableFile, 'utf-8'));
     }
   } catch {}
   return [];
@@ -261,18 +312,19 @@ function savePublishLogs(logs: SocialPublishLog[]) {
 
 let publishLogs: SocialPublishLog[] = loadPublishLogs();
 
-const ADMIN_CREDENTIALS_FILE = path.resolve(__dirname, '.admin_credentials.json');
-const ADMIN_USERS_FILE = path.resolve(__dirname, '.admin_users.json');
-const ADMIN_ACTIVITY_LOGS_FILE = path.resolve(__dirname, '.admin_activity_logs.json');
-const ADMIN_RESET_TOKENS_FILE = path.resolve(__dirname, '.admin_reset_tokens.json');
-const ADMIN_EMAIL_OUTBOX_FILE = path.resolve(__dirname, '.admin_email_outbox.json');
-const RESTOCK_STORE_FILE = path.resolve(__dirname, '.restock_notifications.json');
+const ADMIN_CREDENTIALS_FILE = path.resolve(RUNTIME_DATA_DIR, '.admin_credentials.json');
+const ADMIN_USERS_FILE = path.resolve(RUNTIME_DATA_DIR, '.admin_users.json');
+const ADMIN_ACTIVITY_LOGS_FILE = path.resolve(RUNTIME_DATA_DIR, '.admin_activity_logs.json');
+const ADMIN_RESET_TOKENS_FILE = path.resolve(RUNTIME_DATA_DIR, '.admin_reset_tokens.json');
+const ADMIN_EMAIL_OUTBOX_FILE = path.resolve(RUNTIME_DATA_DIR, '.admin_email_outbox.json');
+const RESTOCK_STORE_FILE = path.resolve(RUNTIME_DATA_DIR, '.restock_notifications.json');
 const MAX_SERVER_ACTIVITY_LOGS = 1000;
 
 function loadAdminActivityLogs(): ActivityLogEntry[] {
   try {
-    if (fs.existsSync(ADMIN_ACTIVITY_LOGS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(ADMIN_ACTIVITY_LOGS_FILE, 'utf-8'));
+    const readableLogs = resolveReadableSeedFile('.admin_activity_logs.json');
+    if (fs.existsSync(readableLogs)) {
+      const parsed = JSON.parse(fs.readFileSync(readableLogs, 'utf-8'));
       if (Array.isArray(parsed)) {
         return mergeActivityLogs(
           parsed.map((item) => sanitizeActivityLogEntry(item)),
@@ -404,8 +456,11 @@ function saveRestockStore(state: RestockStoreState): void {
 
 const restockStore = loadRestockStore();
 
-const CATALOG_PRODUCTS_FILE = path.resolve(__dirname, '.catalog_products.json');
-const CATALOG_MEDIA_DIR = path.resolve(__dirname, '.catalog_media');
+const CATALOG_PRODUCTS_FILE = path.resolve(RUNTIME_DATA_DIR, '.catalog_products.json');
+const CATALOG_MEDIA_DIR = path.resolve(RUNTIME_DATA_DIR, '.catalog_media');
+const BUNDLED_CATALOG_MEDIA_DIR = path.resolve(__dirname, '.catalog_media');
+const CATALOG_ATTACHMENTS_DIR = path.resolve(RUNTIME_DATA_DIR, '.catalog_attachments');
+const BUNDLED_CATALOG_ATTACHMENTS_DIR = path.resolve(__dirname, '.catalog_attachments');
 
 interface CatalogStoreState {
   records: CatalogOverlayRecord[];
@@ -414,8 +469,9 @@ interface CatalogStoreState {
 
 function loadCatalogStore(): CatalogStoreState {
   try {
-    if (fs.existsSync(CATALOG_PRODUCTS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(CATALOG_PRODUCTS_FILE, 'utf-8')) as Partial<CatalogStoreState>;
+    const readableCatalog = resolveReadableSeedFile('.catalog_products.json');
+    if (fs.existsSync(readableCatalog)) {
+      const parsed = JSON.parse(fs.readFileSync(readableCatalog, 'utf-8')) as Partial<CatalogStoreState>;
       const records = Array.isArray(parsed?.records)
         ? parsed.records.filter(
             (r): r is CatalogOverlayRecord =>
@@ -477,7 +533,7 @@ if (initialInlineRecovery.recoveredCount > 0 || diskMediaRecovery.changed) {
   }
 }
 
-const SHARED_WISHLISTS_FILE = path.resolve(__dirname, '.shared_wishlists.json');
+const SHARED_WISHLISTS_FILE = path.resolve(RUNTIME_DATA_DIR, '.shared_wishlists.json');
 
 interface ServerSharedWishlistRecord {
   id: string;
@@ -489,8 +545,9 @@ interface ServerSharedWishlistRecord {
 
 function loadSharedWishlistsStore(): Record<string, ServerSharedWishlistRecord> {
   try {
-    if (fs.existsSync(SHARED_WISHLISTS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(SHARED_WISHLISTS_FILE, 'utf-8')) as unknown;
+    const readableWishlist = resolveReadableSeedFile('.shared_wishlists.json');
+    if (fs.existsSync(readableWishlist)) {
+      const parsed = JSON.parse(fs.readFileSync(readableWishlist, 'utf-8')) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const cleanMap: Record<string, ServerSharedWishlistRecord> = {};
         for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
@@ -536,14 +593,14 @@ function saveSharedWishlistsStore(store: Record<string, ServerSharedWishlistReco
 }
 
 const sharedWishlistsStore: Record<string, ServerSharedWishlistRecord> = loadSharedWishlistsStore();
+const SERVER_PORT = parseInt(process.env.PORT || '3000', 10);
 
-async function startServer() {
+export async function createServerApp(options?: { attachFrontend?: boolean }) {
   const app = express();
   app.set('trust proxy', 1);
-  const PORT = parseInt(process.env.PORT || '3000', 10);
   const adminSessionSecret = resolvePersistentOrEnvSecret(
     process.env.ADMIN_SESSION_SECRET,
-    path.resolve(__dirname, '.admin_session_secret')
+    path.resolve(RUNTIME_DATA_DIR, '.admin_session_secret')
   );
 
   const resolveFirebaseProjectId = (): string => {
@@ -574,6 +631,64 @@ async function startServer() {
       // Fallback to default database id
     }
     return 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
+  };
+
+  const isAuthorizedFirebaseAdminEmail = (email?: string | null): boolean => {
+    const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!normalized) return false;
+    const configuredAdminEmail = process.env.VITE_ADMIN_EMAIL?.trim().toLowerCase();
+    return (
+      normalized === 'optimatech.lb@gmail.com' ||
+      normalized === 'alaa@onalaastore.com' ||
+      normalized === 'admin@arnaoutcell.com' ||
+      normalized === 'admin@onalaastore.com' ||
+      (Boolean(configuredAdminEmail) && normalized === configuredAdminEmail)
+    );
+  };
+
+  const buildAllowedCorsOriginSet = (): Set<string> => {
+    const origins = new Set<string>([
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+    ]);
+    const candidates = [
+      process.env.APP_URL,
+      process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+      ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+    ];
+    for (const candidate of candidates) {
+      const trimmed = typeof candidate === 'string' ? candidate.trim() : '';
+      if (!trimmed) continue;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          origins.add(parsed.origin.toLowerCase());
+        }
+      } catch {
+        // Ignore invalid origin strings
+      }
+    }
+    return origins;
+  };
+
+  const allowedCorsOrigins = buildAllowedCorsOriginSet();
+
+  const isAllowedCorsOrigin = (originHeader: string, req: Request): boolean => {
+    try {
+      const parsed = new URL(originHeader);
+      const originLower = parsed.origin.toLowerCase();
+      if (allowedCorsOrigins.has(originLower)) {
+        return true;
+      }
+      const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
+      const requestHost = (forwardedHost || req.get('host') || '').trim().toLowerCase();
+      if (requestHost && parsed.host.toLowerCase() === requestHost) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
   };
 
   const resolveAdminSessionRole = (rawRole?: string): AdminSessionRole => {
@@ -634,56 +749,119 @@ async function startServer() {
     res.setHeader('Set-Cookie', attrs.join('; '));
   };
 
-  const requireAdminAuth = (req: Request, res: Response, next: NextFunction): void => {
-    const drainAndRespond = (status: number, error: string) => {
+  const requireAdminAuth = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const drainAndRespond = (status: number, error: string, code: string) => {
       if (!req.readableEnded) {
         req.resume();
       }
-      res.status(status).json({ success: false, error });
+      res.status(status).json({ success: false, error, code });
     };
 
     const { token, source } = extractBearerOrCookieToken({
       authorization: typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
       cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
     });
+    const firebaseHeaderToken =
+      typeof req.headers['x-firebase-id-token'] === 'string'
+        ? req.headers['x-firebase-id-token'].trim()
+        : '';
 
-    if (!token || !source) {
-      drainAndRespond(401, 'Administrator authentication required.');
+    if (!token && !firebaseHeaderToken) {
+      drainAndRespond(401, 'Administrator authentication required.', 'ADMIN_AUTH_REQUIRED');
       return;
     }
+
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const hasCustomXhrHeader = Boolean(
+      typeof req.headers['x-requested-with'] === 'string' && req.headers['x-requested-with'].trim()
+    );
+    const allowedCrossOriginMutation =
+      Boolean(originHeader) && isAllowedCorsOrigin(originHeader, req) && hasCustomXhrHeader;
 
     if (
       source === 'cookie' &&
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
-      !isSameOriginMutationRequest(req.headers)
+      !isSameOriginMutationRequest(req.headers) &&
+      !allowedCrossOriginMutation
     ) {
-      drainAndRespond(403, 'Cross-site mutation request rejected.');
+      drainAndRespond(403, 'Cross-site mutation request rejected.', 'CROSS_SITE_REJECTED');
       return;
     }
 
-    const payload = verifyAdminSessionToken(token, adminSessionSecret);
-    if (!payload) {
-      drainAndRespond(401, 'Invalid or expired administrator session.');
-      return;
+    if (token) {
+      const payload = verifyAdminSessionToken(token, adminSessionSecret);
+      if (payload) {
+        (req as Request & { adminSession?: AdminSessionPayload }).adminSession = payload;
+        next();
+        return;
+      }
     }
 
-    (req as Request & { adminSession?: AdminSessionPayload }).adminSession = payload;
-    next();
+    // Stateless Firebase Admin ID Token fallback (works cleanly across Vercel cold starts)
+    const candidateFirebaseToken =
+      firebaseHeaderToken || (source === 'bearer' && token ? token : '');
+    if (candidateFirebaseToken) {
+      try {
+        const claims = await verifyFirebaseAdminIdToken(
+          candidateFirebaseToken,
+          resolveFirebaseProjectId()
+        );
+        if (claims && claims.email_verified === true && isAuthorizedFirebaseAdminEmail(claims.email)) {
+          (req as Request & { adminSession?: AdminSessionPayload }).adminSession = {
+            email: claims.email!,
+            role: 'super_admin',
+            authType: 'firebase',
+            iat: claims.iat * 1000,
+            exp: claims.exp * 1000,
+          };
+          next();
+          return;
+        }
+      } catch {
+        // Fall through to structured 401 response below
+      }
+    }
+
+    drainAndRespond(401, 'Invalid or expired administrator session.', 'INVALID_ADMIN_SESSION');
   };
 
-  // Ensure bcrypt credential stores are initialized with ADMIN_DEFAULT_BCRYPT_HASH / ALAA_DEFAULT_BCRYPT_HASH
-  await ensureAdminCredentialRecord({
-    credentialsFilePath: ADMIN_CREDENTIALS_FILE,
-  });
-  await ensureAdminUsersRegistry({
-    usersFilePath: ADMIN_USERS_FILE,
-    envAlaaPassword: process.env.ADMIN_ALAA_PASSWORD,
+  // Ensure bcrypt credential stores are initialized without failing on read-only environments
+  try {
+    await ensureAdminCredentialRecord({
+      credentialsFilePath: ADMIN_CREDENTIALS_FILE,
+    });
+    await ensureAdminUsersRegistry({
+      usersFilePath: ADMIN_USERS_FILE,
+      envAlaaPassword: process.env.ADMIN_ALAA_PASSWORD,
+    });
+  } catch (initErr) {
+    console.warn('Notice: admin credential file store init skipped:', initErr);
+  }
+
+  // Enable allowlisted CORS for same-origin and configured external Store Server frontends
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader && isAllowedCorsOrigin(originHeader, req)) {
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With, X-Firebase-Id-Token'
+      );
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
   });
 
   // Enable gzip/deflate compression for all API and static responses (> 1KB)
   app.use(compression({ level: 6, threshold: 1024 }));
 
-  // Body parsers with large limit for canvas image uploads
+  // Body parsers with large limit for canvas image and attachment uploads
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -1098,7 +1276,7 @@ async function startServer() {
       });
       saveResetTokenStore(ADMIN_RESET_TOKENS_FILE, [record, ...existingTokens], nowMs);
 
-      const baseUrl = process.env.APP_URL?.trim() || appOrigin || `http://localhost:${PORT}`;
+      const baseUrl = process.env.APP_URL?.trim() || appOrigin || `http://localhost:${SERVER_PORT}`;
       const resetUrl = buildAdminResetUrl(baseUrl, rawToken);
       const emailPayload = buildAdminPasswordResetEmail({
         recipientEmail: email,
@@ -2659,24 +2837,40 @@ async function startServer() {
     if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
       res.status(403).json({
         success: false,
+        code: 'FORBIDDEN',
         error: 'Insufficient permissions to browse uploaded catalog media.',
       });
       return;
     }
+    const primaryFiles = listCatalogMediaFiles(CATALOG_MEDIA_DIR);
+    const bundledFiles =
+      CATALOG_MEDIA_DIR !== BUNDLED_CATALOG_MEDIA_DIR
+        ? listCatalogMediaFiles(BUNDLED_CATALOG_MEDIA_DIR)
+        : [];
+    const mergedByName = new Map<string, (typeof primaryFiles)[number]>();
+    for (const f of bundledFiles) mergedByName.set(f.fileName, f);
+    for (const f of primaryFiles) mergedByName.set(f.fileName, f);
+
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       success: true,
-      files: listCatalogMediaFiles(CATALOG_MEDIA_DIR),
+      files: Array.from(mergedByName.values()),
     });
   });
 
   app.get('/api/catalog/media/:filename', (req: Request, res: Response) => {
-    const resolved = resolveExistingCatalogMediaPath(
-      CATALOG_MEDIA_DIR,
-      typeof req.params.filename === 'string' ? req.params.filename : ''
-    );
+    const requestedName = typeof req.params.filename === 'string' ? req.params.filename : '';
+    const resolved =
+      resolveExistingCatalogMediaPath(CATALOG_MEDIA_DIR, requestedName) ||
+      (CATALOG_MEDIA_DIR !== BUNDLED_CATALOG_MEDIA_DIR
+        ? resolveExistingCatalogMediaPath(BUNDLED_CATALOG_MEDIA_DIR, requestedName)
+        : null);
     if (!resolved || !fs.existsSync(resolved.filePath)) {
-      res.status(404).json({ success: false, error: 'Catalog media file not found.' });
+      res.status(404).json({
+        success: false,
+        code: 'MEDIA_NOT_FOUND',
+        error: 'Catalog media file not found.',
+      });
       return;
     }
     res.setHeader('Content-Type', resolved.mimeType);
@@ -2685,48 +2879,121 @@ async function startServer() {
     res.sendFile(resolved.filePath);
   });
 
+  const extractUploadRequestPayload = (
+    req: Request,
+    mode: 'image' | 'attachment'
+  ): ReturnType<typeof parseMultipartImageUpload> => {
+    const contentType =
+      typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
+    const contentTypeLower = contentType.toLowerCase();
+
+    if (Buffer.isBuffer(req.body)) {
+      if (contentTypeLower.includes('multipart/form-data')) {
+        return mode === 'image'
+          ? parseMultipartImageUpload(req.body, contentType)
+          : parseMultipartFileUpload(req.body, contentType, 'attachment.pdf');
+      }
+      if (contentTypeLower.includes('application/json')) {
+        try {
+          const obj = JSON.parse(req.body.toString('utf8')) as {
+            dataUrl?: unknown;
+            fileName?: unknown;
+          };
+          if (typeof obj?.dataUrl === 'string') {
+            return mode === 'image'
+              ? parseDataUrlImageUpload(
+                  obj.dataUrl,
+                  typeof obj.fileName === 'string' ? obj.fileName : 'product-image'
+                )
+              : parseDataUrlAttachmentUpload(
+                  obj.dataUrl,
+                  typeof obj.fileName === 'string' ? obj.fileName : 'attachment.pdf'
+                );
+          }
+        } catch {
+          return null;
+        }
+      }
+      const headerName =
+        typeof req.headers['x-file-name'] === 'string' && req.headers['x-file-name'].trim()
+          ? path.basename(req.headers['x-file-name'].trim())
+          : mode === 'image'
+          ? 'product-image'
+          : 'attachment.pdf';
+      return {
+        fileName: headerName,
+        mimeType: contentType.split(';')[0].trim().toLowerCase() || 'application/octet-stream',
+        buffer: req.body,
+      };
+    }
+
+    if (typeof req.body === 'string') {
+      const trimmed = req.body.trim();
+      if (contentTypeLower.includes('application/json') || trimmed.startsWith('{')) {
+        try {
+          const parsedJson = JSON.parse(trimmed) as { dataUrl?: unknown; fileName?: unknown };
+          if (typeof parsedJson?.dataUrl === 'string') {
+            return mode === 'image'
+              ? parseDataUrlImageUpload(
+                  parsedJson.dataUrl,
+                  typeof parsedJson.fileName === 'string' ? parsedJson.fileName : 'product-image'
+                )
+              : parseDataUrlAttachmentUpload(
+                  parsedJson.dataUrl,
+                  typeof parsedJson.fileName === 'string' ? parsedJson.fileName : 'attachment.pdf'
+                );
+          }
+        } catch {
+          // Fall through
+        }
+      }
+      if (contentTypeLower.includes('multipart/form-data')) {
+        const buf = Buffer.from(req.body, 'latin1');
+        return mode === 'image'
+          ? parseMultipartImageUpload(buf, contentType)
+          : parseMultipartFileUpload(buf, contentType, 'attachment.pdf');
+      }
+    }
+
+    if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      const bodyObj = req.body as { dataUrl?: unknown; fileName?: unknown };
+      if (typeof bodyObj.dataUrl === 'string') {
+        return mode === 'image'
+          ? parseDataUrlImageUpload(
+              bodyObj.dataUrl,
+              typeof bodyObj.fileName === 'string' ? bodyObj.fileName : 'product-image'
+            )
+          : parseDataUrlAttachmentUpload(
+              bodyObj.dataUrl,
+              typeof bodyObj.fileName === 'string' ? bodyObj.fileName : 'attachment.pdf'
+            );
+      }
+    }
+
+    return null;
+  };
+
   app.post(
     '/api/catalog/upload-image',
     requireAdminAuth,
-    express.raw({ type: ['multipart/form-data', 'image/*'], limit: '15mb' }),
+    express.raw({ type: ['multipart/form-data', 'image/*', 'application/octet-stream'], limit: '15mb' }),
     (req: Request, res: Response) => {
       const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
       if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
         res.status(403).json({
           success: false,
+          code: 'FORBIDDEN',
           error: 'Insufficient permissions to upload catalog product images.',
         });
         return;
       }
 
       try {
-        const contentType =
-          typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
-        let parsed = null as ReturnType<typeof parseMultipartImageUpload>;
-
-        if (Buffer.isBuffer(req.body)) {
-          if (contentType.toLowerCase().includes('multipart/form-data')) {
-            parsed = parseMultipartImageUpload(req.body, contentType);
-          } else if (contentType.toLowerCase().startsWith('image/')) {
-            parsed = {
-              fileName: 'product-image',
-              mimeType: contentType.split(';')[0].trim().toLowerCase(),
-              buffer: req.body,
-            };
-          }
-        } else if (req.body && typeof req.body === 'object') {
-          const bodyObj = req.body as { dataUrl?: unknown; fileName?: unknown };
-          if (typeof bodyObj.dataUrl === 'string') {
-            parsed = parseDataUrlImageUpload(
-              bodyObj.dataUrl,
-              typeof bodyObj.fileName === 'string' ? bodyObj.fileName : 'product-image'
-            );
-          }
-        }
-
+        const parsed = extractUploadRequestPayload(req, 'image');
         if (!parsed) {
           res.status(400).json({
             success: false,
+            code: 'INVALID_IMAGE_PAYLOAD',
             error:
               'No image file found in upload request. Please upload a valid JPG, PNG, or WebP image.',
           });
@@ -2741,6 +3008,7 @@ async function startServer() {
         if (!validated.valid) {
           res.status(validated.statusCode).json({
             success: false,
+            code: validated.code || 'IMAGE_VALIDATION_FAILED',
             error: validated.error,
           });
           return;
@@ -2750,14 +3018,18 @@ async function startServer() {
         res.status(200).json({
           success: true,
           url: persisted.publicUrl,
+          path: persisted.publicUrl,
+          storagePath: persisted.storagePath,
           fileName: persisted.fileName,
           mimeType: validated.mimeType,
           sizeBytes: validated.buffer.length,
+          persistence: IS_EPHEMERAL_RUNTIME_FS ? 'ephemeral' : 'disk',
         });
       } catch (err) {
         console.error('Catalog image upload failed:', err);
         res.status(500).json({
           success: false,
+          code: 'SERVER_UPLOAD_WRITE_FAILED',
           error: 'Failed to save uploaded product image on server.',
         });
       }
@@ -2774,7 +3046,125 @@ async function startServer() {
         status === 413
           ? 'Uploaded image exceeds maximum upload size limit. Please choose a smaller JPG, PNG, or WebP file.'
           : errObj?.message || 'Malformed image upload payload.';
-      res.status(status).json({ success: false, error: message });
+      res.status(status).json({
+        success: false,
+        code: status === 413 ? 'IMAGE_TOO_LARGE' : 'MALFORMED_IMAGE_UPLOAD',
+        error: message,
+      });
+    }
+  );
+
+  app.get('/api/catalog/attachments/:filename', (req: Request, res: Response) => {
+    const requestedName = typeof req.params.filename === 'string' ? req.params.filename : '';
+    const primaryResolved = resolveSafeCatalogAttachmentPath(CATALOG_ATTACHMENTS_DIR, requestedName);
+    const bundledResolved =
+      !primaryResolved || !fs.existsSync(primaryResolved.filePath)
+        ? CATALOG_ATTACHMENTS_DIR !== BUNDLED_CATALOG_ATTACHMENTS_DIR
+          ? resolveSafeCatalogAttachmentPath(BUNDLED_CATALOG_ATTACHMENTS_DIR, requestedName)
+          : null
+        : null;
+    const resolved =
+      primaryResolved && fs.existsSync(primaryResolved.filePath) ? primaryResolved : bundledResolved;
+
+    if (!resolved || !fs.existsSync(resolved.filePath)) {
+      res.status(404).json({
+        success: false,
+        code: 'ATTACHMENT_NOT_FOUND',
+        error: 'Catalog attachment file not found.',
+      });
+      return;
+    }
+
+    res.setHeader('Content-Type', resolved.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${resolved.downloadName}"`);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(resolved.filePath);
+  });
+
+  app.post(
+    '/api/catalog/upload-attachment',
+    requireAdminAuth,
+    express.raw({
+      type: ['multipart/form-data', 'application/*', 'text/*', 'image/*'],
+      limit: '20mb',
+    }),
+    (req: Request, res: Response) => {
+      const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
+      if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
+        res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          error: 'Insufficient permissions to upload product attachments.',
+        });
+        return;
+      }
+
+      try {
+        const parsed = extractUploadRequestPayload(req, 'attachment');
+        if (!parsed) {
+          res.status(400).json({
+            success: false,
+            code: 'INVALID_ATTACHMENT_PAYLOAD',
+            error:
+              'No attachment file found in upload request. Allowed formats: PDF, DOC, DOCX, XLS, XLSX, TXT, CSV, ZIP, JSON, JPG, PNG, WebP.',
+          });
+          return;
+        }
+
+        const validated = validateUploadedAttachmentBuffer(
+          parsed.buffer,
+          parsed.fileName,
+          parsed.mimeType,
+          CATALOG_ATTACHMENT_MAX_UPLOAD_BYTES
+        );
+        if (!validated.valid) {
+          res.status(validated.statusCode).json({
+            success: false,
+            code: validated.code,
+            error: validated.error,
+          });
+          return;
+        }
+
+        const persisted = persistCatalogAttachmentFile(CATALOG_ATTACHMENTS_DIR, validated);
+        res.status(200).json({
+          success: true,
+          url: persisted.publicUrl,
+          path: persisted.publicUrl,
+          storagePath: persisted.storagePath,
+          fileName: validated.originalFileName,
+          serverFileName: persisted.fileName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.buffer.length,
+          persistence: IS_EPHEMERAL_RUNTIME_FS ? 'ephemeral' : 'disk',
+        });
+      } catch (err) {
+        console.error('Catalog attachment upload failed:', err);
+        res.status(500).json({
+          success: false,
+          code: 'SERVER_ATTACHMENT_WRITE_FAILED',
+          error: 'Failed to save uploaded product attachment on server.',
+        });
+      }
+    },
+    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      const errObj = err as { status?: number; type?: string; message?: string };
+      const status =
+        typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
+          ? errObj.status
+          : errObj?.type === 'entity.too.large'
+          ? 413
+          : 400;
+      const message =
+        status === 413
+          ? 'Attachment exceeds maximum 15MB upload size limit.'
+          : errObj?.message || 'Malformed attachment upload payload.';
+      res.status(status).json({
+        success: false,
+        code: status === 413 ? 'ATTACHMENT_TOO_LARGE' : 'MALFORMED_ATTACHMENT_UPLOAD',
+        error: message,
+      });
     }
   );
 
@@ -3020,7 +3410,7 @@ async function startServer() {
       typeof forwardedProto === 'string' && forwardedProto.trim()
         ? forwardedProto.split(',')[0].trim()
         : req.protocol || 'http';
-    const host = req.get('host') || `localhost:${PORT}`;
+    const host = req.get('host') || `localhost:${SERVER_PORT}`;
     return `${proto}://${host}`;
   };
 
@@ -3399,119 +3789,121 @@ async function startServer() {
   // =========================================================================
   // 4. VITE DEV MIDDLEWARES OR PRODUCTION STATIC SERVING
   // =========================================================================
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const isCloudRun = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
-    const isHmrDisabled =
-      process.env.DISABLE_HMR === 'true' ||
-      (isCloudRun && process.env.ENABLE_HMR !== 'true');
-    const enableHmr = !isHmrDisabled;
-    const hmrProtocol =
-      (process.env.HMR_PROTOCOL as 'wss' | 'ws' | undefined) ||
-      (isCloudRun ? 'wss' : undefined);
-    const hmrClientPort = process.env.HMR_CLIENT_PORT
-      ? Number(process.env.HMR_CLIENT_PORT)
-      : isCloudRun
-        ? 443
-        : undefined;
+  if (options?.attachFrontend !== false) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const isCloudRun = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
+      const isHmrDisabled =
+        process.env.DISABLE_HMR === 'true' ||
+        (isCloudRun && process.env.ENABLE_HMR !== 'true');
+      const enableHmr = !isHmrDisabled;
+      const hmrProtocol =
+        (process.env.HMR_PROTOCOL as 'wss' | 'ws' | undefined) ||
+        (isCloudRun ? 'wss' : undefined);
+      const hmrClientPort = process.env.HMR_CLIENT_PORT
+        ? Number(process.env.HMR_CLIENT_PORT)
+        : isCloudRun
+          ? 443
+          : undefined;
 
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: enableHmr ? { overlay: true } : false,
-        ws: enableHmr
-          ? {
-              server: httpServer,
-              ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
-              ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: enableHmr ? { overlay: true } : false,
+          ws: enableHmr
+            ? {
+                server: httpServer,
+                ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
+                ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
+              }
+            : false,
+        },
+        appType: 'spa',
+      });
+
+      // Inject route-specific SEO meta, canonical URL, OG tags, and JSON-LD for crawler/direct navigation requests in dev mode
+      app.get(
+        [
+          '/product/:id',
+          '/category/:slug',
+          '/brand/:name',
+          '/products',
+          '/categories',
+          '/brands',
+          '/offers',
+          '/videos',
+          '/services',
+          '/track-order',
+          '/contact',
+          '/wishlist',
+          '/cart',
+          '/checkout',
+          '/order-confirmation',
+          '/admin',
+          '/3d-showcase',
+          '/policy-terms',
+          '/policy-privacy',
+          '/policy-returns',
+          '/policy-delivery',
+          '/policy-warranty',
+          '/',
+        ],
+        async (req: Request, res: Response, next: NextFunction) => {
+          if (!req.accepts('html')) {
+            next();
+            return;
+          }
+          try {
+            const indexPath = path.resolve(__dirname, 'index.html');
+            const template = fs.readFileSync(indexPath, 'utf-8');
+            const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+            const seoHtml = await renderDynamicSeoHtmlForRequest(req, transformed);
+            res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' }).end(seoHtml);
+          } catch (err) {
+            vite.ssrFixStacktrace(err as Error);
+            next(err);
+          }
+        }
+      );
+
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      const distIndexPath = path.resolve(distDir, 'index.html');
+
+      // Serve hashed assets with aggressive 1-year immutable caching
+      app.use(
+        '/assets',
+        express.static(path.resolve(distDir, 'assets'), {
+          maxAge: '1y',
+          immutable: true,
+        })
+      );
+
+      // Serve public static files (logo, favicon, images) with 1-day cache
+      app.use(
+        express.static(distDir, {
+          maxAge: '1d',
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+              res.setHeader('Cache-Control', 'no-cache');
             }
-          : false,
-      },
-      appType: 'spa',
-    });
+          },
+        })
+      );
 
-    // Inject route-specific SEO meta, canonical URL, OG tags, and JSON-LD for crawler/direct navigation requests in dev mode
-    app.get(
-      [
-        '/product/:id',
-        '/category/:slug',
-        '/brand/:name',
-        '/products',
-        '/categories',
-        '/brands',
-        '/offers',
-        '/videos',
-        '/services',
-        '/track-order',
-        '/contact',
-        '/wishlist',
-        '/cart',
-        '/checkout',
-        '/order-confirmation',
-        '/admin',
-        '/3d-showcase',
-        '/policy-terms',
-        '/policy-privacy',
-        '/policy-returns',
-        '/policy-delivery',
-        '/policy-warranty',
-        '/',
-      ],
-      async (req: Request, res: Response, next: NextFunction) => {
-        if (!req.accepts('html')) {
-          next();
+      app.get('*', async (req: Request, res: Response) => {
+        if (!fs.existsSync(distIndexPath)) {
+          res.status(503).send('Production build unavailable. Please run npm run build.');
           return;
         }
-        try {
-          const indexPath = path.resolve(__dirname, 'index.html');
-          const template = fs.readFileSync(indexPath, 'utf-8');
-          const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-          const seoHtml = await renderDynamicSeoHtmlForRequest(req, transformed);
-          res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' }).end(seoHtml);
-        } catch (err) {
-          vite.ssrFixStacktrace(err as Error);
-          next(err);
-        }
-      }
-    );
-
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    const distIndexPath = path.resolve(distDir, 'index.html');
-
-    // Serve hashed assets with aggressive 1-year immutable caching
-    app.use(
-      '/assets',
-      express.static(path.resolve(distDir, 'assets'), {
-        maxAge: '1y',
-        immutable: true,
-      })
-    );
-
-    // Serve public static files (logo, favicon, images) with 1-day cache
-    app.use(
-      express.static(distDir, {
-        maxAge: '1d',
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          }
-        },
-      })
-    );
-
-    app.get('*', async (req: Request, res: Response) => {
-      if (!fs.existsSync(distIndexPath)) {
-        res.status(503).send('Production build unavailable. Please run npm run build.');
-        return;
-      }
-      const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
-      const seoHtml = await renderDynamicSeoHtmlForRequest(req, rawHtml);
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.send(seoHtml);
-    });
+        const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
+        const seoHtml = await renderDynamicSeoHtmlForRequest(req, rawHtml);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(seoHtml);
+      });
+    }
   }
 
   // Final Express error middleware returning JSON for /api/* routes
@@ -3527,6 +3919,7 @@ async function startServer() {
     if (req.path.startsWith('/api/')) {
       res.status(status).json({
         success: false,
+        code: 'INTERNAL_SERVER_ERROR',
         error: err instanceof Error ? err.message : 'Internal server error.',
       });
       return;
@@ -3534,12 +3927,33 @@ async function startServer() {
     res.status(status).send('Internal server error.');
   });
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚀 ON ALAA STORE Server running on http://0.0.0.0:${PORT}`);
-  });
+  return { app, httpServer };
 }
 
-startServer().catch((err) => {
-  console.error('Fatal server startup error:', err);
-  process.exit(1);
-});
+function isDirectMainModule(): boolean {
+  try {
+    const argvEntry = process.argv[1];
+    if (!argvEntry) return false;
+    const resolvedEntry = path.resolve(argvEntry);
+    const resolvedSelf = path.resolve(__filename);
+    return (
+      resolvedEntry === resolvedSelf ||
+      resolvedEntry === resolvedSelf.replace(/\.ts$/, '.js')
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectMainModule() && !process.env.VERCEL) {
+  createServerApp({ attachFrontend: true })
+    .then(({ httpServer }) => {
+      httpServer.listen(SERVER_PORT, '0.0.0.0', () => {
+        console.log(`🚀 ON ALAA STORE Server running on http://0.0.0.0:${SERVER_PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Fatal server startup error:', err);
+      process.exit(1);
+    });
+}

@@ -24,6 +24,7 @@ import {
   getAdminApiToken,
   restoreAdminApiSession,
 } from './authService';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 export const PRODUCT_ATTACHMENT_MAX_SIZE = 15 * 1024 * 1024; // 15 MB
 
@@ -149,10 +150,11 @@ export async function isFirebaseStorageBucketAvailable(): Promise<boolean> {
       await restoreAdminApiSession();
     }
     const headers = getAdminApiHeaders();
-    const res = await fetch('/api/catalog/storage-status', {
+    const url = resolveApiUrl('/api/catalog/storage-status');
+    const res = await fetch(url, {
       method: 'GET',
       headers,
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       cache: 'no-store',
     });
     if (!res.ok) {

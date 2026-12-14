@@ -5,13 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   detectImageMimeFromMagicBytes,
+  parseDataUrlAttachmentUpload,
   parseDataUrlImageUpload,
+  parseMultipartFileUpload,
   parseMultipartImageUpload,
+  persistCatalogAttachmentFile,
   persistCatalogMediaFile,
   promoteProductInlineMediaToDisk,
   recoverCatalogStoreInlineMedia,
   resolveExistingCatalogMediaPath,
+  resolveSafeCatalogAttachmentPath,
   resolveSafeCatalogMediaPath,
+  validateUploadedAttachmentBuffer,
   validateUploadedImageBuffer,
 } from './catalogMediaServerHelpers';
 
@@ -244,6 +249,67 @@ test('resolveExistingCatalogMediaPath heals orphaned S26 Ultra Black swatch file
     assert.ok(resolved);
     assert.equal(path.basename(resolved.filePath), validTarget);
     assert.equal(resolved.recoveredFromAlias, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('attachment helpers parse, validate, persist, and safely resolve PDF and TXT files while rejecting bad headers and traversal', () => {
+  const pdfBuffer = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF', 'latin1');
+  const txtBuffer = Buffer.from('ACEFAST E27 Quick Start Guide\n1. Clean surface.\n', 'utf8');
+  const spoofedPdf = Buffer.from('NOT-A-PDF-HEADER', 'utf8');
+  const binaryInTxt = Buffer.from([0x41, 0x42, 0x00, 0x43]);
+
+  // Generic multipart extraction
+  const boundary = '----AttachBoundary99';
+  const header = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="acefast-manual.pdf"\r\nContent-Type: application/pdf\r\n\r\n`,
+    'latin1'
+  );
+  const footer = Buffer.from(`\r\n--${boundary}--\r\n`, 'latin1');
+  const parsedMultipart = parseMultipartFileUpload(
+    Buffer.concat([header, pdfBuffer, footer]),
+    `multipart/form-data; boundary=${boundary}`
+  );
+  assert.ok(parsedMultipart);
+  assert.equal(parsedMultipart.fileName, 'acefast-manual.pdf');
+  assert.equal(Buffer.compare(parsedMultipart.buffer, pdfBuffer), 0);
+
+  // Data URL parsing
+  const pdfDataUrl = `data:application/pdf;base64,${pdfBuffer.toString('base64')}`;
+  const parsedDataUrl = parseDataUrlAttachmentUpload(pdfDataUrl, 'acefast-manual.pdf');
+  assert.ok(parsedDataUrl);
+  assert.equal(Buffer.compare(parsedDataUrl.buffer, pdfBuffer), 0);
+
+  // Validation checks
+  const validPdf = validateUploadedAttachmentBuffer(pdfBuffer, 'acefast-manual.pdf', 'application/pdf');
+  assert.equal(validPdf.valid, true);
+  const validTxt = validateUploadedAttachmentBuffer(txtBuffer, 'notes.txt', 'text/plain');
+  assert.equal(validTxt.valid, true);
+
+  const rejectedSpoof = validateUploadedAttachmentBuffer(spoofedPdf, 'bad.pdf', 'application/pdf');
+  assert.equal(rejectedSpoof.valid, false);
+  const rejectedBinaryTxt = validateUploadedAttachmentBuffer(binaryInTxt, 'bad.txt', 'text/plain');
+  assert.equal(rejectedBinaryTxt.valid, false);
+  const rejectedExt = validateUploadedAttachmentBuffer(txtBuffer, 'script.exe', 'application/octet-stream');
+  assert.equal(rejectedExt.valid, false);
+
+  // Persistence & traversal protection
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onalaa-att-'));
+  try {
+    if (!validPdf.valid) return;
+    const saved = persistCatalogAttachmentFile(tmpDir, validPdf);
+    assert.ok(saved.publicUrl.startsWith('/api/catalog/attachments/prod-att-'));
+    assert.ok(saved.storagePath.startsWith('attachments/prod-att-'));
+    assert.equal(fs.existsSync(saved.filePath), true);
+
+    const resolved = resolveSafeCatalogAttachmentPath(tmpDir, saved.fileName);
+    assert.ok(resolved);
+    assert.equal(resolved.filePath, saved.filePath);
+    assert.equal(resolved.mimeType, 'application/pdf');
+
+    assert.equal(resolveSafeCatalogAttachmentPath(tmpDir, '../secrets.pdf'), null);
+    assert.equal(resolveSafeCatalogAttachmentPath(tmpDir, 'payload.html'), null);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

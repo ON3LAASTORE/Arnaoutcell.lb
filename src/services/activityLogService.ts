@@ -23,6 +23,7 @@ import {
 } from '../utils/firestoreQuotaHelpers';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
 import { getAdminApiHeaders } from './authService';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 const ACTIVITY_LOG_STORAGE_KEY = 'onalaa_admin_activity_logs_v1';
 const ADMIN_ACTIVITY_COLLECTION = 'admin_activity_logs';
@@ -165,10 +166,11 @@ export async function recordAdminActivity(
   // 2. Persist to server-side audit log store
   if (typeof fetch !== 'undefined') {
     try {
-      const response = await fetch('/api/admin/activity-logs', {
+      const url = resolveApiUrl('/api/admin/activity-logs');
+      const response = await fetch(url, {
         method: 'POST',
         headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(url),
         body: JSON.stringify(entry),
       });
       if (response.ok) {
@@ -215,10 +217,11 @@ export async function fetchAdminActivityLogs(): Promise<ActivityLogEntry[]> {
 
   if (typeof fetch !== 'undefined') {
     try {
-      const response = await fetch('/api/admin/activity-logs?limit=500', {
+      const url = resolveApiUrl('/api/admin/activity-logs?limit=500');
+      const response = await fetch(url, {
         method: 'GET',
         headers: getAdminApiHeaders(),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(url),
       });
       if (response.ok) {
         const data = (await response.json()) as { logs?: CreateActivityLogInput[] };

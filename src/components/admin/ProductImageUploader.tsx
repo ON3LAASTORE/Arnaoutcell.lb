@@ -25,11 +25,12 @@ import {
   uploadProductImageToFirebaseStorage,
 } from '../../services/firebaseStorageService';
 import {
-  computeUploadProgress,
   FirebaseImageUploadStage,
+  computeUploadProgress,
   shouldFallbackToStoreServerUpload,
 } from '../../utils/firebaseStorageUploadHelpers';
 import { getFirebaseStorageBucket } from '../../firebase';
+import { rollbackUploadedMediaOnWriteFailure } from '../../services/productMediaService';
 
 export interface ProductImageUploadMeta {
   setAsPrimary?: boolean;
@@ -60,6 +61,9 @@ export interface ProductImageUploaderProps {
   ) => void | Promise<void>;
   onUploadError?: (err: { fileName: string; message: string; code?: string }) => void;
   onUploadingChange?: (uploading: boolean) => void;
+  onCancelHandleChange?: (cancelFn: (() => void) | null) => void;
+  onCleanupCanceledUpload?: (target: { url?: string; storagePath?: string }) => void;
+  cancelTrigger?: number;
   productId?: string | null;
   maxSizeBytes?: number;
   uploadMode?: 'firebase' | 'server' | 'base64';
@@ -76,6 +80,9 @@ export default function ProductImageUploader({
   onFirebaseUploadComplete,
   onUploadError,
   onUploadingChange,
+  onCancelHandleChange,
+  onCleanupCanceledUpload,
+  cancelTrigger = 0,
   productId,
   maxSizeBytes = PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   uploadMode = 'server',
@@ -117,6 +124,7 @@ export default function ProductImageUploader({
   const objectPreviewRef = useRef<string | null>(null);
   const cancelTaskRef = useRef<(() => void) | null>(null);
   const batchCancelRequestedRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
   const lastSelectedFileRef = useRef<File | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,9 +157,12 @@ export default function ProductImageUploader({
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       batchCancelRequestedRef.current = true;
       cancelTaskRef.current?.();
+      onCancelHandleChange?.(null);
       revokeActiveObjectUrl();
       if (copiedTimerRef.current !== null && typeof window !== 'undefined') {
         window.clearTimeout(copiedTimerRef.current);
@@ -159,6 +170,13 @@ export default function ProductImageUploader({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (cancelTrigger > 0) {
+      batchCancelRequestedRef.current = true;
+      cancelTaskRef.current?.();
+    }
+  }, [cancelTrigger]);
 
   const resetProgressIndicators = () => {
     setProgressPercent(0);
@@ -208,7 +226,6 @@ export default function ProductImageUploader({
     let resolvedSizeBytes = file.size;
 
     const runServerFallbackUpload = async () => {
-      resolvedSource = 'server';
       setActiveTransferTarget('server');
       setStage('uploading');
       const initialProgress = computeUploadProgress(Math.round(file.size * 0.05), file.size);
@@ -227,11 +244,15 @@ export default function ProductImageUploader({
         },
       });
       persistedUrl = uploaded.url;
-      uploadedPath = '';
+      uploadedPath = uploaded.path || uploaded.storagePath || '';
       uploadedBucket = '';
+      resolvedSource = uploaded.storageMode === 'inline_fallback' ? 'base64' : 'server';
+      resolvedContentType = uploaded.mimeType || resolvedContentType;
+      resolvedSizeBytes = uploaded.sizeBytes || resolvedSizeBytes;
+      setMappedStoragePath(uploadedPath);
       setStage('mapping');
       setProgressPercent(100);
-      setBytesTransferred(file.size);
+      setBytesTransferred(resolvedSizeBytes);
     };
 
     if (mode === 'firebase') {
@@ -262,6 +283,21 @@ export default function ProductImageUploader({
           uploadedBucket = firebaseResult.bucket;
           resolvedContentType = firebaseResult.contentType || resolvedContentType;
           resolvedSizeBytes = firebaseResult.sizeBytes || resolvedSizeBytes;
+
+          if (batchCancelRequestedRef.current || !isMountedRef.current) {
+            void rollbackUploadedMediaOnWriteFailure({
+              targets: [{ url: persistedUrl, storagePath: uploadedPath }],
+              productId: productId || undefined,
+              reason: 'canceled',
+            });
+            onCleanupCanceledUpload?.({ url: persistedUrl, storagePath: uploadedPath });
+            throw new FirebaseStorageUploadError(
+              'Upload was canceled before completion.',
+              'storage/canceled',
+              uploadedPath
+            );
+          }
+
           setStage('mapping');
           setProgressPercent(100);
 
@@ -292,6 +328,22 @@ export default function ProductImageUploader({
       setStage('mapping');
       setProgressPercent(100);
       setBytesTransferred(file.size);
+    }
+
+    if (batchCancelRequestedRef.current || !isMountedRef.current) {
+      if (uploadedPath || resolvedSource === 'firebase') {
+        void rollbackUploadedMediaOnWriteFailure({
+          targets: [{ url: persistedUrl, storagePath: uploadedPath }],
+          productId: productId || undefined,
+          reason: 'canceled',
+        });
+        onCleanupCanceledUpload?.({ url: persistedUrl, storagePath: uploadedPath });
+      }
+      throw new FirebaseStorageUploadError(
+        'Upload was canceled before completion.',
+        'storage/canceled',
+        uploadedPath
+      );
     }
 
     if (onImageConverted) {
@@ -329,6 +381,10 @@ export default function ProductImageUploader({
     setCopiedUrl(false);
     setBatchFailures([]);
     onUploadingChange?.(true);
+    onCancelHandleChange?.(() => {
+      batchCancelRequestedRef.current = true;
+      cancelTaskRef.current?.();
+    });
 
     const successes: Array<{
       fileName: string;
@@ -341,7 +397,7 @@ export default function ProductImageUploader({
 
     try {
       for (let i = 0; i < files.length; i += 1) {
-        if (batchCancelRequestedRef.current) {
+        if (batchCancelRequestedRef.current || !isMountedRef.current) {
           wasCanceled = true;
           break;
         }
@@ -377,7 +433,9 @@ export default function ProductImageUploader({
 
           if (code === 'storage/canceled' || batchCancelRequestedRef.current) {
             wasCanceled = true;
-            setErrorCode(code || 'storage/canceled');
+            if (isMountedRef.current) {
+              setErrorCode(code || 'storage/canceled');
+            }
             break;
           }
 
@@ -387,6 +445,10 @@ export default function ProductImageUploader({
         } finally {
           cancelTaskRef.current = null;
         }
+      }
+
+      if (!isMountedRef.current) {
+        return;
       }
 
       if (wasCanceled) {
@@ -454,8 +516,11 @@ export default function ProductImageUploader({
       }
     } finally {
       cancelTaskRef.current = null;
-      setBatchProgress(null);
-      onUploadingChange?.(false);
+      onCancelHandleChange?.(null);
+      if (isMountedRef.current) {
+        setBatchProgress(null);
+        onUploadingChange?.(false);
+      }
     }
   };
 
@@ -828,7 +893,9 @@ export default function ProductImageUploader({
                 </span>
                 {mappedStoragePath && (
                   <span className="text-[10px] text-[#64748B] dark:text-slate-400 font-mono block truncate">
-                    gs://{bucketName}/{mappedStoragePath}
+                    {activeTransferTarget === 'firebase' && bucketName
+                      ? `gs://${bucketName}/${mappedStoragePath}`
+                      : `Path: ${mappedStoragePath}`}
                   </span>
                 )}
               </div>

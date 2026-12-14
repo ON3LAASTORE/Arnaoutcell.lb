@@ -1,5 +1,9 @@
+import { getApiFetchCredentials, resolveApiUrl } from './apiUrlHelpers';
+
 export interface UploadTransportResult {
   url: string;
+  path?: string;
+  storagePath?: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -26,6 +30,7 @@ export interface ProductImageUploadTransportDeps {
   blobToDataUrl: (blob: Blob) => Promise<string>;
   buildOfflineInlineFallback?: () => Promise<UploadTransportResult>;
   retryDelayMs?: number;
+  fallbackErrorMessage?: string;
 }
 
 export function computeUploadProgressPercent(loaded: number, total: number): number {
@@ -169,9 +174,11 @@ interface ParsedUploadPayload {
   fileUrl?: string;
   publicUrl?: string;
   path?: string;
+  storagePath?: string;
   fileName?: string;
   mimeType?: string;
   sizeBytes?: number;
+  code?: string;
   error?: string;
   message?: string;
   data?: {
@@ -180,6 +187,7 @@ interface ParsedUploadPayload {
     imageUrl?: string;
     publicUrl?: string;
     path?: string;
+    storagePath?: string;
     fileName?: string;
     mimeType?: string;
     sizeBytes?: number;
@@ -188,6 +196,8 @@ interface ParsedUploadPayload {
     url?: string;
     secure_url?: string;
     imageUrl?: string;
+    path?: string;
+    storagePath?: string;
     fileName?: string;
     mimeType?: string;
     sizeBytes?: number;
@@ -196,6 +206,8 @@ interface ParsedUploadPayload {
     url?: string;
     secure_url?: string;
     imageUrl?: string;
+    path?: string;
+    storagePath?: string;
     fileName?: string;
     mimeType?: string;
     sizeBytes?: number;
@@ -219,9 +231,26 @@ function extractUploadPayloadDetails(payload: ParsedUploadPayload) {
     payload.file?.url,
     payload.file?.secure_url,
     payload.file?.imageUrl,
+    payload.file?.path,
     payload.result?.url,
     payload.result?.secure_url,
-    payload.result?.imageUrl
+    payload.result?.imageUrl,
+    payload.result?.path
+  );
+
+  const path = pickNonEmptyString(
+    payload.path,
+    payload.data?.path,
+    payload.file?.path,
+    payload.result?.path,
+    url
+  );
+
+  const storagePath = pickNonEmptyString(
+    payload.storagePath,
+    payload.data?.storagePath,
+    payload.file?.storagePath,
+    payload.result?.storagePath
   );
 
   const fileName = pickNonEmptyString(
@@ -246,6 +275,8 @@ function extractUploadPayloadDetails(payload: ParsedUploadPayload) {
 
   return {
     url,
+    path,
+    storagePath,
     fileName,
     mimeType,
     sizeBytes: Number(rawSize) || 0,
@@ -289,6 +320,8 @@ async function parseUploadResponse(
     }
   }
 
+  const isRouteNotFoundStatus = response.status === 404 || response.status === 405;
+
   if (!payload) {
     console.warn('[ProductImageUpload] Unexpected non-JSON upload response:', {
       status: response.status,
@@ -298,11 +331,14 @@ async function parseUploadResponse(
       parseError: jsonParseError instanceof Error ? jsonParseError.message : undefined,
       bodyPreview,
     });
-    const diagnosticMessage = looksLikeHtml
+    const diagnosticMessage = isRouteNotFoundStatus
+      ? `Store Server upload endpoint is unreachable (HTTP ${response.status}). Check /api/[...route].ts deployment or VITE_STORE_SERVER_URL.`
+      : looksLikeHtml
       ? `Upload endpoint returned HTML instead of JSON (HTTP ${response.status}).`
       : `Upload endpoint returned an unexpected non-JSON response (HTTP ${response.status}).`;
     throw new UploadHttpError(response.status || 502, diagnosticMessage, {
-      retryable: response.ok || response.status >= 500,
+      retryable: response.ok || response.status >= 500 || isRouteNotFoundStatus,
+      code: isRouteNotFoundStatus ? 'SERVER_UPLOAD_ROUTE_NOT_FOUND' : undefined,
     });
   }
 
@@ -318,13 +354,17 @@ async function parseUploadResponse(
       payloadKeys: Object.keys(payload),
     });
     const isExplicitValidationFailure =
-      (response.status >= 400 && response.status < 500) ||
-      (payload.success === false && Boolean(serverError));
+      !isRouteNotFoundStatus &&
+      ((response.status >= 400 && response.status < 500) ||
+        (payload.success === false && Boolean(serverError)));
     throw new UploadHttpError(
       response.status || 500,
-      serverError || `Failed to upload product image (HTTP ${response.status}).`,
+      serverError || `Failed to upload product file (HTTP ${response.status}).`,
       {
-        retryable: !isExplicitValidationFailure && (response.status >= 500 || response.ok),
+        retryable:
+          isRouteNotFoundStatus ||
+          (!isExplicitValidationFailure && (response.status >= 500 || response.ok)),
+        code: isRouteNotFoundStatus ? 'SERVER_UPLOAD_ROUTE_NOT_FOUND' : payload.code,
       }
     );
   }
@@ -339,13 +379,15 @@ async function parseUploadResponse(
     });
     throw new UploadHttpError(
       response.status || 502,
-      serverError || `Upload response missing image URL (HTTP ${response.status}).`,
+      serverError || `Upload response missing URL (HTTP ${response.status}).`,
       { retryable: true }
     );
   }
 
   return {
     url: extracted.url,
+    path: extracted.path || extracted.url,
+    storagePath: extracted.storagePath || '',
     fileName: extracted.fileName || fallbackFileName,
     mimeType: extracted.mimeType || fallbackMimeType || 'image/jpeg',
     sizeBytes: extracted.sizeBytes || fallbackSizeBytes,
@@ -354,22 +396,21 @@ async function parseUploadResponse(
 }
 
 /**
- * Executes a resilient multi-stage catalog image upload:
+ * Executes a resilient multi-stage catalog image/attachment upload:
  * 1. Proactively restores an in-memory admin session token when missing before streaming bytes.
  * 2. Uploads via `multipart/form-data` (streaming live byte progress via XMLHttpRequest in browsers,
  *    or `fetchFn` when injected), with one 401 session-refresh retry.
- * 3. On transient network/proxy fetch errors (`Failed to fetch`), 5xx responses, or unexpected
- *    proxy/SPA 2xx HTML responses, falls back to `application/json` `{ dataUrl, fileName }`
- *    transport against the same endpoint (retried once).
- * 4. If the server remains unreachable due to network/proxy issues, generates a Firestore-safe
- *    compact Data URL fallback when provided so product image saving still succeeds.
+ * 3. On transient network/proxy fetch errors (`Failed to fetch`), 5xx responses, 404/405 missing
+ *    serverless proxy routes, or unexpected proxy/SPA HTML responses, falls back to
+ *    `application/json` `{ dataUrl, fileName }` transport against the same endpoint (retried once).
+ * 4. If the server remains unreachable, invokes `buildOfflineInlineFallback` when provided.
  * Validation/auth/cancel rejections (400, 401, 403, 413, storage/canceled) are surfaced immediately.
  */
 export async function executeProductImageUploadTransport(
   deps: ProductImageUploadTransportDeps
 ): Promise<UploadTransportResult> {
   const fetchFn = deps.fetchFn || fetch;
-  const endpointUrl = deps.endpointUrl || '/api/catalog/upload-image';
+  const endpointUrl = resolveApiUrl(deps.endpointUrl || '/api/catalog/upload-image');
   const retryDelay = deps.retryDelayMs ?? 350;
   const useXhrProgress = !deps.fetchFn && typeof XMLHttpRequest !== 'undefined';
 
@@ -402,7 +443,7 @@ export async function executeProductImageUploadTransport(
       const res = await fetchFn(endpointUrl, {
         method: 'POST',
         headers: deps.getHeaders(),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(endpointUrl),
         body: formData,
       });
       if (res.ok) {
@@ -448,7 +489,7 @@ export async function executeProductImageUploadTransport(
       const res = await fetchFn(endpointUrl, {
         method: 'POST',
         headers: deps.getHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(endpointUrl),
         body: bodyString,
       });
       if (res.ok) {
@@ -532,7 +573,7 @@ export async function executeProductImageUploadTransport(
 
   throw new Error(
     lastError instanceof Error
-      ? `Network error uploading product image: ${lastError.message}`
-      : 'Network error uploading product image. Please retry.'
+      ? `${deps.fallbackErrorMessage || 'Network error uploading product image'}: ${lastError.message}`
+      : deps.fallbackErrorMessage || 'Network error uploading product image. Please retry.'
   );
 }

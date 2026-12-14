@@ -100,10 +100,18 @@ function createFirestoreInstance(): Firestore {
 // CRITICAL: The app will break without this line
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
-export const storage = getStorage(app);
+const configuredStorageBucket = firebaseConfig.storageBucket?.trim();
+export const storage = configuredStorageBucket
+  ? getStorage(
+      app,
+      configuredStorageBucket.startsWith('gs://')
+        ? configuredStorageBucket
+        : `gs://${configuredStorageBucket}`
+    )
+  : getStorage(app);
 
 export function getFirebaseStorageBucket(): string {
-  return firebaseConfig.storageBucket || '';
+  return configuredStorageBucket || '';
 }
 
 // Connection and online state tracking

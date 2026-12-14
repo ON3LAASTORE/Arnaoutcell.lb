@@ -25,6 +25,7 @@ import {
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { getAdminApiHeaders } from './authService';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 export type { StockNotificationRecord, StockNotificationStatus } from '../utils/stockNotificationHelpers';
 export {
@@ -162,9 +163,11 @@ export async function subscribeToStockNotification(params: {
 
   // 2. Sync to Express server restock queue for automated dispatch on restock
   if (typeof fetch !== 'undefined') {
-    fetch('/api/notifications/subscribe', {
+    const subscribeUrl = resolveApiUrl('/api/notifications/subscribe');
+    fetch(subscribeUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: getApiFetchCredentials(subscribeUrl),
       body: JSON.stringify(payload),
     }).catch(() => {
       // Non-blocking fallback
@@ -223,10 +226,11 @@ export async function fetchStockNotificationsOverview(): Promise<{
   // Server persistence store
   if (typeof fetch !== 'undefined') {
     try {
-      const res = await fetch('/api/notifications/list', {
+      const listUrl = resolveApiUrl('/api/notifications/list');
+      const res = await fetch(listUrl, {
         method: 'GET',
         headers: getAdminApiHeaders(),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(listUrl),
       });
       if (res.ok) {
         const data = await res.json();
@@ -333,10 +337,11 @@ export async function dispatchAutomatedRestockUpdates(
 
   if (typeof fetch !== 'undefined') {
     try {
-      const res = await fetch('/api/notifications/restock', {
+      const restockUrl = resolveApiUrl('/api/notifications/restock');
+      const res = await fetch(restockUrl, {
         method: 'POST',
         headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'same-origin',
+        credentials: getApiFetchCredentials(restockUrl),
         body: JSON.stringify({
           productId: product.id,
           productName: product.name,

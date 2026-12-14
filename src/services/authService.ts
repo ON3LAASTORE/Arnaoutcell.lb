@@ -8,12 +8,14 @@
  */
 
 import bcrypt from 'bcryptjs';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 const LEGACY_AUTH_STORAGE_KEY = 'arnaout_admin_security_v2';
 const LEGACY_SESSION_TOKEN_KEY = 'arnaout_admin_session_token';
 
 // Held strictly in JS module memory (never written to localStorage or sessionStorage)
 let activeAdminApiToken: string | null = null;
+let latestFirebaseIdToken: string | null = null;
 let firebaseIdTokenProvider: (() => Promise<string | null>) | null = null;
 
 export const ADMIN_SESSION_EXPIRED_EVENT = 'onalaa:admin-session-expired';
@@ -28,6 +30,9 @@ export function registerFirebaseIdTokenProvider(
   provider: (() => Promise<string | null>) | null
 ): void {
   firebaseIdTokenProvider = provider;
+  if (!provider) {
+    latestFirebaseIdToken = null;
+  }
 }
 
 export function setAdminApiToken(token: string | null): void {
@@ -36,6 +41,7 @@ export function setAdminApiToken(token: string | null): void {
 
 export function clearAdminApiToken(): void {
   activeAdminApiToken = null;
+  latestFirebaseIdToken = null;
 }
 
 export function getAdminApiToken(): string | null {
@@ -46,6 +52,7 @@ export function getAdminApiHeaders(extra?: Record<string, string>): Record<strin
   return {
     'X-Requested-With': 'XMLHttpRequest',
     ...(activeAdminApiToken ? { Authorization: `Bearer ${activeAdminApiToken}` } : {}),
+    ...(latestFirebaseIdToken ? { 'X-Firebase-Id-Token': latestFirebaseIdToken } : {}),
     ...(extra || {}),
   };
 }
@@ -274,9 +281,10 @@ export async function initializeAdminAuth(): Promise<{ initialized: boolean; alg
   }
 
   try {
-    const response = await fetch('/api/admin/auth/status', {
+    const url = resolveApiUrl('/api/admin/auth/status');
+    const response = await fetch(url, {
       method: 'GET',
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
     if (!response.ok) {
       return { initialized: false, algorithm: 'bcrypt' };
@@ -319,13 +327,14 @@ export async function verifyAdminCredentials(
   }
 
   try {
-    const response = await fetch('/api/admin/auth/verify', {
+    const url = resolveApiUrl('/api/admin/auth/verify');
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({
         password: candidate,
         ...(actorMeta?.username ? { username: actorMeta.username } : {}),
@@ -373,19 +382,21 @@ export async function exchangeFirebaseIdTokenForAdminSession(
   try {
     const idToken = await getIdToken();
     if (!idToken) return false;
+    latestFirebaseIdToken = idToken.trim();
 
-    const response = await fetch('/api/admin/auth/firebase-session', {
+    const url = resolveApiUrl('/api/admin/auth/firebase-session');
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({ idToken }),
     });
 
     if (!response.ok) {
-      clearAdminApiToken();
+      activeAdminApiToken = null;
       return false;
     }
     const data = (await response.json()) as { success?: boolean; token?: string };
@@ -393,7 +404,7 @@ export async function exchangeFirebaseIdTokenForAdminSession(
       setAdminApiToken(data.token);
       return true;
     }
-    clearAdminApiToken();
+    activeAdminApiToken = null;
     return false;
   } catch {
     return false;
@@ -406,11 +417,12 @@ export async function restoreAdminApiSession(): Promise<{
 }> {
   if (typeof fetch === 'undefined') return { authenticated: false };
   try {
-    const response = await fetch('/api/admin/auth/session', {
+    const url = resolveApiUrl('/api/admin/auth/session');
+    const response = await fetch(url, {
       method: 'GET',
       cache: 'no-store',
       headers: getAdminApiHeaders(),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
     if (response.ok) {
       const data = (await response.json()) as { authenticated?: boolean; token?: string };
@@ -427,10 +439,13 @@ export async function restoreAdminApiSession(): Promise<{
     try {
       const idToken = await firebaseIdTokenProvider();
       if (idToken) {
+        latestFirebaseIdToken = idToken.trim();
         const exchanged = await exchangeFirebaseIdTokenForAdminSession(async () => idToken);
         if (exchanged && activeAdminApiToken) {
           return { authenticated: true, token: activeAdminApiToken };
         }
+        // Even if server cookie/HMAC exchange was temporarily skipped, return Firebase ID token availability
+        return { authenticated: true, token: latestFirebaseIdToken };
       }
     } catch {
       // Non-fatal fallback
@@ -445,10 +460,11 @@ export async function logoutAdminSession(): Promise<void> {
   clearAdminApiToken();
   if (typeof fetch === 'undefined') return;
   try {
-    await fetch('/api/admin/auth/logout', {
+    const url = resolveApiUrl('/api/admin/auth/logout');
+    await fetch(url, {
       method: 'POST',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
     });
   } catch {
     // Non-fatal network fallback
@@ -595,10 +611,11 @@ export async function changeAdminPassword(
   }
 
   try {
-    const response = await fetch('/api/admin/auth/change-password', {
+    const url = resolveApiUrl('/api/admin/auth/change-password');
+    const response = await fetch(url, {
       method: 'POST',
       headers: getAdminApiHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({
         currentPassword: currentPass,
         newPassword: newPass,
@@ -663,10 +680,11 @@ export async function requestAdminPasswordReset(
 
   try {
     const appOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
-    const response = await fetch('/api/admin/auth/forgot-password', {
+    const url = resolveApiUrl('/api/admin/auth/forgot-password');
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({ email: trimmed, lang, appOrigin }),
     });
     const data = (await response.json()) as Partial<ForgotPasswordResponse>;
@@ -699,10 +717,11 @@ export async function verifyAdminResetToken(
   if (!trimmed) return { valid: false, reason: 'missing' };
 
   try {
-    const response = await fetch('/api/admin/auth/reset-password/verify-token', {
+    const url = resolveApiUrl('/api/admin/auth/reset-password/verify-token');
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({ token: trimmed }),
     });
     if (!response.ok) return { valid: false, reason: 'server_error' };
@@ -743,10 +762,11 @@ export async function confirmAdminPasswordReset(
   }
 
   try {
-    const response = await fetch('/api/admin/auth/reset-password', {
+    const url = resolveApiUrl('/api/admin/auth/reset-password');
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
+      credentials: getApiFetchCredentials(url),
       body: JSON.stringify({
         token: token.trim(),
         newPassword: newPass,

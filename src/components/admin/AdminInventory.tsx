@@ -53,10 +53,13 @@ export const AdminInventory: React.FC = () => {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSavingPhotos, setIsSavingPhotos] = useState(false);
   const [photoModalError, setPhotoModalError] = useState('');
+  const [photoModalCancelTrigger, setPhotoModalCancelTrigger] = useState(0);
+  const photoModalSessionRef = useRef(0);
   const feedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
+      photoModalSessionRef.current += 1;
       if (feedbackTimerRef.current !== null && typeof window !== 'undefined') {
         window.clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = null;
@@ -83,11 +86,18 @@ export const AdminInventory: React.FC = () => {
     loadNotificationsOverview();
   }, [loadNotificationsOverview]);
 
+  const handleClosePhotoModal = () => {
+    if (isSavingPhotos) return;
+    photoModalSessionRef.current += 1;
+    setPhotoModalCancelTrigger((prev) => prev + 1);
+    setPhotoModalProduct(null);
+  };
+
   useEffect(() => {
     if (!photoModalProduct) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSavingPhotos && !isUploadingPhoto) {
-        setPhotoModalProduct(null);
+        handleClosePhotoModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -248,7 +258,10 @@ export const AdminInventory: React.FC = () => {
       }
       const removedMediaUrls = collectRemovedMediaUrls(photoModalProduct, updatedProduct);
       if (removedMediaUrls.length > 0) {
-        cleanupRemovedProductMedia(removedMediaUrls).catch(() => {});
+        cleanupRemovedProductMedia(removedMediaUrls, {
+          productId: updatedProduct.id,
+          queueFailuresForRetry: true,
+        }).catch(() => {});
       }
       setPhotoModalProduct(null);
       setFeedback(
@@ -682,7 +695,7 @@ export const AdminInventory: React.FC = () => {
           aria-labelledby="inventory-photo-modal-title"
           onClick={() => {
             if (!isSavingPhotos && !isUploadingPhoto) {
-              setPhotoModalProduct(null);
+              handleClosePhotoModal();
             }
           }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto"
@@ -705,7 +718,7 @@ export const AdminInventory: React.FC = () => {
               <button
                 type="button"
                 disabled={isSavingPhotos}
-                onClick={() => setPhotoModalProduct(null)}
+                onClick={handleClosePhotoModal}
                 aria-label="Close photo manager"
                 className="p-1.5 rounded-lg text-[#64748B] hover:text-[#172033] hover:bg-[#F5F8FC] cursor-pointer"
               >
@@ -847,29 +860,59 @@ export const AdminInventory: React.FC = () => {
               lang={lang === 'ar' ? 'ar' : 'en'}
               uploadMode="server"
               productId={photoModalProduct?.id}
+              cancelTrigger={photoModalCancelTrigger}
               resetAfterUpload={true}
               onUploadingChange={setIsUploadingPhoto}
               onImageConverted={async (uploadedUrl, _fileName, meta) => {
-                const nextImages = mapUploadedImageUrlToProductImages(
-                  photoModalImagesRef.current,
-                  uploadedUrl,
-                  { setAsPrimary: meta?.setAsPrimary }
-                );
-                photoModalImagesRef.current = nextImages;
-                setPhotoModalImages(nextImages);
-
+                const captureSession = photoModalSessionRef.current;
                 const activeModalProduct = photoModalProductRef.current;
+                const abortController = new AbortController();
+                if (captureSession !== photoModalSessionRef.current) {
+                  abortController.abort();
+                }
+
                 if (activeModalProduct) {
                   const mapped = await mapUploadedImageUrlToProductDocument(
-                    { ...activeModalProduct, images: nextImages },
+                    {
+                      ...activeModalProduct,
+                      images: mapUploadedImageUrlToProductImages(
+                        photoModalImagesRef.current,
+                        uploadedUrl,
+                        { setAsPrimary: meta?.setAsPrimary }
+                      ),
+                    },
                     uploadedUrl,
-                    { setAsPrimary: meta?.setAsPrimary }
+                    {
+                      setAsPrimary: meta?.setAsPrimary,
+                      signal: abortController.signal,
+                      cleanupTargetOnFailure: {
+                        url: uploadedUrl,
+                        storagePath: meta?.storagePath,
+                      },
+                    }
                   );
+                  if (!mapped.mapped) {
+                    setPhotoModalError(
+                      mapped.errorMessage ||
+                        (lang === 'ar'
+                          ? 'تعذر ربط الصورة في Firestore وتم تنظيف الملف المرفوع تلقائياً.'
+                          : 'Failed to link uploaded photo in Firestore; uploaded Storage file was rolled back automatically.')
+                    );
+                    return;
+                  }
                   photoModalProductRef.current = mapped.product;
                   photoModalImagesRef.current = mapped.product.images;
                   setPhotoModalProduct(mapped.product);
                   setPhotoModalImages(mapped.product.images);
                   refreshData();
+                } else {
+                  const nextImages = mapUploadedImageUrlToProductImages(
+                    photoModalImagesRef.current,
+                    uploadedUrl,
+                    { setAsPrimary: meta?.setAsPrimary }
+                  );
+                  photoModalImagesRef.current = nextImages;
+                  setPhotoModalImages(nextImages);
                 }
               }}
             />
@@ -905,7 +948,7 @@ export const AdminInventory: React.FC = () => {
               <button
                 type="button"
                 disabled={isSavingPhotos}
-                onClick={() => setPhotoModalProduct(null)}
+                onClick={handleClosePhotoModal}
                 className="px-4 py-2 rounded-xl border border-[#DCE5F0] text-xs font-bold text-[#475569] hover:bg-[#F5F8FC] cursor-pointer"
               >
                 {lang === 'ar' ? 'إلغاء' : 'Cancel'}

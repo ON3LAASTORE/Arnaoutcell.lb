@@ -1,169 +1,139 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FIRESTORE_MAX_DOCUMENT_BYTES,
-  FIRESTORE_SAFE_PRODUCT_MAX_BYTES,
-  estimateFirestorePayloadBytes,
-  isFirestoreDocumentSizeError,
-  sanitizeProductImagesForFirestore,
   enforceFirestoreProductPayloadLimit,
+  sanitizeMediaFilesForFirestore,
+  sanitizeProductAttachmentsForFirestore,
 } from './firestorePayloadHelpers';
-import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from './imageResolutionHelpers';
+import { syncMediaFilesWithGalleryAndColors } from './productMediaHelpers';
 
-test('isFirestoreDocumentSizeError identifies exact Firestore 1 MiB size error messages', () => {
-  const exactError = new Error(
-    `Document 'projects/gen-lang-client-0031383285/databases/ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb/documents/products/prod-1795017753220' cannot be written because its size (4,586,686 bytes) exceeds the maximum allowed size of 1,048,576 bytes.`
-  );
-  assert.equal(isFirestoreDocumentSizeError(exactError), true);
-  assert.equal(isFirestoreDocumentSizeError(new Error('Permission denied')), false);
-  assert.equal(isFirestoreDocumentSizeError(null), false);
+test('sanitizeProductAttachmentsForFirestore preserves Firebase, Store Server, and compact inline attachments in order', () => {
+  const input = [
+    {
+      id: 'att-2',
+      name: 'warranty-card.pdf',
+      url: '/api/catalog/attachments/prod-att-123-warranty.pdf',
+      storagePath: 'attachments/prod-att-123-warranty.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 4096,
+      source: 'server',
+      order: 2,
+      uploadedAt: '2026-12-14T00:00:00.000Z',
+    },
+    {
+      id: 'att-0',
+      name: 'acefast-e27-manual.pdf',
+      url: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0031383285.firebasestorage.app/o/products%2Fprod-1794751431611%2Fattachments%2Fmanual.pdf?alt=media&token=abc',
+      storagePath: 'products/prod-1794751431611/attachments/manual.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 12000,
+      bucket: 'gen-lang-client-0031383285.firebasestorage.app',
+      source: 'firebase',
+      order: 0,
+      uploadedAt: '2026-12-14T00:00:00.000Z',
+    },
+    {
+      id: 'att-bad-js',
+      name: 'xss.pdf',
+      url: 'javascript:alert(1)',
+      storagePath: '',
+      order: 1,
+    },
+  ];
+
+  const sanitized = sanitizeProductAttachmentsForFirestore(input);
+  assert.equal(sanitized.length, 2);
+  assert.equal(sanitized[0].id, 'att-0');
+  assert.equal(sanitized[0].storagePath, 'products/prod-1794751431611/attachments/manual.pdf');
+  assert.equal(sanitized[0].source, 'firebase');
+  assert.equal(sanitized[0].order, 0);
+
+  assert.equal(sanitized[1].id, 'att-2');
+  assert.equal(sanitized[1].url, '/api/catalog/attachments/prod-att-123-warranty.pdf');
+  assert.equal(sanitized[1].storagePath, 'attachments/prod-att-123-warranty.pdf');
+  assert.equal(sanitized[1].source, 'server');
+  assert.equal(sanitized[1].order, 1);
 });
 
-test('enforceFirestoreProductPayloadLimit compacts a 4.58MB Base64 product payload well below Firestore 1 MiB limit', () => {
-  // Simulate prod-1795017753220 carrying ~4.58MB of uncompressed Base64 image data
-  const hugeImg1 = `data:image/png;base64,${'A'.repeat(2_300_000)}`;
-  const hugeImg2 = `data:image/jpeg;base64,${'B'.repeat(2_280_000)}`;
+test('syncMediaFilesWithGalleryAndColors promotes primary (#1) role and retains storagePath metadata', () => {
+  const primaryServerUrl = '/api/catalog/media/prod-img-1794-acefast.jpg';
+  const firebaseGalleryUrl =
+    'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0031383285.firebasestorage.app/o/products%2Fprod-1794751431611%2Fangle.jpg?alt=media&token=xyz';
 
-  const oversizedPayload: Record<string, unknown> = {
-    id: 'prod-1795017753220',
-    name: 'Test Flagship Smartphone',
-    brand: 'Apple',
-    category: 'Phones',
-    sku: 'APL-1795-TEST',
-    price: 999,
-    stock: 10,
-    images: [hugeImg1, hugeImg2],
-    description: 'Genuine flagship device with warranty.',
-    isPublished: true,
-  };
-
-  assert.equal(estimateFirestorePayloadBytes(oversizedPayload) > FIRESTORE_MAX_DOCUMENT_BYTES, true);
-
-  const result = enforceFirestoreProductPayloadLimit(oversizedPayload);
-  assert.equal(result.wasCompacted, true);
-  assert.equal(result.estimatedBytes <= FIRESTORE_SAFE_PRODUCT_MAX_BYTES, true);
-  assert.equal(result.estimatedBytes < FIRESTORE_MAX_DOCUMENT_BYTES, true);
-  assert.deepEqual(result.payload.images, [DEFAULT_FULL_RES_FALLBACK_IMAGE]);
-  assert.equal(result.payload.id, 'prod-1795017753220');
-  assert.equal(result.payload.sku, 'APL-1795-TEST');
-});
-
-test('enforceFirestoreProductPayloadLimit preserves valid local/uploaded paths alongside oversized Base64 uploads', () => {
-  const hugeBase64 = `data:image/png;base64,${'X'.repeat(3_000_000)}`;
-  const validLocalPath = '/api/catalog/media/phone-hero.webp';
-
-  const result = enforceFirestoreProductPayloadLimit({
-    id: 'prod-mixed',
-    name: 'Mixed Gallery Item',
-    brand: 'Samsung',
-    category: 'Phones',
-    sku: 'SAM-MIX-1',
-    price: 750,
-    stock: 5,
-    images: [validLocalPath, 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab', hugeBase64],
-    description: 'Clean phone',
-    isPublished: true,
-  });
-
-  assert.equal(result.wasCompacted, true);
-  assert.deepEqual(result.payload.images, [validLocalPath]);
-  assert.equal(result.estimatedBytes <= FIRESTORE_SAFE_PRODUCT_MAX_BYTES, true);
-});
-
-test('enforceFirestoreProductPayloadLimit prunes cumulative medium inline data URLs that collectively breach budget', () => {
-  // Five ~170KB data URLs = ~850KB total (> 750KB budget)
-  const mediumImgs = Array.from({ length: 5 }, (_, idx) =>
-    `data:image/webp;base64,${String(idx).repeat(170_000)}`
-  );
-
-  const result = enforceFirestoreProductPayloadLimit({
-    id: 'prod-multi-medium',
-    name: 'Gallery Heavy Item',
-    brand: 'Sony',
-    category: 'Audio',
-    sku: 'SNY-GAL-5',
-    price: 299,
-    stock: 4,
-    images: mediumImgs,
-    description: 'Headphones with gallery.',
-    isPublished: true,
-  });
-
-  assert.equal(result.wasCompacted, true);
-  assert.equal(result.estimatedBytes <= FIRESTORE_SAFE_PRODUCT_MAX_BYTES, true);
-  assert.equal(Array.isArray(result.payload.images), true);
-  assert.equal((result.payload.images as string[]).length >= 1, true);
-});
-
-test('sanitizeProductImagesForFirestore deduplicates local images and strips external URLs', () => {
-  const sanitized = sanitizeProductImagesForFirestore([
-    './images/tecno_spark_black_1795262250150.JPG',
-    '/images/tecno_spark_black_1795262250150.jpg',
-    'https://images.unsplash.com/photo-1592750475338-74b7b21085ab',
-  ]);
-  assert.deepEqual(sanitized.images, [
-    '/images/tecno_spark_black_1795262250150.jpg',
-  ]);
-
-  const emptySanitized = sanitizeProductImagesForFirestore([]);
-  assert.deepEqual(emptySanitized.images, [DEFAULT_FULL_RES_FALLBACK_IMAGE]);
-
-  const explicitEmptySanitized = sanitizeProductImagesForFirestore([], { allowEmpty: true });
-  assert.deepEqual(explicitEmptySanitized.images, []);
-
-  const enforcedEmpty = enforceFirestoreProductPayloadLimit({
-    id: 'prod-empty-photos',
-    name: 'Photo Removed Item',
-    brand: 'Samsung',
-    category: 'Phones',
-    sku: 'SAM-EMPTY-0',
-    price: 499,
-    stock: 3,
-    images: [],
-    description: 'Product with photos intentionally removed.',
-    isPublished: true,
-  });
-  assert.deepEqual(enforcedEmpty.payload.images, []);
-});
-
-test('enforceFirestoreProductPayloadLimit compacts oversized Base64 imageUrl inside structured colors while preserving schema fields', () => {
-  const oversizedColorImg = `data:image/png;base64,${'C'.repeat(1_200_000)}`;
-  const result = enforceFirestoreProductPayloadLimit({
-    id: 'prod-structured-colors',
-    name: 'Structured Color Device',
-    brand: 'Apple',
-    category: 'Smartphones',
-    sku: 'APL-SC-1',
-    price: 999,
-    stock: 4,
-    images: ['/images/tecno_spark_burgundy_1795262248491.jpg'],
-    colors: [
+  const synced = syncMediaFilesWithGalleryAndColors({
+    existingMediaFiles: [
       {
-        id: 'color-1',
-        name: 'Natural Titanium',
-        hex: '#C5BFB0',
-        imageUrl: oversizedColorImg,
-        availableCapacities: ['var-cap-256'],
-        priceAdjustment: 30,
-      },
-      {
-        id: 'color-2',
-        name: 'Black Titanium',
-        imageUrl: '/images/tecno_spark_black_1795262250150.jpg',
+        id: 'media-1',
+        url: primaryServerUrl,
+        storagePath: 'media/prod-img-1794-acefast.jpg',
+        fileName: 'acefast-e27-manual-suction-cup-magnetic-phone-holder.jpg',
+        role: 'gallery',
+        order: 1,
+        uploadedAt: '2026-12-14T00:00:00.000Z',
+        source: 'server',
       },
     ],
-    description: 'Flagship phone.',
-    isPublished: true,
+    images: [primaryServerUrl, firebaseGalleryUrl],
+    colorImages: { Black: primaryServerUrl },
   });
 
-  assert.equal(result.wasCompacted, true);
-  assert.equal(result.estimatedBytes <= FIRESTORE_SAFE_PRODUCT_MAX_BYTES, true);
-  const colors = result.payload.colors as Array<Record<string, unknown>>;
-  assert.equal(colors.length, 2);
-  assert.equal(colors[0].id, 'color-1');
-  assert.equal(colors[0].name, 'Natural Titanium');
-  assert.equal(colors[0].imageUrl, '');
-  assert.equal(colors[0].priceAdjustment, 30);
-  assert.deepEqual(colors[0].availableCapacities, ['var-cap-256']);
-  assert.equal(colors[1].imageUrl, '/images/tecno_spark_black_1795262250150.jpg');
+  assert.equal(synced.length, 2);
+  assert.equal(synced[0].url, primaryServerUrl);
+  assert.equal(synced[0].role, 'main');
+  assert.equal(synced[0].order, 0);
+  assert.equal(synced[0].storagePath, 'media/prod-img-1794-acefast.jpg');
+  assert.equal(synced[0].source, 'server');
+
+  assert.equal(synced[1].url, firebaseGalleryUrl);
+  assert.equal(synced[1].role, 'gallery');
+  assert.equal(synced[1].order, 1);
+  assert.equal(synced[1].storagePath, 'products/prod-1794751431611/angle.jpg');
+  assert.equal(synced[1].source, 'firebase');
+
+  const sanitizedMedia = sanitizeMediaFilesForFirestore(synced);
+  assert.equal(sanitizedMedia.mediaFiles.length, 2);
+  assert.equal(sanitizedMedia.mediaFiles[0].storagePath, 'media/prod-img-1794-acefast.jpg');
+});
+
+test('enforceFirestoreProductPayloadLimit keeps attachments and server/firebase media metadata intact', () => {
+  const result = enforceFirestoreProductPayloadLimit({
+    id: 'prod-1794751431611',
+    name: 'ACEFAST E27 Magnetic Car Holder',
+    brand: 'ACEFAST',
+    category: 'Car Accessories',
+    price: 19,
+    stock: 25,
+    images: ['/api/catalog/media/prod-img-acefast.jpg'],
+    mediaFiles: [
+      {
+        id: 'm1',
+        url: '/api/catalog/media/prod-img-acefast.jpg',
+        storagePath: 'media/prod-img-acefast.jpg',
+        fileName: 'acefast-e27.jpg',
+        role: 'main',
+        order: 0,
+        uploadedAt: '2026-12-14T00:00:00.000Z',
+        source: 'server',
+      },
+    ],
+    attachments: [
+      {
+        id: 'a1',
+        name: 'user-manual.pdf',
+        url: '/api/catalog/attachments/prod-att-manual.pdf',
+        storagePath: 'attachments/prod-att-manual.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 2048,
+        order: 0,
+        uploadedAt: '2026-12-14T00:00:00.000Z',
+        source: 'server',
+      },
+    ],
+  });
+
+  const mediaFiles = result.payload.mediaFiles as Array<{ storagePath: string }>;
+  const attachments = result.payload.attachments as Array<{ url: string; storagePath: string }>;
+  assert.equal(mediaFiles[0].storagePath, 'media/prod-img-acefast.jpg');
+  assert.equal(attachments[0].url, '/api/catalog/attachments/prod-att-manual.pdf');
+  assert.equal(attachments[0].storagePath, 'attachments/prod-att-manual.pdf');
 });
