@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,12 +15,21 @@ import {
   Scale,
   Share2,
   ImageOff,
+  Box,
+  Image as ImageIcon,
 } from 'lucide-react';
-import { Language, Product, ProductColorOption, ProductVariant } from '../types';
+import { Category, Language, Product, ProductColorOption, ProductVariant } from '../types';
 import { LazyImage } from './LazyImage';
+import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { NotifyMeControl } from './NotifyMeControl';
 import { PriceDropAlertControl } from './PriceDropAlertControl';
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
+import {
+  shouldEnableSmartphone3dToggle,
+  type SmartphonePreviewMode,
+} from '../utils/smartphone3dPreviewHelpers';
+
+const FlagshipPhone3dViewer = React.lazy(() => import('./three/FlagshipPhone3dViewer'));
 import {
   calculateVariantUnitPrice,
   findVariantForColor,
@@ -61,6 +70,7 @@ export interface ProductShareTriggerContext {
 
 interface ProductLuxuryShowcaseProps {
   product: Product;
+  categories?: Category[];
   initialVariantId?: string;
   lang: Language;
   mode: 'modal' | 'page';
@@ -102,6 +112,7 @@ interface ProductLuxuryShowcaseProps {
 
 export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   product,
+  categories,
   initialVariantId,
   lang,
   mode,
@@ -182,6 +193,16 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   });
   const [quantity, setQuantity] = useState<number>(1);
   const [justAdded, setJustAdded] = useState<boolean>(false);
+  const [mediaPreviewMode, setMediaPreviewMode] = useState<SmartphonePreviewMode>('photos');
+
+  const canShowFlagship3dToggle = shouldEnableSmartphone3dToggle({
+    mode,
+    product,
+    categories,
+  });
+  const activeMediaMode: SmartphonePreviewMode = canShowFlagship3dToggle
+    ? mediaPreviewMode
+    : 'photos';
 
   // Sidekick Assistant state
   const [isSidekickOpen, setIsSidekickOpen] = useState<boolean>(false);
@@ -269,6 +290,9 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       );
       setQuantity(1);
       setJustAdded(false);
+      if (productChanged) {
+        setMediaPreviewMode('photos');
+      }
       setIsSidekickOpen(false);
       setSidekickInput('');
       setSidekickAnswer(null);
@@ -587,67 +611,139 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start bg-white dark:bg-[#0B1120]"
       data-testid={mode === 'modal' ? 'quickview-luxury-layout' : 'pdp-split-layout'}
     >
-      {/* LEFT COLUMN: Clean Pure-White Gallery + Color Thumbnails + Disclaimer */}
+      {/* LEFT COLUMN: Dedicated 3D Toggle (Flagship Phones) + Clean Pure-White Gallery + Color Thumbnails + Disclaimer */}
       <div className="lg:col-span-6 space-y-6 bg-white dark:bg-[#0B1120]">
-        {/* Large Clean Product Image Flanked by Subtle ◀ ▶ Navigation */}
-        <div className="relative bg-white dark:bg-white rounded-2xl border border-transparent dark:border-slate-800 flex items-center justify-center min-h-[260px] sm:min-h-[430px] p-3 sm:p-6 select-none">
-          {activeImages.length > 1 && (
-            <button
-              type="button"
-              onClick={handlePrevImage}
-              data-testid="pdp-carousel-prev"
-              aria-label={lang === 'ar' ? 'الصورة السابقة' : 'Previous image'}
-              className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700 text-[#0A0F2C] dark:text-white hover:border-[#0A0F2C] flex items-center justify-center transition-colors cursor-pointer shadow-xs"
+        {canShowFlagship3dToggle && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="group"
+              aria-label={lang === 'ar' ? 'وضع عرض المنتج' : 'Product view mode'}
+              data-testid="pdp-media-mode-toggle"
+              className="inline-flex items-center p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700"
             >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-          )}
-
-          <div
-            className="w-full h-[240px] sm:h-[400px] flex items-center justify-center px-10"
-            data-testid="pdp-hero-showcase"
-          >
-            {activeHeroImageUrl ? (
-              <LazyImage
-                src={activeHeroImageUrl}
-                fallbackCandidates={buildProductImageCandidates(
-                  product,
-                  activeHeroImageUrl,
-                  product.category
-                )}
-                alt={`${rawTitle}${selectedColor ? ` - ${selectedColor}` : ''}`}
-                priority={true}
-                loading={mode === 'modal' ? 'lazy' : 'eager'}
-                responsiveSizes="(max-width: 1024px) 100vw, 50vw"
-                data-testid={mode === 'modal' ? 'quickview-main-image' : 'pdp-hero-image'}
-                wrapperClassName="w-full h-full flex items-center justify-center"
-                className="max-h-full max-w-full w-auto h-auto object-contain select-none"
-              />
-            ) : (
-              <div
-                data-testid={mode === 'modal' ? 'quickview-no-image-placeholder' : 'pdp-no-image-placeholder'}
-                className="flex flex-col items-center justify-center gap-2 text-[#94A3B8]"
+              <button
+                type="button"
+                onClick={() => setMediaPreviewMode('photos')}
+                aria-pressed={activeMediaMode === 'photos'}
+                data-testid="pdp-toggle-photos-btn"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeMediaMode === 'photos'
+                    ? 'bg-white dark:bg-[#0A0F2C] text-[#0A0F2C] dark:text-white shadow-xs border border-[#E2E8F0]/80 dark:border-slate-600'
+                    : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
+                }`}
               >
-                <ImageOff className="w-12 h-12 opacity-60" />
-                <span className="text-xs font-semibold">
-                  {lang === 'ar' ? 'لا توجد صورة للمنتج' : 'No product photo'}
-                </span>
-              </div>
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'الصور' : 'Photos'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaPreviewMode('3d')}
+                aria-pressed={activeMediaMode === '3d'}
+                data-testid="pdp-toggle-3d-btn"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeMediaMode === '3d'
+                    ? 'bg-[#0A0F2C] dark:bg-[#0070F3] text-white shadow-xs border border-[#0A0F2C] dark:border-[#0070F3]'
+                    : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'معاينة 3D تفاعلية' : 'Interactive 3D'}</span>
+              </button>
+            </div>
+
+            {activeMediaMode === '3d' && (
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400">
+                {lang === 'ar' ? 'معاينة تفاعلية 360°' : '360° Interactive Model'}
+              </span>
             )}
           </div>
+        )}
 
-          {activeImages.length > 1 && (
-            <button
-              type="button"
-              onClick={handleNextImage}
-              data-testid="pdp-carousel-next"
-              aria-label={lang === 'ar' ? 'الصورة التالية' : 'Next image'}
-              className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700 text-[#0A0F2C] dark:text-white hover:border-[#0A0F2C] flex items-center justify-center transition-colors cursor-pointer"
+        {activeMediaMode === '3d' ? (
+          <ChunkErrorBoundary resetKey={product.id} label="FlagshipPhone3dViewer">
+            <Suspense
+              fallback={
+                <div
+                  data-testid="pdp-3d-loading"
+                  className="w-full h-[406px] sm:h-[482px] rounded-2xl bg-[#060A13] border border-[#1E293B] flex flex-col items-center justify-center gap-3 text-slate-300"
+                >
+                  <div className="w-7 h-7 border-2 border-[#38BDF8] border-t-transparent rounded-full animate-spin" />
+                  <span className="text-xs font-medium text-slate-300">
+                    {lang === 'ar' ? 'جاري تحميل النموذج ثلاثي الأبعاد...' : 'Loading interactive 3D model...'}
+                  </span>
+                </div>
+              }
             >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          )}
-        </div>
+              <FlagshipPhone3dViewer
+                product={product}
+                selectedColor={selectedColor}
+                selectedColorImage={activeColorShowcase || activeHeroImageUrl}
+                selectedStorageLabel={activeCapacityOption?.label}
+                lang={lang}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
+        ) : (
+          /* Large Clean Product Image Flanked by Subtle ◀ ▶ Navigation */
+          <div className="relative bg-white dark:bg-white rounded-2xl border border-transparent dark:border-slate-800 flex items-center justify-center min-h-[260px] sm:min-h-[430px] p-3 sm:p-6 select-none">
+            {activeImages.length > 1 && (
+              <button
+                type="button"
+                onClick={handlePrevImage}
+                data-testid="pdp-carousel-prev"
+                aria-label={lang === 'ar' ? 'الصورة السابقة' : 'Previous image'}
+                className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700 text-[#0A0F2C] dark:text-white hover:border-[#0A0F2C] flex items-center justify-center transition-colors cursor-pointer shadow-xs"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+
+            <div
+              className="w-full h-[240px] sm:h-[400px] flex items-center justify-center px-10"
+              data-testid="pdp-hero-showcase"
+            >
+              {activeHeroImageUrl ? (
+                <LazyImage
+                  src={activeHeroImageUrl}
+                  fallbackCandidates={buildProductImageCandidates(
+                    product,
+                    activeHeroImageUrl,
+                    product.category
+                  )}
+                  alt={`${rawTitle}${selectedColor ? ` - ${selectedColor}` : ''}`}
+                  priority={true}
+                  loading={mode === 'modal' ? 'lazy' : 'eager'}
+                  responsiveSizes="(max-width: 1024px) 100vw, 50vw"
+                  data-testid={mode === 'modal' ? 'quickview-main-image' : 'pdp-hero-image'}
+                  wrapperClassName="w-full h-full flex items-center justify-center"
+                  className="max-h-full max-w-full w-auto h-auto object-contain select-none"
+                />
+              ) : (
+                <div
+                  data-testid={mode === 'modal' ? 'quickview-no-image-placeholder' : 'pdp-no-image-placeholder'}
+                  className="flex flex-col items-center justify-center gap-2 text-[#94A3B8]"
+                >
+                  <ImageOff className="w-12 h-12 opacity-60" />
+                  <span className="text-xs font-semibold">
+                    {lang === 'ar' ? 'لا توجد صورة للمنتج' : 'No product photo'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {activeImages.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextImage}
+                data-testid="pdp-carousel-next"
+                aria-label={lang === 'ar' ? 'الصورة التالية' : 'Next image'}
+                className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700 text-[#0A0F2C] dark:text-white hover:border-[#0A0F2C] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Color Selector with Square Rounded Thumbnail Cards Below Hero Image */}
         {colorOptions.length > 0 && (

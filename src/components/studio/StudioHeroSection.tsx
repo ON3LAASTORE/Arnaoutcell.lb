@@ -10,6 +10,7 @@ import {
   HardDrive,
   Layers,
   Monitor,
+  RotateCw,
   ShoppingBag,
   Smartphone,
 } from 'lucide-react';
@@ -18,13 +19,25 @@ import {
   CAMERA_ANGLE_PRESETS,
   type CameraAnglePresetId,
   type CurrencyMode,
+  STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
+  STUDIO_AUTO_ROTATE_MAX_SPEED,
+  STUDIO_AUTO_ROTATE_MIN_SPEED,
+  STUDIO_AUTO_ROTATE_SPEED_STEP,
+  clampAutoRotateSpeed,
+  formatAutoRotateSpeed,
   formatShowcasePrice,
 } from '../../utils/studioShowcaseData';
 import {
+  PREVIEWER_FINISH_SWATCHES,
+  type PreviewerFinishSwatchId,
+  type PreviewerFinishSwatchOption,
+  type ResolvedPhoneSelection,
   extractPhoneBulletSpecs,
+  findMatchingCatalogColorName,
+  getPreviewerFinishSwatchById,
+  matchPreviewerSwatchIdFromColorName,
   resolvePhoneFinishVisual,
   resolvePhoneModel3dUrl,
-  type ResolvedPhoneSelection,
 } from '../../utils/mobilePhoneShowcase';
 import { ProductStudioCanvas, type StudioCameraPose } from '../three/ProductStudioCanvas';
 
@@ -79,6 +92,10 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   const isRtl = lang === 'ar';
   const [dockExpanded, setDockExpanded] = useState(true);
   const [activeAngleId, setActiveAngleId] = useState<CameraAnglePresetId>('hero');
+  const [previewFinishSwatchId, setPreviewFinishSwatchId] =
+    useState<PreviewerFinishSwatchId | null>(null);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [autoRotateSpeed, setAutoRotateSpeed] = useState(STUDIO_AUTO_ROTATE_DEFAULT_SPEED);
   const [orderAddedFlash, setOrderAddedFlash] = useState(false);
 
   const specPanelRef = useRef<HTMLDivElement | null>(null);
@@ -90,6 +107,11 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   }, []);
 
   const activePhone = activeSelection?.phone ?? mobilePhones[0] ?? null;
+
+  // Reset temporary 3D previewer swatch override when switching phones
+  useEffect(() => {
+    setPreviewFinishSwatchId(null);
+  }, [activePhone?.id]);
 
   // Smooth GSAP spec panel crossfade whenever the selected Mobile Phone switches
   useEffect(() => {
@@ -159,6 +181,36 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     clearcoat: 0.35,
     materialNoteEn: 'Grade-5 Titanium Frame',
     materialNoteAr: 'إطار تيتانيوم درجة خامسة',
+  };
+
+  const selectedPreviewSwatch = useMemo(
+    () => (previewFinishSwatchId ? getPreviewerFinishSwatchById(previewFinishSwatchId) : null),
+    [previewFinishSwatchId]
+  );
+
+  const activeSwatchId = useMemo(
+    () =>
+      previewFinishSwatchId ??
+      matchPreviewerSwatchIdFromColorName(activeSelection?.activeColorName),
+    [previewFinishSwatchId, activeSelection?.activeColorName]
+  );
+
+  const stageFinishPreset = selectedPreviewSwatch
+    ? selectedPreviewSwatch.finishPreset
+    : activeFinish;
+  const stageBackHex = selectedPreviewSwatch
+    ? selectedPreviewSwatch.visual.backHex
+    : activeSelection?.finishVisual.backHex;
+
+  const handleSelectPreviewerSwatch = (swatch: PreviewerFinishSwatchOption) => {
+    setPreviewFinishSwatchId(swatch.id);
+    const matchingCatalogColor = findMatchingCatalogColorName(
+      activeSelection?.colorOptions ?? [],
+      swatch
+    );
+    if (matchingCatalogColor) {
+      onSelectColor(matchingCatalogColor);
+    }
   };
 
   return (
@@ -334,7 +386,10 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                               data-testid={`hero-color-swatch-${opt.id}`}
                               aria-label={isRtl ? visual.labelAr : opt.name}
                               aria-pressed={selected}
-                              onClick={() => onSelectColor(opt.name)}
+                              onClick={() => {
+                                setPreviewFinishSwatchId(null);
+                                onSelectColor(opt.name);
+                              }}
                               className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                                 selected
                                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-[#0F172A] dark:border-white font-semibold'
@@ -469,7 +524,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
           <div className="lg:col-span-7 space-y-3">
             <ProductStudioCanvas
               modelKey="titanium-slate"
-              finishPreset={activeFinish}
+              finishPreset={stageFinishPreset}
               targetPose={heroPose}
               phoneSpec={
                 activePhone && activeSelection
@@ -481,11 +536,13 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                       productImageUrl: activeSelection.activeColorImage,
                       model3dUrl: resolvePhoneModel3dUrl(activePhone),
                       cameraStyle: activeSelection.cameraStyle,
-                      backHex: activeSelection.finishVisual.backHex,
+                      backHex: stageBackHex,
                     }
                   : undefined
               }
               interactive
+              autoRotate={autoRotate}
+              autoRotateSpeed={autoRotateSpeed}
               isRtl={isRtl}
               productLabel={activePhone?.name || 'Mobile Phone 3D Studio'}
               heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
@@ -501,7 +558,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                   </span>
                   <span className="hidden sm:inline text-slate-500">·</span>
                   <span className="hidden sm:inline text-slate-400">
-                    {isRtl ? activeFinish.materialNoteAr : activeFinish.materialNoteEn}
+                    {isRtl ? stageFinishPreset.materialNoteAr : stageFinishPreset.materialNoteEn}
                   </span>
                 </div>
 
@@ -596,6 +653,44 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                     })}
                   </div>
 
+                  {/* Studio Finish Swatch Selector (Desert Titanium, Natural Titanium, Black, White) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                      {isRtl ? 'لون الهيكل' : 'Finish'}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={isRtl ? 'اختيار لون الهيكل ثلاثي الأبعاد' : '3D Finish Swatches'}
+                      data-testid="showcase-finish-swatches"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      {PREVIEWER_FINISH_SWATCHES.map((swatch) => {
+                        const isSelected = activeSwatchId === swatch.id;
+                        return (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            data-testid={`showcase-swatch-${swatch.id}`}
+                            aria-pressed={isSelected}
+                            onClick={() => handleSelectPreviewerSwatch(swatch)}
+                            className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-mono whitespace-nowrap transition-colors cursor-pointer border ${
+                              isSelected
+                                ? 'bg-[#007AFF] border-[#007AFF] text-white font-bold'
+                                : 'bg-[#111A2E] border-[#1E293B] text-slate-300 hover:border-slate-500 hover:text-white'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-3 h-3 rounded-full shrink-0 border border-white/40"
+                              style={{ backgroundColor: swatch.swatchHex }}
+                            />
+                            <span>{isRtl ? swatch.labelAr : swatch.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Camera Presets + Optional Hardware Layer Explode Slider */}
                   <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -632,6 +727,64 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                         aria-label={isRtl ? 'تفكيك طبقات الهاتف' : 'Phone internal layers'}
                         className="w-20 accent-[#38BDF8] cursor-pointer"
                       />
+                    </label>
+                  </div>
+
+                  {/* Turntable Auto-Rotate Toggle + Rotation Speed Slider */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
+                    <button
+                      type="button"
+                      data-testid="showcase-autorotate-btn"
+                      aria-pressed={autoRotate}
+                      onClick={() => setAutoRotate((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer border ${
+                        autoRotate
+                          ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                          : 'bg-[#111A2E] border-[#1E293B] text-slate-300 hover:border-slate-500 hover:text-white'
+                      }`}
+                    >
+                      <RotateCw
+                        className={`w-3.5 h-3.5 ${autoRotate ? 'text-white' : 'text-[#38BDF8]'}`}
+                      />
+                      <span>
+                        {isRtl
+                          ? autoRotate
+                            ? 'إيقاف التدوير التلقائي'
+                            : 'تدوير تلقائي'
+                          : autoRotate
+                          ? 'Auto-Rotate On'
+                          : 'Auto-Rotate'}
+                      </span>
+                    </button>
+
+                    <label
+                      htmlFor="showcase-autorotate-speed"
+                      className="flex items-center gap-2.5 text-[11px] font-mono text-slate-300 whitespace-nowrap"
+                    >
+                      <span>{isRtl ? 'سرعة الدوران' : 'Speed'}</span>
+                      <input
+                        id="showcase-autorotate-speed"
+                        data-testid="showcase-autorotate-speed-slider"
+                        type="range"
+                        min={STUDIO_AUTO_ROTATE_MIN_SPEED}
+                        max={STUDIO_AUTO_ROTATE_MAX_SPEED}
+                        step={STUDIO_AUTO_ROTATE_SPEED_STEP}
+                        value={autoRotateSpeed}
+                        onChange={(e) =>
+                          setAutoRotateSpeed(clampAutoRotateSpeed(parseFloat(e.target.value)))
+                        }
+                        aria-label={isRtl ? 'سرعة الدوران التلقائي' : 'Auto-rotate speed'}
+                        className="w-24 sm:w-28 accent-[#38BDF8] cursor-pointer"
+                      />
+                      <span
+                        dir="ltr"
+                        data-testid="showcase-autorotate-speed-value"
+                        className={`min-w-[4ch] text-end tabular-nums font-bold ${
+                          autoRotate ? 'text-[#38BDF8]' : 'text-slate-400'
+                        }`}
+                      >
+                        {formatAutoRotateSpeed(autoRotateSpeed)}
+                      </span>
                     </label>
                   </div>
                 </div>

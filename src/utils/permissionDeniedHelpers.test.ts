@@ -140,6 +140,18 @@ test('inferPermissionDeniedFromFirestoreError maps inventory and products writes
     'products/prod-456'
   );
   assert.deepEqual(productWriteInput.requiredPermissions, ['full_stock']);
+
+  const unverifiedEmailWrite = inferPermissionDeniedFromFirestoreError(
+    new Error('Missing or insufficient permissions'),
+    'write',
+    'products/prod-1796064737971',
+    {
+      email: 'alaa@onalaastore.com',
+      emailVerified: false,
+    }
+  );
+  assert.match(unverifiedEmailWrite.reasonEn || '', /email_verified:\s*false/i);
+  assert.match(unverifiedEmailWrite.reasonAr || '', /email_verified:\s*false/i);
 });
 
 test('emitPermissionDenied notifies active subscribers and clearPermissionDenied resets state', () => {

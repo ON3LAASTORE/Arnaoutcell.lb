@@ -7,9 +7,17 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import {
   type HardwareFinishPreset,
   type HardwareModelKey,
+  STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
+  clampAutoRotateSpeed,
   shouldUseStaticStudioFallback,
+  toAutoRotateAngularVelocity,
+  toOrbitControlsAutoRotateSpeed,
 } from '../../utils/studioShowcaseData';
 import type { PhoneCameraStyle } from '../../utils/mobilePhoneShowcase';
+import type {
+  StudioLightingPreset,
+  StudioMaterialFinishPreset,
+} from '../../utils/smartphone3dPreviewHelpers';
 import { createStudioGltfLoader, probeWebGLCapabilities } from './glDetection';
 import { createStudioMaterialLibrary, type StudioMaterialLibrary } from './studioMaterials';
 import {
@@ -36,6 +44,10 @@ export interface StudioPhoneSpec {
   backHex?: string;
 }
 
+export interface ProductStudioCanvasApi {
+  captureFrameCanvas: () => HTMLCanvasElement | null;
+}
+
 export interface ProductStudioCanvasProps {
   modelKey: HardwareModelKey;
   finishPreset: HardwareFinishPreset;
@@ -46,6 +58,13 @@ export interface ProductStudioCanvasProps {
   productLabel?: string;
   className?: string;
   heightClassName?: string;
+  poseRevision?: number;
+  apiRef?: React.RefObject<ProductStudioCanvasApi | null>;
+  transparentStage?: boolean;
+  lightingPreset?: StudioLightingPreset;
+  materialFinish?: StudioMaterialFinishPreset;
+  autoRotate?: boolean;
+  autoRotateSpeed?: number;
 }
 
 let rectAreaInitialized = false;
@@ -67,6 +86,13 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   productLabel = 'ON ALAA Studio Hardware',
   className = '',
   heightClassName = 'h-[380px] sm:h-[460px] lg:h-[540px]',
+  poseRevision = 0,
+  apiRef,
+  transparentStage = false,
+  lightingPreset,
+  materialFinish,
+  autoRotate = false,
+  autoRotateSpeed = STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -89,11 +115,30 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   const finishRef = useRef<HardwareFinishPreset>(finishPreset);
   const poseRef = useRef<StudioCameraPose>(targetPose);
   const phoneSpecRef = useRef<StudioPhoneSpec | undefined>(phoneSpec);
+  const lightingPresetRef = useRef<StudioLightingPreset | undefined>(lightingPreset);
+  const materialFinishRef = useRef<StudioMaterialFinishPreset | undefined>(materialFinish);
   const interactiveRef = useRef<boolean>(interactive);
   const reducedMotionRef = useRef<boolean>(prefersReducedMotion);
+  const autoRotateRef = useRef<boolean>(Boolean(autoRotate));
+  const autoRotateSpeedRef = useRef<number>(clampAutoRotateSpeed(autoRotateSpeed));
   const syncTriggerRef = useRef<(() => void) | null>(null);
   const swapModelTriggerRef = useRef<((animateSwitch: boolean) => void) | null>(null);
   const updateSurfaceTriggerRef = useRef<(() => void) | null>(null);
+  const updateLightingTriggerRef = useRef<(() => void) | null>(null);
+  const updateAutoRotateTriggerRef = useRef<(() => void) | null>(null);
+  const captureFrameRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
+
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      captureFrameCanvas: () => captureFrameRef.current?.() ?? null,
+    };
+    return () => {
+      if (apiRef.current) {
+        apiRef.current = null;
+      }
+    };
+  }, [apiRef]);
 
   const prevModelKeyRef = useRef<HardwareModelKey>(modelKey);
   const prevPhoneIdRef = useRef<string | undefined>(phoneSpec?.id);
@@ -104,8 +149,12 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   finishRef.current = finishPreset;
   poseRef.current = targetPose;
   phoneSpecRef.current = phoneSpec;
+  lightingPresetRef.current = lightingPreset;
+  materialFinishRef.current = materialFinish;
   interactiveRef.current = interactive;
   reducedMotionRef.current = prefersReducedMotion;
+  autoRotateRef.current = Boolean(autoRotate);
+  autoRotateSpeedRef.current = clampAutoRotateSpeed(autoRotateSpeed);
 
   useEffect(() => {
     const modelChanged = prevModelKeyRef.current !== modelKey;
@@ -126,6 +175,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     updateSurfaceTriggerRef.current?.();
   }, [
     finishPreset,
+    materialFinish,
     phoneSpec?.id,
     phoneSpec?.brand,
     phoneSpec?.title,
@@ -135,13 +185,22 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   ]);
 
   useEffect(() => {
+    updateLightingTriggerRef.current?.();
+  }, [lightingPreset]);
+
+  useEffect(() => {
     syncTriggerRef.current?.();
   }, [
     targetPose.azimuth,
     targetPose.elevation,
     targetPose.distance,
     targetPose.explodeAmount,
+    poseRevision,
   ]);
+
+  useEffect(() => {
+    updateAutoRotateTriggerRef.current?.();
+  }, [autoRotate, autoRotateSpeed]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -201,18 +260,21 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     const fillLight = new THREE.HemisphereLight('#B8DCFF', '#090D16', 0.85);
     scene.add(fillLight);
 
-    const baseRimIntensity = 1.45;
+    let baseRimIntensity = lightingPresetRef.current?.rimIntensity ?? 1.45;
     const rimLight = new THREE.DirectionalLight('#38BDF8', baseRimIntensity);
     rimLight.position.set(-4.2, 2.4, -3.8);
     scene.add(rimLight);
 
+    let topSoftbox: THREE.RectAreaLight | null = null;
+    let sideSoftbox: THREE.RectAreaLight | null = null;
+
     if (!glCaps.isSoftwareGl) {
-      const topSoftbox = new THREE.RectAreaLight('#E6F4FF', 2.2, 4.5, 2.2);
+      topSoftbox = new THREE.RectAreaLight('#E6F4FF', 2.2, 4.5, 2.2);
       topSoftbox.position.set(0, 4.2, 1.8);
       topSoftbox.lookAt(0, 0, 0);
       scene.add(topSoftbox);
 
-      const sideSoftbox = new THREE.RectAreaLight('#FFE8CC', 1.4, 2.4, 3.6);
+      sideSoftbox = new THREE.RectAreaLight('#FFE8CC', 1.4, 2.4, 3.6);
       sideSoftbox.position.set(-4.0, 1.1, 2.2);
       sideSoftbox.lookAt(0, 0, 0);
       scene.add(sideSoftbox);
@@ -255,12 +317,36 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     let pointerOffsetY = 0;
     let targetPointerX = 0;
     let targetPointerY = 0;
+    let autoRotateAzimuthOffset = 0;
     let userHasDragged = false;
+    let isPointerDragging = false;
     let isDisposed = false;
     let isVisible = true;
     let rafId = 0;
+    let afterDrawTimerId = 0;
+    let activeSync: WebGLSync | null = null;
+    let softwareRenderInFlight = false;
+    let softwareRenderPending = false;
     let needsFrame = false;
     let lastTime = performance.now();
+
+    const scratchOrbitOffset = new THREE.Vector3();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+
+    const clearAfterDrawWork = () => {
+      if (afterDrawTimerId) {
+        window.clearTimeout(afterDrawTimerId);
+        afterDrawTimerId = 0;
+      }
+      if (activeSync) {
+        const gl = renderer.getContext();
+        if (gl && typeof (gl as WebGL2RenderingContext).deleteSync === 'function') {
+          (gl as WebGL2RenderingContext).deleteSync(activeSync);
+        }
+        activeSync = null;
+      }
+      softwareRenderInFlight = false;
+    };
 
     const transitionProxy = { spinY: 0, scale: 1, rimBoost: baseRimIntensity };
     let transitionTween: gsap.core.Timeline | null = null;
@@ -268,7 +354,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     const applyCameraFromPose = () => {
       const phi = Math.PI / 2 - (currentElevation + pointerOffsetY * 0.1);
       const clampedPhi = Math.max(0.22, Math.min(Math.PI * 0.68, phi));
-      const theta = currentAzimuth + pointerOffsetX * 0.12;
+      const theta = currentAzimuth + autoRotateAzimuthOffset + pointerOffsetX * 0.12;
       const sinPhi = Math.sin(clampedPhi);
 
       camera.position.set(
@@ -280,6 +366,35 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
 
       // Subtle cursor-reactive rim light angle sweep
       rimLight.position.set(-4.2 + pointerOffsetX * 1.4, 2.4 + pointerOffsetY * 0.8, -3.8);
+    };
+
+    const applyStudioLighting = () => {
+      if (isDisposed) return;
+      const spec = lightingPresetRef.current;
+      renderer.toneMappingExposure = spec ? spec.exposure : 1.08;
+      scene.environmentIntensity = spec ? spec.envIntensity : 0.92;
+
+      keyLight.color.set(spec ? spec.keyColor : '#FFF3E2');
+      keyLight.intensity = spec ? spec.keyIntensity : 2.35;
+
+      fillLight.color.set(spec ? spec.fillSkyColor : '#B8DCFF');
+      fillLight.groundColor.set(spec ? spec.fillGroundColor : '#090D16');
+      fillLight.intensity = spec ? spec.fillIntensity : 0.85;
+
+      baseRimIntensity = spec ? spec.rimIntensity : 1.45;
+      rimLight.color.set(spec ? spec.rimColor : '#38BDF8');
+      if (!(transitionTween && transitionTween.isActive())) {
+        transitionProxy.rimBoost = baseRimIntensity;
+      }
+
+      if (topSoftbox) {
+        topSoftbox.color.set(spec ? spec.topSoftboxColor : '#E6F4FF');
+        topSoftbox.intensity = spec ? spec.topSoftboxIntensity : 2.2;
+      }
+      if (sideSoftbox) {
+        sideSoftbox.color.set(spec ? spec.sideSoftboxColor : '#FFE8CC');
+        sideSoftbox.intensity = spec ? spec.sideSoftboxIntensity : 1.4;
+      }
     };
 
     const syncSurfaceAppearance = () => {
@@ -295,6 +410,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
             productImageUrl: spec.productImageUrl,
             finishPreset: finishRef.current,
             backHex: spec.backHex,
+            materialFinish: materialFinishRef.current,
           },
           () => requestRender()
         );
@@ -303,17 +419,51 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       }
     };
 
-    const syncAfterDrawFence = () => {
-      if (!glCaps.isSoftwareGl) return;
-      const gl = renderer.getContext();
-      if (gl && typeof (gl as WebGL2RenderingContext).fenceSync === 'function') {
-        const gl2 = gl as WebGL2RenderingContext;
-        const fence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        if (fence) {
-          gl2.flush();
-          gl2.deleteSync(fence);
-        }
+    const scheduleSoftwareAfterDraw = (onDone: () => void) => {
+      if (isDisposed || !glCaps.isSoftwareGl) {
+        onDone();
+        return;
       }
+      const gl = renderer.getContext() as WebGL2RenderingContext | null;
+      if (!gl || typeof gl.fenceSync !== 'function') {
+        afterDrawTimerId = window.setTimeout(() => {
+          afterDrawTimerId = 0;
+          if (!isDisposed) onDone();
+        }, 80);
+        return;
+      }
+      if (activeSync) {
+        gl.deleteSync(activeSync);
+        activeSync = null;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) {
+        afterDrawTimerId = window.setTimeout(() => {
+          afterDrawTimerId = 0;
+          if (!isDisposed) onDone();
+        }, 80);
+        return;
+      }
+      activeSync = sync;
+      gl.flush();
+      const poll = () => {
+        if (isDisposed || activeSync !== sync) {
+          afterDrawTimerId = 0;
+          return;
+        }
+        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (status === gl.UNSIGNALED) {
+          afterDrawTimerId = window.setTimeout(poll, 5);
+        } else {
+          gl.deleteSync(sync);
+          activeSync = null;
+          afterDrawTimerId = window.setTimeout(() => {
+            afterDrawTimerId = 0;
+            if (!isDisposed) onDone();
+          }, 80);
+        }
+      };
+      afterDrawTimerId = window.setTimeout(poll, 5);
     };
 
     const renderFrame = () => {
@@ -328,7 +478,6 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
         assembly.group.rotation.x = -pointerOffsetY * 0.05;
       }
       renderer.render(scene, camera);
-      syncAfterDrawFence();
     };
 
     const resizeToContainer = () => {
@@ -345,7 +494,9 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       rafId = 0;
       if (isDisposed) return;
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = (now - lastTime) / 1000;
+      const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      const rotDt = Math.min(0.5, Math.max(0.001, rawDt));
       lastTime = now;
       const target = poseRef.current;
       const lambda = glCaps.isSoftwareGl || reducedMotionRef.current ? 38 : 8.5;
@@ -370,6 +521,30 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
         assembly.applyExplode(currentExplode);
       }
 
+      const autoRotateActive =
+        Boolean(autoRotateRef.current) &&
+        !reducedMotionRef.current &&
+        !isPointerDragging;
+
+      if (autoRotateActive) {
+        const dAngle = toAutoRotateAngularVelocity(autoRotateSpeedRef.current) * rotDt;
+        if (!userHasDragged) {
+          autoRotateAzimuthOffset = (autoRotateAzimuthOffset + dAngle) % (Math.PI * 2);
+        } else if (glCaps.isSoftwareGl) {
+          scratchOrbitOffset.copy(camera.position).sub(controls.target);
+          scratchOrbitOffset.applyAxisAngle(yAxis, dAngle);
+          camera.position.copy(controls.target).add(scratchOrbitOffset);
+          camera.lookAt(controls.target);
+        }
+        active = true;
+      }
+
+      controls.autoRotate =
+        autoRotateActive && userHasDragged && !glCaps.isSoftwareGl;
+      if (controls.autoRotate) {
+        controls.autoRotateSpeed = toOrbitControlsAutoRotateSpeed(autoRotateSpeedRef.current);
+      }
+
       if (!userHasDragged) {
         const azDiff = Math.abs(target.azimuth - currentAzimuth);
         const elDiff = Math.abs(target.elevation - currentElevation);
@@ -390,7 +565,24 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       const controlsMoved = controls.update();
       renderFrame();
 
-      if (isVisible && (active || controlsMoved || needsFrame)) {
+      const shouldContinue = isVisible && (active || controlsMoved || needsFrame);
+      if (glCaps.isSoftwareGl) {
+        softwareRenderInFlight = true;
+        needsFrame = false;
+        scheduleSoftwareAfterDraw(() => {
+          softwareRenderInFlight = false;
+          if (isDisposed || !isVisible) return;
+          if (softwareRenderPending || shouldContinue || Boolean(autoRotateRef.current)) {
+            softwareRenderPending = false;
+            if (!rafId) {
+              rafId = window.requestAnimationFrame(tick);
+            }
+          }
+        });
+        return;
+      }
+
+      if (shouldContinue) {
         needsFrame = false;
         rafId = window.requestAnimationFrame(tick);
       }
@@ -399,6 +591,10 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     const requestRender = () => {
       if (isDisposed || !isVisible) return;
       needsFrame = true;
+      if (glCaps.isSoftwareGl && softwareRenderInFlight) {
+        softwareRenderPending = true;
+        return;
+      }
       if (!rafId) {
         lastTime = performance.now();
         rafId = window.requestAnimationFrame(tick);
@@ -501,7 +697,22 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     };
 
     syncTriggerRef.current = () => {
+      if (userHasDragged) {
+        const dx = camera.position.x - controls.target.x;
+        const dy = camera.position.y - controls.target.y;
+        const dz = camera.position.z - controls.target.z;
+        const radius = Math.max(0.5, Math.hypot(dx, dy, dz));
+        const phi = Math.acos(THREE.MathUtils.clamp(dy / radius, -1, 1));
+        let az = Math.atan2(dx, dz);
+        const targetAz = poseRef.current.azimuth;
+        while (az - targetAz > Math.PI) az -= Math.PI * 2;
+        while (az - targetAz < -Math.PI) az += Math.PI * 2;
+        currentAzimuth = az;
+        currentElevation = Math.PI / 2 - phi;
+        currentDistance = radius;
+      }
       userHasDragged = false;
+      autoRotateAzimuthOffset = 0;
       assembly.group.rotation.set(0, 0, 0);
       requestRender();
     };
@@ -515,8 +726,35 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       requestRender();
     };
 
+    updateLightingTriggerRef.current = () => {
+      applyStudioLighting();
+      requestRender();
+    };
+
+    updateAutoRotateTriggerRef.current = () => {
+      if (!autoRotateRef.current || reducedMotionRef.current) {
+        controls.autoRotate = false;
+      }
+      requestRender();
+    };
+
+    captureFrameRef.current = () => {
+      if (isDisposed || !renderer.domElement.width || !renderer.domElement.height) {
+        return null;
+      }
+      renderFrame();
+      const copy = document.createElement('canvas');
+      copy.width = renderer.domElement.width;
+      copy.height = renderer.domElement.height;
+      const copyCtx = copy.getContext('2d');
+      if (!copyCtx) return null;
+      copyCtx.drawImage(renderer.domElement, 0, 0);
+      return copy;
+    };
+
     const handleControlStart = () => {
       userHasDragged = true;
+      isPointerDragging = true;
       requestRender();
     };
 
@@ -524,8 +762,14 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       requestRender();
     };
 
+    const handleControlEnd = () => {
+      isPointerDragging = false;
+      requestRender();
+    };
+
     controls.addEventListener('start', handleControlStart);
     controls.addEventListener('change', handleControlChange);
+    controls.addEventListener('end', handleControlEnd);
 
     const handlePointerMove = (e: PointerEvent) => {
       if (reducedMotionRef.current || e.pointerType === 'touch') return;
@@ -573,9 +817,13 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
               isVisible = entry.isIntersecting;
               if (isVisible) {
                 requestRender();
-              } else if (rafId) {
-                window.cancelAnimationFrame(rafId);
-                rafId = 0;
+              } else {
+                clearAfterDrawWork();
+                softwareRenderPending = false;
+                if (rafId) {
+                  window.cancelAnimationFrame(rafId);
+                  rafId = 0;
+                }
               }
             },
             { rootMargin: '120px 0px' }
@@ -583,7 +831,8 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
         : null;
     intersectionObserver?.observe(container);
 
-    // Initialize initial phone texture / .glb check & render
+    // Initialize initial lighting, phone texture / .glb check & render
+    applyStudioLighting();
     loadCurrentPhoneOrProcedural(false);
     applyCameraFromPose();
     assembly.applyExplode(currentExplode);
@@ -597,7 +846,11 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       syncTriggerRef.current = null;
       swapModelTriggerRef.current = null;
       updateSurfaceTriggerRef.current = null;
+      updateLightingTriggerRef.current = null;
+      updateAutoRotateTriggerRef.current = null;
+      captureFrameRef.current = null;
 
+      clearAfterDrawWork();
       if (transitionTween) {
         transitionTween.kill();
         transitionTween = null;
@@ -607,6 +860,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       intersectionObserver?.disconnect();
       controls.removeEventListener('start', handleControlStart);
       controls.removeEventListener('change', handleControlChange);
+      controls.removeEventListener('end', handleControlEnd);
       container.removeEventListener('pointermove', handlePointerMove);
       container.removeEventListener('pointerleave', handlePointerLeave);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
@@ -627,22 +881,34 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   }, [glCaps.isSoftwareGl, useStaticFallback]);
 
   const explodePct = Math.round(targetPose.explodeAmount * 100);
-  const stateSignature = `${phoneSpec?.id || modelKey}|${finishPreset.id}|${phoneSpec?.cameraStyle || 'tri-pro'}|${targetPose.explodeAmount.toFixed(2)}`;
+  const activeLightingId = lightingPreset?.id || 'studio';
+  const activeMaterialId = materialFinish?.id || 'default';
+  const clampedSpeed = clampAutoRotateSpeed(autoRotateSpeed);
+  const effectiveAutoRotate = Boolean(autoRotate) && !prefersReducedMotion;
+  const stageGlow = lightingPreset?.stageGlowRgba || 'rgba(0, 122, 255, 0.16)';
+  const stateSignature = `${phoneSpec?.id || modelKey}|${finishPreset.id}|${phoneSpec?.cameraStyle || 'tri-pro'}|${activeLightingId}|${activeMaterialId}|${targetPose.explodeAmount.toFixed(2)}|${effectiveAutoRotate}|${clampedSpeed.toFixed(2)}`;
 
   return (
     <div
       data-testid="studio-3d-canvas"
       data-studio-state={stateSignature}
-      className={`relative w-full ${heightClassName} rounded-2xl overflow-hidden bg-[#060A13] border border-[#1E293B] select-none ${className}`}
+      data-lighting-mode={activeLightingId}
+      data-material-mode={activeMaterialId}
+      data-auto-rotate={String(effectiveAutoRotate)}
+      data-auto-rotate-speed={String(clampedSpeed)}
+      className={`relative w-full ${heightClassName} rounded-2xl overflow-hidden ${
+        transparentStage ? 'bg-transparent border-transparent' : 'bg-[#060A13] border border-[#1E293B]'
+      } select-none ${className}`}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(circle at 50% 44%, rgba(0, 122, 255, 0.16) 0%, rgba(14, 23, 38, 0.45) 44%, rgba(6, 10, 19, 0.96) 80%)',
-        }}
-      />
+      {!transparentStage && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-all duration-300"
+          style={{
+            background: `radial-gradient(circle at 50% 44%, ${stageGlow} 0%, rgba(14, 23, 38, 0.45) 44%, rgba(6, 10, 19, 0.96) 80%)`,
+          }}
+        />
+      )}
 
       {!useStaticFallback ? (
         <div

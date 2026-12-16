@@ -202,6 +202,7 @@ export function handleFirestoreError(
           ? {
               email: auth.currentUser.email || undefined,
               name: auth.currentUser.displayName || undefined,
+              emailVerified: auth.currentUser.emailVerified,
             }
           : null
       )

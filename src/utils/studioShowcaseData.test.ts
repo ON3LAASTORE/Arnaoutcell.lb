@@ -4,12 +4,19 @@ import { INITIAL_PRODUCTS } from '../data/initialData';
 import {
   SCROLL_STORY_CHAPTERS,
   SHOWCASE_CATEGORIES,
+  STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
+  STUDIO_AUTO_ROTATE_MAX_SPEED,
+  STUDIO_AUTO_ROTATE_MIN_SPEED,
+  clampAutoRotateSpeed,
   computeExplodedPosition,
+  formatAutoRotateSpeed,
   formatShowcasePrice,
   getFinishPresetById,
   interpolateStoryPose,
   resolveProductsForShowcaseCategory,
   shouldUseStaticStudioFallback,
+  toAutoRotateAngularVelocity,
+  toOrbitControlsAutoRotateSpeed,
 } from './studioShowcaseData';
 
 test('formatShowcasePrice formats USD and rounded Lebanese Pounds accurately', () => {
@@ -76,3 +83,21 @@ test('showcase categories and finish presets resolve valid defaults', () => {
     false
   );
 });
+
+test('auto-rotate speed helpers clamp bounds, map velocities, and format readouts', () => {
+  assert.equal(clampAutoRotateSpeed(Number.NaN), STUDIO_AUTO_ROTATE_DEFAULT_SPEED);
+  assert.equal(clampAutoRotateSpeed(-1), STUDIO_AUTO_ROTATE_MIN_SPEED);
+  assert.equal(clampAutoRotateSpeed(99), STUDIO_AUTO_ROTATE_MAX_SPEED);
+  assert.equal(clampAutoRotateSpeed(1.75), 1.75);
+
+  assert.equal(toOrbitControlsAutoRotateSpeed(1), 3.75);
+  assert.ok(toOrbitControlsAutoRotateSpeed(2.5) > toOrbitControlsAutoRotateSpeed(1));
+  assert.ok(toAutoRotateAngularVelocity(2) > toAutoRotateAngularVelocity(1));
+  assert.ok(Math.abs(toAutoRotateAngularVelocity(1) * 16 - Math.PI * 2) < 1e-6);
+
+  assert.equal(formatAutoRotateSpeed(1), '1.0x');
+  assert.equal(formatAutoRotateSpeed(1.25), '1.25x');
+  assert.equal(formatAutoRotateSpeed(3), '3.0x');
+  assert.equal(formatAutoRotateSpeed(0.1), '0.25x');
+});
+

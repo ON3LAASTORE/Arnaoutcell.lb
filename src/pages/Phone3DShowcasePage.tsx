@@ -145,7 +145,7 @@ export const Phone3DShowcasePage: React.FC = () => {
   return (
     <div
       data-testid="phone-3d-showcase-page"
-      className="min-h-[100dvh] w-full bg-[#F8FAFC] dark:bg-[#050811]"
+      className="phone-3d-showcase min-h-[100dvh] w-full bg-[#F8FAFC] dark:bg-[#050811]"
     >
       {/* Isolated Studio Navigation & Context Strip */}
       <div className="bg-[#0B1120] border-b border-[#1E293B] text-slate-200">

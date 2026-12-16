@@ -4,9 +4,13 @@ import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/initialData';
 import type { Product } from '../types';
 import {
   PHONE_STORY_BEATS,
+  PREVIEWER_FINISH_SWATCHES,
   extractPhoneBulletSpecs,
+  findMatchingCatalogColorName,
   getMobilePhoneProducts,
+  getPreviewerFinishSwatchById,
   isMobilePhoneProduct,
+  matchPreviewerSwatchIdFromColorName,
   resolveActivePhoneSelection,
   resolvePhoneCameraStyle,
   resolvePhoneFinishVisual,
@@ -123,4 +127,34 @@ test('resolvePhoneModel3dUrl resolves optional .glb/.gltf URLs by id or sku and 
     'https://cdn.example.com/phone.glb'
   );
 });
+
+test('PREVIEWER_FINISH_SWATCHES exposes Desert Titanium, Natural Titanium, Black, and White and maps catalog colors cleanly', () => {
+  assert.deepEqual(
+    PREVIEWER_FINISH_SWATCHES.map((s) => s.labelEn),
+    ['Desert Titanium', 'Natural Titanium', 'Black', 'White']
+  );
+  assert.equal(PREVIEWER_FINISH_SWATCHES.every((s) => /^#[0-9A-Fa-f]{6}$/.test(s.swatchHex)), true);
+  assert.equal(getPreviewerFinishSwatchById('black').visual.bodyHex, '#202632');
+  assert.equal(getPreviewerFinishSwatchById('white').visual.bodyHex, '#E2E7EE');
+  assert.equal(getPreviewerFinishSwatchById('unknown').id, 'natural-titanium');
+
+  assert.equal(matchPreviewerSwatchIdFromColorName('Desert Titanium'), 'desert-titanium');
+  assert.equal(matchPreviewerSwatchIdFromColorName('Black Titanium'), 'black');
+  assert.equal(matchPreviewerSwatchIdFromColorName('Pearl White'), 'white');
+  assert.equal(matchPreviewerSwatchIdFromColorName('Cosmic Blue'), null);
+
+  const iphone = INITIAL_PRODUCTS.find((p) => p.id === 'prod-iphone16promax')!;
+  const iphoneSelection = resolveActivePhoneSelection(iphone);
+  const blackSwatch = getPreviewerFinishSwatchById('black');
+  const whiteSwatch = getPreviewerFinishSwatchById('white');
+  assert.equal(
+    findMatchingCatalogColorName(iphoneSelection.colorOptions, blackSwatch),
+    'Black Titanium'
+  );
+  assert.equal(
+    findMatchingCatalogColorName(iphoneSelection.colorOptions, whiteSwatch),
+    'White Titanium'
+  );
+});
+
 

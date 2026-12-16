@@ -7,6 +7,7 @@ export interface PermissionDeniedUserSummary {
   username?: string;
   name?: string;
   email?: string;
+  emailVerified?: boolean;
   role?: AdminRole | string;
   permissions?: AdminPermission[];
 }
@@ -189,6 +190,8 @@ export function inferPermissionDeniedFromFirestoreError(
       ? error
       : 'Permission denied by Firestore security rules.';
 
+  const isUnverifiedEmailSession = currentUser?.emailVerified === false;
+
   if (normalizedPath.startsWith('inventory')) {
     const isDelete = normalizedOp === 'delete';
     return {
@@ -200,10 +203,12 @@ export function inferPermissionDeniedFromFirestoreError(
       resourcePath: path,
       operationType,
       currentUser,
-      reasonEn:
-        'Firestore security rules rejected this inventory operation because only a Super Admin with "full_stock" permission may modify or delete inventory records.',
-      reasonAr:
-        'رفضت قواعد أمان Firestore عملية المخزون لأن التعديل أو الحذف مسموح فقط للمدير العام بصلاحية المخزون الكاملة (full_stock).',
+      reasonEn: isUnverifiedEmailSession
+        ? `Firestore security rules rejected this inventory operation because the active Firebase account (${currentUser?.email || 'admin'}) has an unverified email (email_verified: false). Sign in with Google or verify this account in Firebase Authentication.`
+        : 'Firestore security rules rejected this inventory operation because only a Super Admin with "full_stock" permission may modify or delete inventory records.',
+      reasonAr: isUnverifiedEmailSession
+        ? `رفضت قواعد أمان Firestore عملية المخزون لأن البريد الإلكتروني للحساب (${currentUser?.email || 'المدير'}) غير موثق بعد (email_verified: false). يرجى تسجيل الدخول عبر Google أو توثيق البريد في Firebase Authentication.`
+        : 'رفضت قواعد أمان Firestore عملية المخزون لأن التعديل أو الحذف مسموح فقط للمدير العام بصلاحية المخزون الكاملة (full_stock).',
     };
   }
 
@@ -218,10 +223,12 @@ export function inferPermissionDeniedFromFirestoreError(
       resourcePath: path,
       operationType,
       currentUser,
-      reasonEn:
-        'Firestore security rules rejected this catalog/stock write because only a Super Admin with "full_stock" permission may create, modify, or delete products.',
-      reasonAr:
-        'رفضت قواعد أمان Firestore هذا التعديل لأن إنشاء أو تعديل أو حذف المنتجات يتطلب مدير عام بصلاحية المخزون الكاملة (full_stock).',
+      reasonEn: isUnverifiedEmailSession
+        ? `Firestore security rules rejected this product save because the signed-in Firebase account (${currentUser?.email || 'admin'}) is not email-verified (email_verified: false) and has no active admins/{uid} document. Sign in with Google or verify the email in Firebase Authentication.`
+        : 'Firestore security rules rejected this catalog/stock write because only an authorized Super Admin / staff account in Firestore rules may create, modify, or delete products.',
+      reasonAr: isUnverifiedEmailSession
+        ? `رفضت قواعد أمان Firestore حفظ المنتج لأن الحساب المسجل (${currentUser?.email || 'المدير'}) غير موثق البريد (email_verified: false) ولا يملك ملف صلاحية نشط في Firestore. يرجى تسجيل الدخول عبر Google أو توثيق البريد.`
+        : 'رفضت قواعد أمان Firestore هذا التعديل لأن إنشاء أو تعديل أو حذف المنتجات يتطلب حساب مدير مصرح به في قواعد الأمان مع صلاحية المخزون الكاملة (full_stock).',
     };
   }
 

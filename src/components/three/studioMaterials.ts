@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { HardwareFinishPreset } from '../../utils/studioShowcaseData';
+import {
+  blendHexColors,
+  type StudioMaterialFinishMode,
+  type StudioMaterialFinishPreset,
+} from '../../utils/smartphone3dPreviewHelpers';
 
 export interface PhoneSurfacePayload {
   id: string;
@@ -9,6 +14,7 @@ export interface PhoneSurfacePayload {
   productImageUrl?: string;
   finishPreset: HardwareFinishPreset;
   backHex?: string;
+  materialFinish?: StudioMaterialFinishPreset;
 }
 
 export interface StudioMaterialLibrary {
@@ -47,6 +53,76 @@ function createBrushedMetalRoughnessTexture(maxAnisotropy: number): THREE.Canvas
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createMatteCeramicRoughnessTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(256, 256);
+    const data = img.data;
+    // Deterministic micro-beaded matte grain without per-load flicker
+    let seed = 1337;
+    for (let i = 0; i < data.length; i += 4) {
+      seed = (seed * 16807) % 2147483647;
+      const noise = (seed % 29) - 14;
+      const lum = Math.max(120, Math.min(220, 178 + noise));
+      data[i] = lum;
+      data[i + 1] = lum;
+      data[i + 2] = lum;
+      data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBrushedCarbonTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#383838';
+    ctx.fillRect(0, 0, 128, 128);
+    const cell = 16;
+    for (let y = 0; y < 128; y += cell) {
+      for (let x = 0; x < 128; x += cell) {
+        const isWarp = ((x / cell + y / cell) & 1) === 0;
+        const grad = isWarp
+          ? ctx.createLinearGradient(x, y, x + cell, y)
+          : ctx.createLinearGradient(x, y, x, y + cell);
+        if (isWarp) {
+          grad.addColorStop(0, '#505050');
+          grad.addColorStop(0.5, '#C8C8C8');
+          grad.addColorStop(1, '#454545');
+        } else {
+          grad.addColorStop(0, '#303030');
+          grad.addColorStop(0.5, '#8A8A8A');
+          grad.addColorStop(1, '#282828');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, cell - 1, cell - 1);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(9, 9);
   tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
@@ -236,6 +312,7 @@ function drawBackGlassCanvas(
     backHex: string;
     accentHex: string;
     loadedImage?: HTMLImageElement | null;
+    materialMode?: StudioMaterialFinishMode;
   }
 ): void {
   const w = canvas.width;
@@ -246,11 +323,40 @@ function drawBackGlassCanvas(
   ctx.fillStyle = opts.backHex || '#2A303D';
   ctx.fillRect(0, 0, w, h);
 
-  // Sculpted satin studio gradient matching titanium/frosted glass reflection
+  // Material-finish surface overlay on rear glass/composite
+  if (opts.materialMode === 'brushed-carbon') {
+    const cell = 14;
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        const isWarp = ((x / cell + y / cell) & 1) === 0;
+        ctx.fillStyle = isWarp ? 'rgba(255, 255, 255, 0.065)' : 'rgba(0, 0, 0, 0.22)';
+        ctx.fillRect(x, y, cell - 1, cell - 1);
+      }
+    }
+  } else if (opts.materialMode === 'matte-ceramic') {
+    const matteMist = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.08, w * 0.5, h * 0.45, w * 0.9);
+    matteMist.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+    matteMist.addColorStop(1, 'rgba(226, 232, 240, 0.06)');
+    ctx.fillStyle = matteMist;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Sculpted studio sheen matching selected surface treatment
   const sheen = ctx.createLinearGradient(0, 0, w, h);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-  sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
-  sheen.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+  if (opts.materialMode === 'mirror-titanium') {
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+    sheen.addColorStop(0.32, 'rgba(255, 255, 255, 0.06)');
+    sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.22)');
+    sheen.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+  } else if (opts.materialMode === 'matte-ceramic') {
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.01)');
+    sheen.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+  } else {
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+    sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
+    sheen.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+  }
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, w, h);
 
@@ -315,6 +421,7 @@ function createBackGlassTexture(
     backHex: string;
     accentHex: string;
     loadedImage?: HTMLImageElement | null;
+    materialMode?: StudioMaterialFinishMode;
   }
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -357,6 +464,10 @@ export function createStudioMaterialLibrary(
   maxAnisotropy: number
 ): StudioMaterialLibrary {
   const brushedTex = createBrushedMetalRoughnessTexture(maxAnisotropy);
+  const ceramicTex = createMatteCeramicRoughnessTexture(maxAnisotropy);
+  const carbonWeaveTex = createBrushedCarbonTexture(maxAnisotropy);
+  let activeTextureMode: string = 'brushed';
+
   let oledTex = createOledScreenTexture(maxAnisotropy, isSoftwareGl, {
     brand: 'ON ALAA',
     title: initialFinish.labelEn,
@@ -491,6 +602,15 @@ export function createStudioMaterialLibrary(
   ) => {
     const prevOled = oledTex;
     const prevBack = backGlassTex;
+    const matPreset = payload.materialFinish;
+    const resolvedBackHex =
+      matPreset?.tintHex && matPreset.tintMixRatio > 0
+        ? blendHexColors(
+            payload.backHex || payload.finishPreset.bodyHex,
+            matPreset.tintHex,
+            matPreset.tintMixRatio
+          )
+        : payload.backHex || payload.finishPreset.bodyHex;
 
     oledTex = createOledScreenTexture(maxAnisotropy, isSoftwareGl, {
       brand: payload.brand,
@@ -506,28 +626,96 @@ export function createStudioMaterialLibrary(
 
     backGlassTex = createBackGlassTexture(maxAnisotropy, isSoftwareGl, {
       brand: payload.brand,
-      backHex: payload.backHex || payload.finishPreset.bodyHex,
+      backHex: resolvedBackHex,
       accentHex: payload.finishPreset.accentHex,
       loadedImage,
+      materialMode: matPreset?.id,
     });
     backGlassPanel.map = backGlassTex;
-    backGlassPanel.roughness = Math.min(0.45, Math.max(0.14, payload.finishPreset.roughness));
-    backGlassPanel.clearcoat = Math.max(0.65, payload.finishPreset.clearcoat);
+    backGlassPanel.metalness = matPreset ? matPreset.backMetalness : 0.25;
+    backGlassPanel.roughness = matPreset
+      ? matPreset.backRoughness
+      : Math.min(0.45, Math.max(0.14, payload.finishPreset.roughness));
+    backGlassPanel.clearcoat = matPreset
+      ? matPreset.backClearcoat
+      : Math.max(0.65, payload.finishPreset.clearcoat);
+    backGlassPanel.clearcoatRoughness = matPreset ? matPreset.backClearcoatRoughness : 0.12;
+    backGlassPanel.envMapIntensity = matPreset ? matPreset.envMapIntensity : 1.15;
     backGlassPanel.needsUpdate = true;
 
     prevOled.dispose();
     prevBack.dispose();
   };
 
-  const updateFinishColors = (preset: HardwareFinishPreset, backHex?: string) => {
-    primaryBody.color.set(preset.bodyHex);
-    primaryBody.metalness = preset.metalness;
-    primaryBody.roughness = preset.roughness;
-    primaryBody.clearcoat = preset.clearcoat;
-    secondaryTrim.color.set(preset.secondaryHex);
+  const applyPrimarySurfaceMaps = (mode?: StudioMaterialFinishMode) => {
+    const nextMode = mode || 'brushed';
+    if (activeTextureMode === nextMode) return;
+    activeTextureMode = nextMode;
+
+    if (nextMode === 'matte-ceramic') {
+      primaryBody.roughnessMap = ceramicTex;
+      primaryBody.bumpMap = ceramicTex;
+      primaryBody.bumpScale = 0.008;
+    } else if (nextMode === 'mirror-titanium') {
+      primaryBody.roughnessMap = null;
+      primaryBody.bumpMap = null;
+      primaryBody.bumpScale = 0;
+    } else if (nextMode === 'brushed-carbon') {
+      primaryBody.roughnessMap = carbonWeaveTex;
+      primaryBody.bumpMap = carbonWeaveTex;
+      primaryBody.bumpScale = 0.022;
+    } else {
+      primaryBody.roughnessMap = brushedTex;
+      primaryBody.bumpMap = null;
+      primaryBody.bumpScale = 0;
+    }
+    primaryBody.needsUpdate = true;
+  };
+
+  const updateFinishColors = (
+    preset: HardwareFinishPreset,
+    backHex?: string,
+    materialFinish?: StudioMaterialFinishPreset
+  ) => {
+    const bodyHex =
+      materialFinish?.tintHex && materialFinish.tintMixRatio > 0
+        ? blendHexColors(preset.bodyHex, materialFinish.tintHex, materialFinish.tintMixRatio)
+        : preset.bodyHex;
+
+    primaryBody.color.set(bodyHex);
+    primaryBody.metalness = materialFinish ? materialFinish.metalness : preset.metalness;
+    primaryBody.roughness = materialFinish ? materialFinish.roughness : preset.roughness;
+    primaryBody.clearcoat = materialFinish ? materialFinish.clearcoat : preset.clearcoat;
+    primaryBody.clearcoatRoughness = materialFinish ? materialFinish.clearcoatRoughness : 0.16;
+    primaryBody.envMapIntensity = materialFinish ? materialFinish.envMapIntensity : 1.2;
+    primaryBody.anisotropy = isSoftwareGl
+      ? 0
+      : materialFinish
+      ? materialFinish.anisotropy
+      : 0.75;
+    applyPrimarySurfaceMaps(materialFinish?.id);
+
+    secondaryTrim.color.set(
+      materialFinish?.tintHex && materialFinish.tintMixRatio > 0
+        ? blendHexColors(preset.secondaryHex, materialFinish.tintHex, materialFinish.tintMixRatio * 0.5)
+        : preset.secondaryHex
+    );
+
+    machinedMetal.color.set(materialFinish?.machinedMetalHex || '#B8C0CC');
+    machinedMetal.metalness = materialFinish ? materialFinish.machinedMetalness : 0.94;
+    machinedMetal.roughness = materialFinish ? materialFinish.machinedRoughness : 0.18;
+    machinedMetal.clearcoat = materialFinish ? materialFinish.machinedClearcoat : 0.3;
+
     emissiveAccent.color.set(preset.accentHex);
     emissiveAccent.emissive.set(preset.emissiveHex);
-    if (backHex) {
+
+    if (materialFinish) {
+      backGlassPanel.metalness = materialFinish.backMetalness;
+      backGlassPanel.roughness = materialFinish.backRoughness;
+      backGlassPanel.clearcoat = materialFinish.backClearcoat;
+      backGlassPanel.clearcoatRoughness = materialFinish.backClearcoatRoughness;
+      backGlassPanel.envMapIntensity = materialFinish.envMapIntensity;
+    } else if (backHex) {
       backGlassPanel.roughness = Math.min(0.45, Math.max(0.14, preset.roughness));
       backGlassPanel.clearcoat = Math.max(0.65, preset.clearcoat);
     }
@@ -545,12 +733,12 @@ export function createStudioMaterialLibrary(
     emissiveAccent,
     pcbCore,
     contactShadow,
-    textures: [brushedTex, shadowTex],
+    textures: [brushedTex, ceramicTex, carbonWeaveTex, shadowTex],
     updateFinish: updateFinishColors,
     updatePhoneAppearance: (payload: PhoneSurfacePayload, onTextureReady?: () => void) => {
-      updateFinishColors(payload.finishPreset, payload.backHex);
+      updateFinishColors(payload.finishPreset, payload.backHex, payload.materialFinish);
 
-      const sig = `${payload.id}|${payload.brand}|${payload.title}|${payload.storageLabel || ''}|${payload.productImageUrl || ''}|${payload.finishPreset.id}|${payload.backHex || ''}`;
+      const sig = `${payload.id}|${payload.brand}|${payload.title}|${payload.storageLabel || ''}|${payload.productImageUrl || ''}|${payload.finishPreset.id}|${payload.backHex || ''}|${payload.materialFinish?.id || ''}`;
       if (sig === lastSurfaceSignature) {
         return;
       }
@@ -582,6 +770,8 @@ export function createStudioMaterialLibrary(
       surfaceUpdateSeq += 1;
       for (const mat of allMaterials) mat.dispose();
       brushedTex.dispose();
+      ceramicTex.dispose();
+      carbonWeaveTex.dispose();
       shadowTex.dispose();
       oledTex.dispose();
       backGlassTex.dispose();

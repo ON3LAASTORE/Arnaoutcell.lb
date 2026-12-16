@@ -321,6 +321,7 @@ export const ProductDetailPage: React.FC = () => {
         {/* Above-the-Fold Clean Minimalist Luxury Product Showcase */}
         <ProductLuxuryShowcase
           product={product}
+          categories={categories}
           initialVariantId={selectedVariantId || undefined}
           lang={lang}
           mode="page"

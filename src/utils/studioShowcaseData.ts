@@ -485,3 +485,39 @@ export function getFinishPresetById(finishId: string): HardwareFinishPreset {
     HARDWARE_FINISH_PRESETS.find((f) => f.id === finishId) || HARDWARE_FINISH_PRESETS[0]
   );
 }
+
+export const STUDIO_AUTO_ROTATE_MIN_SPEED = 0.25;
+export const STUDIO_AUTO_ROTATE_MAX_SPEED = 3.0;
+export const STUDIO_AUTO_ROTATE_SPEED_STEP = 0.25;
+export const STUDIO_AUTO_ROTATE_DEFAULT_SPEED = 1.0;
+
+/** Base angular velocity (radians/sec) at 1.0x speed (16s full 360° turntable revolution). */
+export const STUDIO_AUTO_ROTATE_BASE_RAD_PER_SEC = (Math.PI * 2) / 16;
+
+export function clampAutoRotateSpeed(speed: number): number {
+  if (!Number.isFinite(speed)) {
+    return STUDIO_AUTO_ROTATE_DEFAULT_SPEED;
+  }
+  const clamped = Math.min(
+    STUDIO_AUTO_ROTATE_MAX_SPEED,
+    Math.max(STUDIO_AUTO_ROTATE_MIN_SPEED, speed)
+  );
+  return Math.round(clamped * 100) / 100;
+}
+
+export function toOrbitControlsAutoRotateSpeed(multiplier: number): number {
+  const safeMultiplier = clampAutoRotateSpeed(multiplier);
+  return Math.round(safeMultiplier * 3.75 * 100) / 100;
+}
+
+export function toAutoRotateAngularVelocity(multiplier: number): number {
+  const safeMultiplier = clampAutoRotateSpeed(multiplier);
+  return STUDIO_AUTO_ROTATE_BASE_RAD_PER_SEC * safeMultiplier;
+}
+
+export function formatAutoRotateSpeed(speed: number): string {
+  const safe = clampAutoRotateSpeed(speed);
+  const label = safe % 1 === 0 ? safe.toFixed(1) : String(safe);
+  return `${label}x`;
+}
+

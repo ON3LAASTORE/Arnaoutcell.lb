@@ -71,6 +71,7 @@ const PHONE_COLOR_AR_MAP: Record<string, string> = {
   'titanium black': 'تيتانيوم أسود',
   'titanium silver': 'تيتانيوم فضي',
   black: 'أسود',
+  white: 'أبيض',
   gray: 'رمادي',
   grey: 'رمادي',
   burgundy: 'عنابي برغندي',
@@ -291,6 +292,83 @@ export function buildPhoneFinishPreset(visual: PhoneFinishVisual): HardwareFinis
     materialNoteEn: visual.materialNoteEn,
     materialNoteAr: visual.materialNoteAr,
   };
+}
+
+export type PreviewerFinishSwatchId =
+  | 'desert-titanium'
+  | 'natural-titanium'
+  | 'black'
+  | 'white';
+
+export interface PreviewerFinishSwatchOption {
+  id: PreviewerFinishSwatchId;
+  colorName: string;
+  labelEn: string;
+  labelAr: string;
+  swatchHex: string;
+  visual: PhoneFinishVisual;
+  finishPreset: HardwareFinishPreset;
+}
+
+const PREVIEWER_SWATCH_DEFS: Array<{
+  id: PreviewerFinishSwatchId;
+  colorName: string;
+  labelAr: string;
+}> = [
+  { id: 'desert-titanium', colorName: 'Desert Titanium', labelAr: 'تيتانيوم صحراوي' },
+  { id: 'natural-titanium', colorName: 'Natural Titanium', labelAr: 'تيتانيوم طبيعي' },
+  { id: 'black', colorName: 'Black', labelAr: 'أسود' },
+  { id: 'white', colorName: 'White', labelAr: 'أبيض' },
+];
+
+export const PREVIEWER_FINISH_SWATCHES: PreviewerFinishSwatchOption[] = PREVIEWER_SWATCH_DEFS.map(
+  (def) => {
+    const visual = resolvePhoneFinishVisual(def.colorName);
+    return {
+      id: def.id,
+      colorName: def.colorName,
+      labelEn: def.colorName,
+      labelAr: def.labelAr,
+      swatchHex: visual.bodyHex,
+      visual,
+      finishPreset: buildPhoneFinishPreset(visual),
+    };
+  }
+);
+
+export function getPreviewerFinishSwatchById(
+  swatchId?: string | null
+): PreviewerFinishSwatchOption {
+  return (
+    PREVIEWER_FINISH_SWATCHES.find((opt) => opt.id === swatchId) ||
+    PREVIEWER_FINISH_SWATCHES[1]
+  );
+}
+
+export function matchPreviewerSwatchIdFromColorName(
+  colorName?: string | null
+): PreviewerFinishSwatchId | null {
+  const key = (colorName || '').trim().toLowerCase();
+  if (!key) return null;
+  if (/(desert|gold|bronze|champagne|sand|amber)/i.test(key)) return 'desert-titanium';
+  if (/natural/i.test(key)) return 'natural-titanium';
+  if (/(black|obsidian|graphite|midnight|volcano|dark)/i.test(key)) return 'black';
+  if (/(white|pearl|cream|starlight)/i.test(key)) return 'white';
+  return null;
+}
+
+export function findMatchingCatalogColorName(
+  colorOptions: readonly ProductColorOption[],
+  swatch: PreviewerFinishSwatchOption
+): string | undefined {
+  if (!Array.isArray(colorOptions) || colorOptions.length === 0) return undefined;
+  const targetLower = swatch.colorName.toLowerCase();
+  const exact = colorOptions.find((opt) => opt.name.trim().toLowerCase() === targetLower);
+  if (exact) return exact.name;
+  const familyMatch = colorOptions.find(
+    (opt) => matchPreviewerSwatchIdFromColorName(opt.name) === swatch.id
+  );
+  return familyMatch?.name;
 }
 
 /**

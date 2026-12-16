@@ -947,6 +947,22 @@ export async function persistProductReviewToCloud(product: Product): Promise<voi
   }
 }
 
+async function tryRefreshAuthTokenAndRetry(
+  error: unknown,
+  retryFn: () => Promise<void>
+): Promise<{ retriedSucceeded: boolean; finalError: unknown }> {
+  if (!isFirestorePermissionDeniedError(error) || !auth.currentUser) {
+    return { retriedSucceeded: false, finalError: error };
+  }
+  try {
+    await auth.currentUser.getIdToken(true);
+    await retryFn();
+    return { retriedSucceeded: true, finalError: null };
+  } catch (retryErr) {
+    return { retriedSucceeded: false, finalError: retryErr };
+  }
+}
+
 function buildFirestoreWriteFailureResult(
   error: unknown,
   operationType: OperationType,
@@ -962,12 +978,19 @@ function buildFirestoreWriteFailureResult(
           ? {
               email: auth.currentUser.email || undefined,
               name: auth.currentUser.displayName || undefined,
+              emailVerified: auth.currentUser.emailVerified,
             }
           : null
       )
     );
   }
-  const msg = error instanceof Error ? error.message : String(error);
+  const baseMsg = error instanceof Error ? error.message : String(error);
+  const msg =
+    isFirestorePermissionDeniedError(error) &&
+    auth.currentUser &&
+    auth.currentUser.emailVerified === false
+      ? `${baseMsg} (Your Firebase account email ${auth.currentUser.email || ''} is not verified; sign in with Google or verify the email in Firebase Auth.)`
+      : baseMsg;
   console.error(`Firestore ${operationType} failed at ${path}:`, error);
   return {
     persisted: false,
@@ -1201,6 +1224,21 @@ export async function persistProductToCloud(
           }
         }
 
+        if (isFirestorePermissionDeniedError(error)) {
+          const retryOutcome = await tryRefreshAuthTokenAndRetry(error, async () => {
+            await setDoc(docRef, payload, { merge: true });
+            await persistInventoryRecordToCloud({ ...product, id: safeDocId });
+          });
+          if (retryOutcome.retriedSucceeded) {
+            return { persisted: true, status: 'saved' };
+          }
+          return buildFirestoreWriteFailureResult(
+            retryOutcome.finalError,
+            OperationType.WRITE,
+            `${PRODUCTS_COLLECTION}/${safeDocId}`
+          );
+        }
+
         return buildFirestoreWriteFailureResult(
           error,
           OperationType.WRITE,
@@ -1336,6 +1374,20 @@ export async function mapUploadedImageUrlToProductDocument(
             status: 'skipped_quota',
             errorMessage: 'Firestore daily write quota exceeded.',
           };
+        }
+
+        if (isFirestorePermissionDeniedError(error)) {
+          const retryOutcome = await tryRefreshAuthTokenAndRetry(error, async () => {
+            await updateDoc(docRef, patchResult.firestorePatch);
+          });
+          if (retryOutcome.retriedSucceeded) {
+            return { persisted: true, status: 'saved' };
+          }
+          return buildFirestoreWriteFailureResult(
+            retryOutcome.finalError,
+            OperationType.UPDATE,
+            `${PRODUCTS_COLLECTION}/${safeDocId}`
+          );
         }
 
         return buildFirestoreWriteFailureResult(
