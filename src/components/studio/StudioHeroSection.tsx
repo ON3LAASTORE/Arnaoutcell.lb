@@ -7,12 +7,15 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Download,
   HardDrive,
   Layers,
   Monitor,
   RotateCw,
+  Scan,
   ShoppingBag,
   Smartphone,
+  X,
 } from 'lucide-react';
 import type { Product } from '../../types';
 import {
@@ -39,7 +42,19 @@ import {
   resolvePhoneFinishVisual,
   resolvePhoneModel3dUrl,
 } from '../../utils/mobilePhoneShowcase';
-import { ProductStudioCanvas, type StudioCameraPose } from '../three/ProductStudioCanvas';
+import {
+  buildAndroidSceneViewerIntentUrl,
+  buildArUsdzFilename,
+  buildIosQuickLookHref,
+  detectArQuickLookPlatform,
+  supportsIosRelArDom,
+} from '../../utils/arQuickLookHelpers';
+import { composeArSnapshot, triggerSnapshotDownload } from '../../utils/arSnapshotHelpers';
+import {
+  ProductStudioCanvas,
+  type ProductStudioCanvasApi,
+  type StudioCameraPose,
+} from '../three/ProductStudioCanvas';
 
 export interface StudioHeroSectionProps {
   lang: 'en' | 'ar';
@@ -97,9 +112,21 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   const [autoRotate, setAutoRotate] = useState(false);
   const [autoRotateSpeed, setAutoRotateSpeed] = useState(STUDIO_AUTO_ROTATE_DEFAULT_SPEED);
   const [orderAddedFlash, setOrderAddedFlash] = useState(false);
+  const [arActive, setArActive] = useState(false);
+  const [arCameraStatus, setArCameraStatus] = useState<'off' | 'requesting' | 'live' | 'studio'>(
+    'off'
+  );
+  const [exportingUsdz, setExportingUsdz] = useState(false);
+  const [arNotice, setArNotice] = useState<string | null>(null);
 
   const specPanelRef = useRef<HTMLDivElement | null>(null);
   const lastAnimatedPhoneIdRef = useRef<string | null>(null);
+  const canvasApiRef = useRef<ProductStudioCanvasApi | null>(null);
+  const arVideoRef = useRef<HTMLVideoElement | null>(null);
+  const arStreamRef = useRef<MediaStream | null>(null);
+  const usdzObjectUrlRef = useRef<string | null>(null);
+  const usdzRevokeTimerRef = useRef<number | null>(null);
+  const arNoticeTimerRef = useRef<number | null>(null);
 
   const prefersReducedMotion = useMemo(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -108,10 +135,81 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
 
   const activePhone = activeSelection?.phone ?? mobilePhones[0] ?? null;
 
+  const stopArCameraStream = () => {
+    if (arStreamRef.current) {
+      arStreamRef.current.getTracks().forEach((track) => track.stop());
+      arStreamRef.current = null;
+    }
+    if (arVideoRef.current) {
+      arVideoRef.current.srcObject = null;
+    }
+  };
+
   // Reset temporary 3D previewer swatch override when switching phones
   useEffect(() => {
     setPreviewFinishSwatchId(null);
   }, [activePhone?.id]);
+
+  // Manage live camera feed while AR Quick Look projection mode is active
+  useEffect(() => {
+    if (!arActive) {
+      stopArCameraStream();
+      setArCameraStatus('off');
+      return;
+    }
+
+    let cancelled = false;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setArCameraStatus('studio');
+      return;
+    }
+
+    setArCameraStatus('requesting');
+    navigator.mediaDevices
+      .getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        arStreamRef.current = stream;
+        if (arVideoRef.current) {
+          arVideoRef.current.srcObject = stream;
+          void arVideoRef.current.play().catch(() => {});
+        }
+        setArCameraStatus('live');
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setArCameraStatus('studio');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      stopArCameraStream();
+    };
+  }, [arActive]);
+
+  // Cleanup camera stream, blob URLs, and transient timers on unmount
+  useEffect(() => {
+    return () => {
+      stopArCameraStream();
+      if (usdzRevokeTimerRef.current) {
+        window.clearTimeout(usdzRevokeTimerRef.current);
+      }
+      if (arNoticeTimerRef.current) {
+        window.clearTimeout(arNoticeTimerRef.current);
+      }
+      if (usdzObjectUrlRef.current) {
+        URL.revokeObjectURL(usdzObjectUrlRef.current);
+        usdzObjectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   // Smooth GSAP spec panel crossfade whenever the selected Mobile Phone switches
   useEffect(() => {
@@ -210,6 +308,164 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     );
     if (matchingCatalogColor) {
       onSelectColor(matchingCatalogColor);
+    }
+  };
+
+  const showTimedArNotice = (message: string) => {
+    setArNotice(message);
+    if (arNoticeTimerRef.current) {
+      window.clearTimeout(arNoticeTimerRef.current);
+    }
+    arNoticeTimerRef.current = window.setTimeout(() => {
+      setArNotice(null);
+    }, 4500);
+  };
+
+  const exportCurrentUsdz = async (triggerIosQuickLook: boolean): Promise<void> => {
+    if (!activePhone || exportingUsdz) return;
+    setExportingUsdz(true);
+    try {
+      const blob = await canvasApiRef.current?.exportUsdzBlob?.();
+      if (!blob) {
+        showTimedArNotice(
+          isRtl
+            ? 'وضع الإسقاط AR المباشر نشط داخل العارض.'
+            : 'In-stage 1:1 AR projection active for this browser.'
+        );
+        return;
+      }
+
+      if (usdzRevokeTimerRef.current) {
+        window.clearTimeout(usdzRevokeTimerRef.current);
+      }
+      if (usdzObjectUrlRef.current) {
+        URL.revokeObjectURL(usdzObjectUrlRef.current);
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      usdzObjectUrlRef.current = objectUrl;
+      usdzRevokeTimerRef.current = window.setTimeout(() => {
+        if (usdzObjectUrlRef.current === objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          usdzObjectUrlRef.current = null;
+        }
+      }, 45000);
+
+      const filename = buildArUsdzFilename({
+        brand: activePhone.brand,
+        productName: getShortModelLabel(activePhone, false),
+        colorName: selectedPreviewSwatch?.labelEn ?? activeSelection?.activeColorName,
+      });
+
+      const link = document.createElement('a');
+      if (triggerIosQuickLook) {
+        link.setAttribute('rel', 'ar');
+        link.href = buildIosQuickLookHref(objectUrl);
+        link.download = filename;
+        const img = document.createElement('img');
+        img.src =
+          'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        img.alt = '';
+        img.style.width = '1px';
+        img.style.height = '1px';
+        link.appendChild(img);
+      } else {
+        link.href = objectUrl;
+        link.download = filename;
+      }
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      showTimedArNotice(
+        triggerIosQuickLook
+          ? isRtl
+            ? 'تم تشغيل AR Quick Look للآيفون (.usdz).'
+            : `Launched Quick Look scene (${filename}).`
+          : isRtl
+          ? `تم حفظ مجسم AR بصيغة USDZ (${filename}).`
+          : `Saved Apple AR Quick Look file (${filename}).`
+      );
+    } catch {
+      showTimedArNotice(
+        isRtl
+          ? 'تعذر تصدير ملف USDZ في هذا المتصفح — استمر باستخدام المعاينة المباشرة.'
+          : 'USDZ export unavailable here — live in-stage AR projection remains active.'
+      );
+    } finally {
+      setExportingUsdz(false);
+    }
+  };
+
+  const handleLaunchArQuickLook = () => {
+    if (arActive) {
+      setArActive(false);
+      setArNotice(null);
+      return;
+    }
+
+    setArActive(true);
+    const platform = detectArQuickLookPlatform({
+      supportsRelAr: supportsIosRelArDom(),
+    });
+
+    if (platform === 'ios-quicklook') {
+      void exportCurrentUsdz(true);
+      return;
+    }
+
+    if (platform === 'android-scene-viewer' && activePhone) {
+      const intentUrl = buildAndroidSceneViewerIntentUrl({
+        modelUrl: resolvePhoneModel3dUrl(activePhone),
+        title: getShortModelLabel(activePhone, false),
+        fallbackUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+      });
+      if (intentUrl) {
+        const link = document.createElement('a');
+        link.href = intentUrl;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showTimedArNotice(
+          isRtl
+            ? 'جاري فتح Android AR Scene Viewer مع تفعيل العرض التفاعلي...'
+            : 'Opening Android Scene Viewer with in-stage AR fallback...'
+        );
+        return;
+      }
+    }
+
+    showTimedArNotice(
+      isRtl
+        ? 'تم تفعيل إسقاط AR بمقياس 1:1 — يمكنك حفظ ملف USDZ لأجهزة iOS أو التقاط صورة AR.'
+        : '1:1 AR spatial projection active — save .USDZ for iPhone Quick Look or capture an AR snapshot.'
+    );
+  };
+
+  const handleCaptureArSnapshot = () => {
+    if (!activePhone) return;
+    const fgCanvas = canvasApiRef.current?.captureFrameCanvas() ?? null;
+    const result = composeArSnapshot({
+      foregroundCanvas: fgCanvas,
+      backdropStyle: arCameraStatus === 'live' ? 'camera' : 'ar-grid',
+      videoEl: arVideoRef.current,
+      productName: getShortModelLabel(activePhone, false),
+      brand: activePhone.brand,
+      colorName: selectedPreviewSwatch?.labelEn ?? activeSelection?.activeColorName,
+      storageLabel: activeSelection?.storageLabel,
+      accentHex: stageFinishPreset.accentHex,
+      lang,
+      storeName: 'ON ALAA STORE',
+    });
+
+    if (result && triggerSnapshotDownload(result.dataUrl, result.filename)) {
+      showTimedArNotice(
+        isRtl
+          ? `تم حفظ لقطة AR (${result.filename})`
+          : `Saved AR snapshot (${result.filename})`
+      );
     }
   };
 
@@ -522,31 +778,179 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
 
           {/* Right Column: Interactive 3D Phone Stage & Dynamic Mobile Phones Selector Dock */}
           <div className="lg:col-span-7 space-y-3">
-            <ProductStudioCanvas
-              modelKey="titanium-slate"
-              finishPreset={stageFinishPreset}
-              targetPose={heroPose}
-              phoneSpec={
-                activePhone && activeSelection
-                  ? {
-                      id: activePhone.id,
-                      brand: activePhone.brand,
-                      title: getShortModelLabel(activePhone, false),
-                      storageLabel: activeSelection.storageLabel,
-                      productImageUrl: activeSelection.activeColorImage,
-                      model3dUrl: resolvePhoneModel3dUrl(activePhone),
-                      cameraStyle: activeSelection.cameraStyle,
-                      backHex: stageBackHex,
-                    }
-                  : undefined
-              }
-              interactive
-              autoRotate={autoRotate}
-              autoRotateSpeed={autoRotateSpeed}
-              isRtl={isRtl}
-              productLabel={activePhone?.name || 'Mobile Phone 3D Studio'}
-              heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
-            />
+            <div className="relative rounded-2xl overflow-hidden bg-[#060A13] border border-[#1E293B]">
+              {arActive && (
+                <>
+                  <video
+                    ref={arVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`pointer-events-none absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                      arCameraStatus === 'live' ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+
+                  {arCameraStatus !== 'live' && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 50% 42%, rgba(56,189,248,0.18) 0%, rgba(13,23,43,0.72) 52%, rgba(5,8,17,0.96) 100%)',
+                      }}
+                    >
+                      <div
+                        className="absolute inset-x-0 bottom-0 h-[44%] opacity-35"
+                        style={{
+                          backgroundImage:
+                            'linear-gradient(to right, rgba(56,189,248,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.28) 1px, transparent 1px)',
+                          backgroundSize: '36px 26px',
+                          transform: 'perspective(380px) rotateX(58deg)',
+                          transformOrigin: 'bottom center',
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Calibrated AR spatial placement reticle */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex justify-center"
+                  >
+                    <div className="w-40 h-10 rounded-full border border-dashed border-[#38BDF8]/70 bg-[#38BDF8]/5 flex items-center justify-center">
+                      <div className="w-16 h-4 rounded-full border border-white/40" />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <ProductStudioCanvas
+                apiRef={canvasApiRef}
+                modelKey="titanium-slate"
+                finishPreset={stageFinishPreset}
+                targetPose={heroPose}
+                phoneSpec={
+                  activePhone && activeSelection
+                    ? {
+                        id: activePhone.id,
+                        brand: activePhone.brand,
+                        title: getShortModelLabel(activePhone, false),
+                        storageLabel: activeSelection.storageLabel,
+                        productImageUrl: activeSelection.activeColorImage,
+                        model3dUrl: resolvePhoneModel3dUrl(activePhone),
+                        cameraStyle: activeSelection.cameraStyle,
+                        backHex: stageBackHex,
+                      }
+                    : undefined
+                }
+                interactive
+                transparentStage={arActive}
+                autoRotate={autoRotate}
+                autoRotateSpeed={autoRotateSpeed}
+                isRtl={isRtl}
+                productLabel={activePhone?.name || 'Mobile Phone 3D Studio'}
+                className="!rounded-none !border-0"
+                heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
+              />
+
+              {arActive && (
+                <div
+                  data-testid="showcase-ar-status-bar"
+                  className={`absolute bottom-3 ${
+                    isRtl ? 'right-3 left-28' : 'left-3 right-28'
+                  } z-20 flex flex-wrap items-center gap-1.5`}
+                >
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-white/15 text-[11px] font-mono text-slate-200 whitespace-nowrap">
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                    />
+                    <span>
+                      {arCameraStatus === 'live'
+                        ? isRtl
+                          ? 'كاميرا AR مباشرة'
+                          : 'Live AR Camera'
+                        : isRtl
+                        ? 'إسقاط AR 1:1'
+                        : 'AR Quick Look · 1:1'}
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    data-testid="showcase-ar-export-usdz-btn"
+                    disabled={exportingUsdz}
+                    onClick={() => void exportCurrentUsdz(false)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-[#38BDF8]/50 hover:border-[#38BDF8] text-[#38BDF8] hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {exportingUsdz
+                        ? isRtl
+                          ? 'جاري التصدير...'
+                          : 'Exporting...'
+                        : isRtl
+                        ? 'حفظ USDZ'
+                        : 'Save .USDZ'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="showcase-ar-snapshot-btn"
+                    onClick={handleCaptureArSnapshot}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-white/15 hover:border-[#38BDF8] text-slate-200 hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    <span>{isRtl ? 'لقطة AR' : 'Snap AR'}</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                data-testid="showcase-ar-quicklook-btn"
+                aria-pressed={arActive}
+                onClick={handleLaunchArQuickLook}
+                className={`absolute bottom-3 ${
+                  isRtl ? 'left-3' : 'right-3'
+                } z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer border shadow-lg ${
+                  arActive
+                    ? 'bg-rose-600 border-rose-500 hover:bg-rose-500 text-white'
+                    : 'bg-[#0B1120]/95 border-[#38BDF8]/60 hover:border-[#38BDF8] hover:bg-[#007AFF] text-white'
+                }`}
+              >
+                {arActive ? (
+                  <>
+                    <X className="w-3.5 h-3.5" />
+                    <span>{isRtl ? 'إغلاق AR' : 'Exit AR'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Scan className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    <span>{isRtl ? 'معاينة AR السريعة' : 'AR Quick Look'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {arNotice && (
+              <div
+                data-testid="showcase-ar-notice"
+                className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#0B1120] border border-[#1E293B] text-xs font-mono text-slate-300"
+              >
+                <span>{arNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setArNotice(null)}
+                  aria-label={isRtl ? 'إغلاق الإشعار' : 'Dismiss notice'}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Sleek Mobile Phones Switcher Carousel & Camera Dock */}
             <div className="rounded-2xl bg-[#0B1120] border border-[#1E293B] text-slate-200 overflow-hidden">

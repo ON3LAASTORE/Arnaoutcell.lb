@@ -46,6 +46,7 @@ export interface StudioPhoneSpec {
 
 export interface ProductStudioCanvasApi {
   captureFrameCanvas: () => HTMLCanvasElement | null;
+  exportUsdzBlob?: () => Promise<Blob | null>;
 }
 
 export interface ProductStudioCanvasProps {
@@ -127,11 +128,13 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   const updateLightingTriggerRef = useRef<(() => void) | null>(null);
   const updateAutoRotateTriggerRef = useRef<(() => void) | null>(null);
   const captureFrameRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
+  const exportUsdzRef = useRef<(() => Promise<Blob | null>) | null>(null);
 
   useEffect(() => {
     if (!apiRef) return;
     apiRef.current = {
       captureFrameCanvas: () => captureFrameRef.current?.() ?? null,
+      exportUsdzBlob: () => exportUsdzRef.current?.() ?? Promise.resolve(null),
     };
     return () => {
       if (apiRef.current) {
@@ -752,6 +755,29 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       return copy;
     };
 
+    exportUsdzRef.current = async () => {
+      if (isDisposed) return null;
+      const { USDZExporter } = await import('three/examples/jsm/exporters/USDZExporter.js');
+      if (isDisposed) return null;
+
+      const targetRoot = assembly.group.children[0] || assembly.group;
+      targetRoot.updateMatrixWorld(true);
+      const savedScale = targetRoot.scale.clone();
+      const exporter = new USDZExporter();
+      let exportPromise: Promise<Uint8Array>;
+      try {
+        // Normalize studio units (~2.0 height) to real-world ~16cm smartphone scale in meters
+        targetRoot.scale.multiplyScalar(0.08);
+        targetRoot.updateMatrixWorld(true);
+        exportPromise = exporter.parseAsync(targetRoot, { quickLookCompatible: true });
+      } finally {
+        targetRoot.scale.copy(savedScale);
+        targetRoot.updateMatrixWorld(true);
+      }
+      const usdzBytes = await exportPromise;
+      return new Blob([new Uint8Array(usdzBytes)], { type: 'model/vnd.usdz+zip' });
+    };
+
     const handleControlStart = () => {
       userHasDragged = true;
       isPointerDragging = true;
@@ -849,6 +875,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       updateLightingTriggerRef.current = null;
       updateAutoRotateTriggerRef.current = null;
       captureFrameRef.current = null;
+      exportUsdzRef.current = null;
 
       clearAfterDrawWork();
       if (transitionTween) {
