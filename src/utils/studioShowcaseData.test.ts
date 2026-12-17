@@ -2,17 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_PRODUCTS } from '../data/initialData';
 import {
+  DEFAULT_SHOWCASE_LIGHTING_MODE,
   SCROLL_STORY_CHAPTERS,
   SHOWCASE_CATEGORIES,
+  SHOWCASE_LIGHTING_PRESETS,
   STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
   STUDIO_AUTO_ROTATE_MAX_SPEED,
   STUDIO_AUTO_ROTATE_MIN_SPEED,
+  TITANIUM_CHASSIS_COMPONENTS,
   clampAutoRotateSpeed,
   computeExplodedPosition,
+  computeExplodedViewTogglePose,
   formatAutoRotateSpeed,
   formatShowcasePrice,
   getFinishPresetById,
+  getShowcaseLightingPreset,
   interpolateStoryPose,
+  isExplodedViewActive,
   resolveProductsForShowcaseCategory,
   shouldUseStaticStudioFallback,
   toAutoRotateAngularVelocity,
@@ -100,4 +106,49 @@ test('auto-rotate speed helpers clamp bounds, map velocities, and format readout
   assert.equal(formatAutoRotateSpeed(3), '3.0x');
   assert.equal(formatAutoRotateSpeed(0.1), '0.25x');
 });
+
+test('exploded view helpers toggle between assembled and internal chassis showcase', () => {
+  assert.equal(isExplodedViewActive(0), false);
+  assert.equal(isExplodedViewActive(0.45), false);
+  assert.equal(isExplodedViewActive(0.5), true);
+  assert.equal(isExplodedViewActive(1), true);
+
+  const openPose = computeExplodedViewTogglePose(0);
+  assert.equal(openPose.explodeAmount, 1);
+  assert.equal(openPose.presetId, 'exploded');
+  assert.ok(openPose.azimuth > 0.5);
+
+  const closePose = computeExplodedViewTogglePose(1);
+  assert.equal(closePose.explodeAmount, 0);
+  assert.equal(closePose.presetId, 'hero');
+
+  assert.ok(TITANIUM_CHASSIS_COMPONENTS.length >= 4);
+  assert.ok(
+    TITANIUM_CHASSIS_COMPONENTS.every(
+      (c) => c.labelEn.length > 0 && c.labelAr.length > 0 && /^#[0-9A-Fa-f]{6}$/.test(c.swatchHex)
+    )
+  );
+});
+
+test('SHOWCASE_LIGHTING_PRESETS exposes Studio, Neon Cyber, Sunset Glow, and Clean White with distinct lighting', () => {
+  assert.deepEqual(
+    SHOWCASE_LIGHTING_PRESETS.map((p) => p.id),
+    ['studio', 'neon-cyber', 'sunset-glow', 'clean-white']
+  );
+  assert.deepEqual(
+    SHOWCASE_LIGHTING_PRESETS.map((p) => p.labelEn),
+    ['Studio', 'Neon Cyber', 'Sunset Glow', 'Clean White']
+  );
+
+  const neon = getShowcaseLightingPreset('neon-cyber');
+  const sunset = getShowcaseLightingPreset('sunset-glow');
+  const white = getShowcaseLightingPreset('clean-white');
+  const fallback = getShowcaseLightingPreset('unknown');
+
+  assert.equal(fallback.id, DEFAULT_SHOWCASE_LIGHTING_MODE);
+  assert.notEqual(neon.rimColor, sunset.rimColor);
+  assert.ok(white.fillIntensity > neon.fillIntensity);
+  assert.ok(white.exposure > fallback.exposure);
+});
+
 

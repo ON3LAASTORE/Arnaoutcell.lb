@@ -15,6 +15,7 @@ import {
   Scan,
   ShoppingBag,
   Smartphone,
+  Sun,
   X,
 } from 'lucide-react';
 import type { Product } from '../../types';
@@ -22,13 +23,20 @@ import {
   CAMERA_ANGLE_PRESETS,
   type CameraAnglePresetId,
   type CurrencyMode,
+  DEFAULT_SHOWCASE_LIGHTING_MODE,
+  SHOWCASE_LIGHTING_PRESETS,
   STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
   STUDIO_AUTO_ROTATE_MAX_SPEED,
   STUDIO_AUTO_ROTATE_MIN_SPEED,
   STUDIO_AUTO_ROTATE_SPEED_STEP,
+  type ShowcaseStudioLightingMode,
+  TITANIUM_CHASSIS_COMPONENTS,
   clampAutoRotateSpeed,
+  computeExplodedViewTogglePose,
   formatAutoRotateSpeed,
   formatShowcasePrice,
+  getShowcaseLightingPreset,
+  isExplodedViewActive,
 } from '../../utils/studioShowcaseData';
 import {
   PREVIEWER_FINISH_SWATCHES,
@@ -109,6 +117,8 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   const [activeAngleId, setActiveAngleId] = useState<CameraAnglePresetId>('hero');
   const [previewFinishSwatchId, setPreviewFinishSwatchId] =
     useState<PreviewerFinishSwatchId | null>(null);
+  const [studioLightingMode, setStudioLightingMode] =
+    useState<ShowcaseStudioLightingMode>(DEFAULT_SHOWCASE_LIGHTING_MODE);
   const [autoRotate, setAutoRotate] = useState(false);
   const [autoRotateSpeed, setAutoRotateSpeed] = useState(STUDIO_AUTO_ROTATE_DEFAULT_SPEED);
   const [orderAddedFlash, setOrderAddedFlash] = useState(false);
@@ -233,6 +243,19 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     return extractPhoneBulletSpecs(activePhone, activeSelection?.storageLabel);
   }, [activePhone, activeSelection?.storageLabel]);
 
+  const isExplodedView = isExplodedViewActive(heroPose.explodeAmount);
+
+  const handleToggleExplodedView = () => {
+    const next = computeExplodedViewTogglePose(heroPose.explodeAmount);
+    setActiveAngleId(next.presetId);
+    onPoseChange({
+      azimuth: next.azimuth,
+      elevation: next.elevation,
+      distance: next.distance,
+      explodeAmount: next.explodeAmount,
+    });
+  };
+
   const handleAngleSelect = (presetId: CameraAnglePresetId) => {
     const preset = CAMERA_ANGLE_PRESETS[presetId];
     setActiveAngleId(presetId);
@@ -299,6 +322,10 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   const stageBackHex = selectedPreviewSwatch
     ? selectedPreviewSwatch.visual.backHex
     : activeSelection?.finishVisual.backHex;
+  const activeLightingPreset = useMemo(
+    () => getShowcaseLightingPreset(studioLightingMode),
+    [studioLightingMode]
+  );
 
   const handleSelectPreviewerSwatch = (swatch: PreviewerFinishSwatchOption) => {
     setPreviewFinishSwatchId(swatch.id);
@@ -829,6 +856,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                 apiRef={canvasApiRef}
                 modelKey="titanium-slate"
                 finishPreset={stageFinishPreset}
+                lightingPreset={activeLightingPreset}
                 targetPose={heroPose}
                 phoneSpec={
                   activePhone && activeSelection
@@ -854,35 +882,78 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                 heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
               />
 
-              {arActive && (
-                <div
-                  data-testid="showcase-ar-status-bar"
-                  className={`absolute bottom-3 ${
-                    isRtl ? 'right-3 left-28' : 'left-3 right-28'
-                  } z-20 flex flex-wrap items-center gap-1.5`}
+              <div className="pointer-events-none absolute bottom-3 inset-x-3 z-20 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="showcase-exploded-view-btn"
+                  aria-pressed={isExplodedView}
+                  onClick={handleToggleExplodedView}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer border shadow-lg ${
+                    isExplodedView
+                      ? 'bg-[#007AFF] border-[#007AFF] text-white shadow-[#007AFF]/25'
+                      : 'bg-[#0B1120]/95 border-white/15 hover:border-[#38BDF8] text-slate-200 hover:text-white'
+                  }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-white/15 text-[11px] font-mono text-slate-200 whitespace-nowrap">
-                    <span
-                      aria-hidden="true"
-                      className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                    />
-                    <span>
-                      {arCameraStatus === 'live'
-                        ? isRtl
-                          ? 'كاميرا AR مباشرة'
-                          : 'Live AR Camera'
-                        : isRtl
-                        ? 'إسقاط AR 1:1'
-                        : 'AR Quick Look · 1:1'}
-                    </span>
-                  </span>
+                  <Layers
+                    className={`w-3.5 h-3.5 ${isExplodedView ? 'text-white' : 'text-[#38BDF8]'}`}
+                  />
+                  <span>{isRtl ? 'عرض تفكيكي' : 'Exploded View'}</span>
+                </button>
 
+                <button
+                  type="button"
+                  data-testid="showcase-ar-quicklook-btn"
+                  aria-pressed={arActive}
+                  onClick={handleLaunchArQuickLook}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer border shadow-lg ${
+                    arActive
+                      ? 'bg-rose-600 border-rose-500 hover:bg-rose-500 text-white'
+                      : 'bg-[#0B1120]/95 border-[#38BDF8]/60 hover:border-[#38BDF8] hover:bg-[#007AFF] text-white'
+                  }`}
+                >
+                  {arActive ? (
+                    <>
+                      <X className="w-3.5 h-3.5" />
+                      <span>{isRtl ? 'إغلاق AR' : 'Exit AR'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Scan className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <span>{isRtl ? 'معاينة AR السريعة' : 'AR Quick Look'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {arActive && (
+              <div
+                data-testid="showcase-ar-status-bar"
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1120] border border-[#1E293B]"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-200 whitespace-nowrap">
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                  />
+                  <span>
+                    {arCameraStatus === 'live'
+                      ? isRtl
+                        ? 'كاميرا AR مباشرة'
+                        : 'Live AR Camera'
+                      : isRtl
+                      ? 'إسقاط AR 1:1'
+                      : 'AR Quick Look · 1:1'}
+                  </span>
+                </span>
+
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     data-testid="showcase-ar-export-usdz-btn"
                     disabled={exportingUsdz}
                     onClick={() => void exportCurrentUsdz(false)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-[#38BDF8]/50 hover:border-[#38BDF8] text-[#38BDF8] hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111A2E] border border-[#38BDF8]/50 hover:border-[#38BDF8] text-[#38BDF8] hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
@@ -900,40 +971,50 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                     type="button"
                     data-testid="showcase-ar-snapshot-btn"
                     onClick={handleCaptureArSnapshot}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120]/95 border border-white/15 hover:border-[#38BDF8] text-slate-200 hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111A2E] border border-white/15 hover:border-[#38BDF8] text-slate-200 hover:text-white text-[11px] font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5 text-[#38BDF8]" />
                     <span>{isRtl ? 'لقطة AR' : 'Snap AR'}</span>
                   </button>
                 </div>
-              )}
+              </div>
+            )}
 
-              <button
-                type="button"
-                data-testid="showcase-ar-quicklook-btn"
-                aria-pressed={arActive}
-                onClick={handleLaunchArQuickLook}
-                className={`absolute bottom-3 ${
-                  isRtl ? 'left-3' : 'right-3'
-                } z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold whitespace-nowrap transition-colors cursor-pointer border shadow-lg ${
-                  arActive
-                    ? 'bg-rose-600 border-rose-500 hover:bg-rose-500 text-white'
-                    : 'bg-[#0B1120]/95 border-[#38BDF8]/60 hover:border-[#38BDF8] hover:bg-[#007AFF] text-white'
-                }`}
+            {isExplodedView && (
+              <div
+                data-testid="showcase-chassis-breakdown"
+                className="px-3.5 py-2.5 rounded-xl bg-[#0B1120] border border-[#1E293B] space-y-2"
               >
-                {arActive ? (
-                  <>
-                    <X className="w-3.5 h-3.5" />
-                    <span>{isRtl ? 'إغلاق AR' : 'Exit AR'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Scan className="w-3.5 h-3.5 text-[#38BDF8]" />
-                    <span>{isRtl ? 'معاينة AR السريعة' : 'AR Quick Look'}</span>
-                  </>
-                )}
-              </button>
-            </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="inline-flex items-center gap-1.5 text-[#38BDF8] font-semibold uppercase tracking-wider">
+                    <Cpu className="w-3.5 h-3.5" />
+                    <span>
+                      {isRtl
+                        ? 'مكونات هيكل التيتانيوم الداخلية'
+                        : 'Internal Titanium Chassis Architecture'}
+                    </span>
+                  </span>
+                  <span className="text-slate-400 tabular-nums">
+                    {Math.round(heroPose.explodeAmount * 100)}% {isRtl ? 'مفكك' : 'Separated'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+                  {TITANIUM_CHASSIS_COMPONENTS.map((part) => (
+                    <span
+                      key={part.id}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#111A2E] border border-[#1E293B] text-[10px] sm:text-[11px] font-mono text-slate-200 truncate"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-sm shrink-0 border border-white/25"
+                        style={{ backgroundColor: part.swatchHex }}
+                      />
+                      <span className="truncate">{isRtl ? part.labelAr : part.labelEn}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {arNotice && (
               <div
@@ -1089,6 +1170,45 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                               style={{ backgroundColor: swatch.swatchHex }}
                             />
                             <span>{isRtl ? swatch.labelAr : swatch.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Studio Lighting Preset Selector (Studio, Neon Cyber, Sunset Glow, Clean White) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                      <Sun className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <span>{isRtl ? 'إضاءة الاستوديو' : 'Lighting'}</span>
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={isRtl ? 'إعدادات إضاءة الاستوديو' : 'Studio Lighting Presets'}
+                      data-testid="showcase-lighting-presets"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      {SHOWCASE_LIGHTING_PRESETS.map((preset) => {
+                        const isSelected = studioLightingMode === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`showcase-lighting-${preset.id}`}
+                            aria-pressed={isSelected}
+                            onClick={() => setStudioLightingMode(preset.id)}
+                            className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-mono whitespace-nowrap transition-colors cursor-pointer border ${
+                              isSelected
+                                ? 'bg-[#007AFF] border-[#007AFF] text-white font-bold'
+                                : 'bg-[#111A2E] border-[#1E293B] text-slate-300 hover:border-slate-500 hover:text-white'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/40"
+                              style={{ backgroundColor: preset.swatchHex }}
+                            />
+                            <span>{isRtl ? preset.labelAr : preset.labelEn}</span>
                           </button>
                         );
                       })}

@@ -1,4 +1,5 @@
 import type { Product } from '../types';
+import type { StudioLightingPreset } from './smartphone3dPreviewHelpers';
 
 export type ShowcaseCategoryId =
   | 'smartphones-tablets'
@@ -519,5 +520,188 @@ export function formatAutoRotateSpeed(speed: number): string {
   const safe = clampAutoRotateSpeed(speed);
   const label = safe % 1 === 0 ? safe.toFixed(1) : String(safe);
   return `${label}x`;
+}
+
+export interface TitaniumChassisComponentSpec {
+  id: string;
+  labelEn: string;
+  labelAr: string;
+  swatchHex: string;
+}
+
+export const TITANIUM_CHASSIS_COMPONENTS: TitaniumChassisComponentSpec[] = [
+  {
+    id: 'titanium-midframe',
+    labelEn: 'Grade-5 Titanium Subframe',
+    labelAr: 'إطار تيتانيوم درجة خامسة',
+    swatchHex: '#94A3B8',
+  },
+  {
+    id: 'vapor-chamber',
+    labelEn: 'Copper Vapor Chamber',
+    labelAr: 'غرفة تبريد نحاسية',
+    swatchHex: '#C87D55',
+  },
+  {
+    id: 'logic-soc',
+    labelEn: 'Dual-Stack Logic & SoC',
+    labelAr: 'لوحة المعالج والشرائح',
+    swatchHex: '#10B981',
+  },
+  {
+    id: 'l-battery',
+    labelEn: 'High-Density Battery',
+    labelAr: 'بطارية عالية الكثافة',
+    swatchHex: '#334155',
+  },
+  {
+    id: 'magsafe-coil',
+    labelEn: 'Qi2 / MagSafe Array',
+    labelAr: 'ملف الشحن اللاسلكي',
+    swatchHex: '#38BDF8',
+  },
+];
+
+export const EXPLODED_VIEW_POSE = {
+  azimuth: 0.78,
+  elevation: 0.4,
+  distance: 4.85,
+  explodeAmount: 1,
+} as const;
+
+export const ASSEMBLED_VIEW_POSE = {
+  azimuth: 0.42,
+  elevation: 0.2,
+  distance: 4.85,
+  explodeAmount: 0,
+} as const;
+
+export function isExplodedViewActive(explodeAmount: number): boolean {
+  return Number.isFinite(explodeAmount) && explodeAmount >= 0.5;
+}
+
+export function computeExplodedViewTogglePose(explodeAmount: number): {
+  azimuth: number;
+  elevation: number;
+  distance: number;
+  explodeAmount: number;
+  presetId: CameraAnglePresetId;
+} {
+  if (isExplodedViewActive(explodeAmount)) {
+    return {
+      ...ASSEMBLED_VIEW_POSE,
+      presetId: 'hero',
+    };
+  }
+  return {
+    ...EXPLODED_VIEW_POSE,
+    presetId: 'exploded',
+  };
+}
+
+export type ShowcaseStudioLightingMode =
+  | 'studio'
+  | 'neon-cyber'
+  | 'sunset-glow'
+  | 'clean-white';
+
+export const DEFAULT_SHOWCASE_LIGHTING_MODE: ShowcaseStudioLightingMode = 'studio';
+
+export const SHOWCASE_LIGHTING_PRESETS: readonly (StudioLightingPreset & {
+  id: ShowcaseStudioLightingMode;
+})[] = [
+  {
+    id: 'studio',
+    labelEn: 'Studio',
+    labelAr: 'استوديو',
+    swatchHex: '#38BDF8',
+    keyColor: '#FFF3E2',
+    keyIntensity: 2.35,
+    fillSkyColor: '#B8DCFF',
+    fillGroundColor: '#090D16',
+    fillIntensity: 0.88,
+    rimColor: '#38BDF8',
+    rimIntensity: 1.48,
+    topSoftboxColor: '#E6F4FF',
+    topSoftboxIntensity: 2.2,
+    sideSoftboxColor: '#FFE8CC',
+    sideSoftboxIntensity: 1.45,
+    envIntensity: 0.94,
+    exposure: 1.08,
+    stageGlowRgba: 'rgba(0, 122, 255, 0.18)',
+    arAccentRgb: '56, 189, 248',
+  },
+  {
+    id: 'neon-cyber',
+    labelEn: 'Neon Cyber',
+    labelAr: 'نيون سايبر',
+    swatchHex: '#EC4899',
+    keyColor: '#E0F2FE',
+    keyIntensity: 2.45,
+    fillSkyColor: '#C084FC',
+    fillGroundColor: '#120724',
+    fillIntensity: 1.02,
+    rimColor: '#EC4899',
+    rimIntensity: 2.35,
+    topSoftboxColor: '#38BDF8',
+    topSoftboxIntensity: 2.35,
+    sideSoftboxColor: '#F472B6',
+    sideSoftboxIntensity: 1.9,
+    envIntensity: 0.98,
+    exposure: 1.12,
+    stageGlowRgba: 'rgba(236, 72, 153, 0.30)',
+    arAccentRgb: '236, 72, 153',
+  },
+  {
+    id: 'sunset-glow',
+    labelEn: 'Sunset Glow',
+    labelAr: 'وهج الغروب',
+    swatchHex: '#F97316',
+    keyColor: '#FFD6A5',
+    keyIntensity: 2.55,
+    fillSkyColor: '#FDBA74',
+    fillGroundColor: '#241008',
+    fillIntensity: 0.96,
+    rimColor: '#F97316',
+    rimIntensity: 2.1,
+    topSoftboxColor: '#FDE68A',
+    topSoftboxIntensity: 2.15,
+    sideSoftboxColor: '#FB923C',
+    sideSoftboxIntensity: 1.85,
+    envIntensity: 0.9,
+    exposure: 1.1,
+    stageGlowRgba: 'rgba(249, 115, 22, 0.28)',
+    arAccentRgb: '249, 115, 22',
+  },
+  {
+    id: 'clean-white',
+    labelEn: 'Clean White',
+    labelAr: 'أبيض نقي',
+    swatchHex: '#F8FAFC',
+    keyColor: '#FFFFFF',
+    keyIntensity: 2.75,
+    fillSkyColor: '#F8FAFC',
+    fillGroundColor: '#64748B',
+    fillIntensity: 1.38,
+    rimColor: '#FFFFFF',
+    rimIntensity: 1.85,
+    topSoftboxColor: '#FFFFFF',
+    topSoftboxIntensity: 2.6,
+    sideSoftboxColor: '#F8FAFC',
+    sideSoftboxIntensity: 2.0,
+    envIntensity: 1.28,
+    exposure: 1.22,
+    stageGlowRgba: 'rgba(248, 250, 252, 0.42)',
+    arAccentRgb: '248, 250, 252',
+  },
+] as const;
+
+export function getShowcaseLightingPreset(
+  mode?: ShowcaseStudioLightingMode | string | null
+): StudioLightingPreset & { id: ShowcaseStudioLightingMode } {
+  return (
+    SHOWCASE_LIGHTING_PRESETS.find((preset) => preset.id === mode) ||
+    SHOWCASE_LIGHTING_PRESETS[0]
+  );
 }
 

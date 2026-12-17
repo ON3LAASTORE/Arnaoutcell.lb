@@ -316,27 +316,59 @@ function buildTitaniumSlateAssembly(
   frameMesh.castShadow = true;
   root.add(registerExplodablePart(parts, frameMesh, [0, 0, 0], [0, 0, -0.2]));
 
-  // 2. Internal PCB Logic Board + Copper Vapor Chamber (revealed on explode!)
-  const pcbShape = createRoundedRectShape(0.98, 2.04, 0.12);
+  // 2. Internal Titanium Chassis Stack (revealed on Exploded View!)
+  // Machined Grade-5 Titanium internal subframe plate
+  const titaniumSubframe = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(createRoundedRectShape(0.96, 1.98, 0.11), {
+      depth: 0.014,
+      bevelEnabled: false,
+    }),
+    mats.machinedMetal
+  );
+  titaniumSubframe.geometry.center();
+  root.add(registerExplodablePart(parts, titaniumSubframe, [0, 0, -0.025], [0, 0, -0.05]));
+
+  // Stacked PCB Logic Board + Silicon SoC NPU Shield
+  const pcbShape = createRoundedRectShape(0.92, 1.88, 0.1);
   const pcbMesh = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(pcbShape, { depth: 0.035, bevelEnabled: false }),
+    new THREE.ExtrudeGeometry(pcbShape, { depth: 0.028, bevelEnabled: false }),
     mats.pcbCore
   );
   pcbMesh.geometry.center();
-  root.add(registerExplodablePart(parts, pcbMesh, [0, 0, 0.01], [0, 0, 0.16]));
+  root.add(registerExplodablePart(parts, pcbMesh, [0, 0, 0.005], [0, 0, 0.12]));
 
+  const socDieShield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.32, 0.02),
+    mats.machinedMetal
+  );
+  root.add(registerExplodablePart(parts, socDieShield, [0.16, 0.44, 0.022], [0.06, 0.04, 0.25]));
+
+  // Copper Vapor Chamber Thermal Disperser
   const copperPlate = new THREE.Mesh(
-    new THREE.BoxGeometry(0.7, 1.15, 0.024),
+    new THREE.BoxGeometry(0.66, 1.08, 0.022),
     mats.copperCore
   );
-  root.add(registerExplodablePart(parts, copperPlate, [0, -0.1, 0.02], [0, 0, 0.34]));
+  root.add(registerExplodablePart(parts, copperPlate, [0, -0.08, 0.024], [0, 0, 0.38]));
 
-  // Wireless MagSafe / Charging Coil Ring
+  // High-Density L-Cell Lithium Battery & Taptic Engine Module
+  const mainBatteryCell = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 1.08, 0.03),
+    mats.matteGrip
+  );
+  root.add(registerExplodablePart(parts, mainBatteryCell, [-0.14, -0.22, -0.012], [-0.12, -0.04, -0.34]));
+
+  const tapticEngine = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.15, 0.028),
+    mats.machinedMetal
+  );
+  root.add(registerExplodablePart(parts, tapticEngine, [0, -0.82, -0.012], [0, -0.1, -0.34]));
+
+  // Wireless MagSafe / Qi2 Charging Coil Ring
   const magRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.32, 0.024, 12, 48),
     mats.machinedMetal
   );
-  root.add(registerExplodablePart(parts, magRing, [0, -0.05, -0.06], [0, 0, -0.52]));
+  root.add(registerExplodablePart(parts, magRing, [0, -0.05, -0.055], [0, 0, -0.56]));
 
   // 3. Textured & Finish-Matched Back Frosted Glass Panel (uses UVs properly on planar front)
   const backGeo = new THREE.PlaneGeometry(1.06, 2.16);

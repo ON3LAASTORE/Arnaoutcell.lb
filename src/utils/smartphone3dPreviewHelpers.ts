@@ -154,7 +154,7 @@ export function shouldEnableSmartphone3dToggle(params: {
 export type StudioLightingMode = 'warm' | 'cool' | 'daylight';
 
 export interface StudioLightingPreset {
-  id: StudioLightingMode;
+  id: string;
   labelEn: string;
   labelAr: string;
   swatchHex: string;
@@ -177,7 +177,9 @@ export interface StudioLightingPreset {
 
 export const DEFAULT_STUDIO_LIGHTING_MODE: StudioLightingMode = 'daylight';
 
-export const STUDIO_LIGHTING_PRESETS: readonly StudioLightingPreset[] = [
+export const STUDIO_LIGHTING_PRESETS: readonly (StudioLightingPreset & {
+  id: StudioLightingMode;
+})[] = [
   {
     id: 'warm',
     labelEn: 'Warm',
