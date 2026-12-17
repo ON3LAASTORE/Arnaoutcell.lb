@@ -37,6 +37,7 @@ export interface StudioPhoneSpec {
   id: string;
   brand: string;
   title: string;
+  deviceKind?: 'smartphone' | 'macbook';
   storageLabel?: string;
   productImageUrl?: string;
   model3dUrl?: string;
@@ -180,6 +181,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     finishPreset,
     materialFinish,
     phoneSpec?.id,
+    phoneSpec?.deviceKind,
     phoneSpec?.brand,
     phoneSpec?.title,
     phoneSpec?.storageLabel,
@@ -409,6 +411,8 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
             id: spec.id,
             brand: spec.brand,
             title: spec.title,
+            deviceKind:
+              spec.deviceKind || (modelKeyRef.current === 'macbook-pro' ? 'macbook' : 'smartphone'),
             storageLabel: spec.storageLabel,
             productImageUrl: spec.productImageUrl,
             finishPreset: finishRef.current,
@@ -766,8 +770,12 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       const exporter = new USDZExporter();
       let exportPromise: Promise<Uint8Array>;
       try {
-        // Normalize studio units (~2.0 height) to real-world ~16cm smartphone scale in meters
-        targetRoot.scale.multiplyScalar(0.08);
+        // Normalize studio units to real-world AR meters (~16cm smartphone, ~35cm MacBook)
+        const usdzScale =
+          phoneSpecRef.current?.deviceKind === 'macbook' || modelKeyRef.current === 'macbook-pro'
+            ? 0.16
+            : 0.08;
+        targetRoot.scale.multiplyScalar(usdzScale);
         targetRoot.updateMatrixWorld(true);
         exportPromise = exporter.parseAsync(targetRoot, { quickLookCompatible: true });
       } finally {

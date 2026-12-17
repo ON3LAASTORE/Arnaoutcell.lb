@@ -40,7 +40,7 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow get: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid) || resource.data.id == orderId;
+      allow get: if resource == null || isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid) || resource.data.id == orderId;
       allow list: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
       allow create: if isValidId(orderId)
         && request.resource.data.keys().hasAll(['id', 'customer', 'items', 'subtotal', 'total', 'paymentMethod', 'status'])
@@ -182,7 +182,8 @@ service cloud.firestore {
     }
 
     match /product_faqs/{faqId} {
-      allow get, list: if resource.data.isPublished == true || isAdmin();
+      allow get: if resource == null || resource.data.isPublished == true || isAdmin();
+      allow list: if resource.data.isPublished == true || isAdmin();
       allow create, update, delete: if isAdmin();
     }
 

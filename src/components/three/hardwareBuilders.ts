@@ -478,6 +478,232 @@ function buildCreatorDeckAssembly(
   return root;
 }
 
+function buildMacbookProAssembly(
+  mats: StudioMaterialLibrary,
+  parts: THREE.Object3D[]
+): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'MacbookProAssembly';
+
+  // 1. CNC Machined Aluminum Unibody Base Deck (2.18 wide x 1.48 deep x 0.072 thick)
+  const deckGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(2.18, 1.48, 0.075), {
+    depth: 0.068,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    bevelSize: 0.012,
+    bevelThickness: 0.012,
+  });
+  deckGeo.center();
+  deckGeo.rotateX(Math.PI / 2);
+  const deckMesh = new THREE.Mesh(deckGeo, mats.primaryBody);
+  deckMesh.castShadow = true;
+  deckMesh.receiveShadow = true;
+  root.add(registerExplodablePart(parts, deckMesh, [0, -0.44, 0.24], [0, -0.18, 0.06]));
+
+  // Subtle front thumb-scoop notch accent
+  const thumbScoop = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.018, 0.036),
+    mats.secondaryTrim
+  );
+  root.add(registerExplodablePart(parts, thumbScoop, [0, -0.408, 0.962], [0, -0.18, 0.14]));
+
+  // 2. Removable Bottom Aluminum Enclosure Plate & 4 Corner Feet
+  const bottomPlateGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(2.04, 1.36, 0.06), {
+    depth: 0.022,
+    bevelEnabled: false,
+  });
+  bottomPlateGeo.center();
+  bottomPlateGeo.rotateX(Math.PI / 2);
+  const bottomPlate = new THREE.Mesh(bottomPlateGeo, mats.machinedMetal);
+  root.add(registerExplodablePart(parts, bottomPlate, [0, -0.486, 0.24], [0, -0.48, 0.04]));
+
+  const footGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.016, 18);
+  const footCoords: Array<[number, number]> = [
+    [-0.86, -0.28],
+    [0.86, -0.28],
+    [-0.86, 0.76],
+    [0.86, 0.76],
+  ];
+  for (const [fx, fz] of footCoords) {
+    const foot = new THREE.Mesh(footGeo, mats.matteGrip);
+    root.add(registerExplodablePart(parts, foot, [fx, -0.504, fz], [0, -0.54, 0.04]));
+  }
+
+  // 3. Internal Apple Silicon M-Series Architecture (revealed smoothly on Exploded View)
+  const logicBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.64, 0.02, 0.42),
+    mats.pcbCore
+  );
+  root.add(registerExplodablePart(parts, logicBoard, [0, -0.432, -0.12], [0, 0.12, -0.04]));
+
+  const appleSiliconDie = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.026, 0.3),
+    mats.machinedMetal
+  );
+  root.add(registerExplodablePart(parts, appleSiliconDie, [0, -0.415, -0.12], [0, 0.26, -0.04]));
+
+  const heatpipe = new THREE.Mesh(
+    new THREE.BoxGeometry(1.38, 0.016, 0.09),
+    mats.copperCore
+  );
+  root.add(registerExplodablePart(parts, heatpipe, [0, -0.416, -0.22], [0, 0.34, -0.06]));
+
+  for (const dir of [-1, 1] as const) {
+    const fanHousing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.022, 24),
+      mats.secondaryTrim
+    );
+    root.add(
+      registerExplodablePart(parts, fanHousing, [dir * 0.62, -0.422, -0.18], [dir * 0.1, 0.34, -0.06])
+    );
+
+    const fanHub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 0.026, 18),
+      mats.machinedMetal
+    );
+    root.add(
+      registerExplodablePart(parts, fanHub, [dir * 0.62, -0.418, -0.18], [dir * 0.1, 0.38, -0.06])
+    );
+  }
+
+  // Multi-cell High-Density Battery Packs in palm-rest cavity
+  for (const bx of [-0.62, 0, 0.62]) {
+    const cell = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.024, 0.44),
+      mats.matteGrip
+    );
+    root.add(registerExplodablePart(parts, cell, [bx, -0.436, 0.46], [bx * 0.08, 0.04, 0.14]));
+  }
+
+  // 4. Recessed Scissor-Switch Keyboard Well + InstancedMesh Keycaps + Side Acoustic Grilles
+  const keyboardWell = new THREE.Mesh(
+    new THREE.BoxGeometry(1.88, 0.01, 0.72),
+    mats.secondaryTrim
+  );
+  root.add(registerExplodablePart(parts, keyboardWell, [0, -0.398, 0.0], [0, 0.3, 0.02]));
+
+  const rows = 5;
+  const cols = 14;
+  const keyCount = rows * cols;
+  const keyGeo = new THREE.BoxGeometry(0.112, 0.018, 0.108);
+  const keysInstanced = new THREE.InstancedMesh(keyGeo, mats.matteGrip, keyCount);
+  const dummy = new THREE.Object3D();
+  let keyIdx = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const kx = -0.845 + c * 0.13;
+      const kz = -0.26 + r * 0.132;
+      let scaleX = 1;
+      if (r === 4 && c >= 4 && c <= 8) {
+        // Spacebar span in middle columns
+        scaleX = c === 6 ? 4.4 : 0.001;
+      }
+      dummy.position.set(kx, 0, kz);
+      dummy.scale.set(scaleX, 1, 1);
+      dummy.updateMatrix();
+      keysInstanced.setMatrixAt(keyIdx++, dummy.matrix);
+    }
+  }
+  keysInstanced.instanceMatrix.needsUpdate = true;
+  keysInstanced.computeBoundingSphere();
+  keysInstanced.castShadow = true;
+  root.add(registerExplodablePart(parts, keysInstanced, [0, -0.392, 0.0], [0, 0.4, 0.02]));
+
+  for (const dir of [-1, 1] as const) {
+    const grille = new THREE.Mesh(
+      new THREE.BoxGeometry(0.095, 0.008, 0.7),
+      mats.secondaryTrim
+    );
+    root.add(registerExplodablePart(parts, grille, [dir * 1.01, -0.399, 0.0], [dir * 0.08, 0.3, 0.02]));
+  }
+
+  // Force Touch Glass Trackpad
+  const trackpad = new THREE.Mesh(
+    new THREE.BoxGeometry(0.84, 0.01, 0.48),
+    mats.secondaryTrim
+  );
+  root.add(registerExplodablePart(parts, trackpad, [0, -0.398, 0.67], [0, 0.32, 0.16]));
+
+  // 5. Left & Right Edge Ports (Thunderbolt, MagSafe 3, HDMI, SDXC, Audio)
+  const portSpecs: Array<{ x: number; z: number; w: number; h: number }> = [
+    { x: -1.095, z: -0.18, w: 0.014, h: 0.11 }, // MagSafe 3
+    { x: -1.095, z: -0.02, w: 0.014, h: 0.075 }, // TB Left 1
+    { x: -1.095, z: 0.1, w: 0.014, h: 0.075 }, // TB Left 2
+    { x: 1.095, z: -0.16, w: 0.014, h: 0.12 }, // HDMI
+    { x: 1.095, z: 0.0, w: 0.014, h: 0.075 }, // TB Right
+    { x: 1.095, z: 0.14, w: 0.014, h: 0.13 }, // SDXC
+  ];
+  for (const p of portSpecs) {
+    const portMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(p.w, 0.024, p.h),
+      mats.matteGrip
+    );
+    const dir = p.x < 0 ? -1 : 1;
+    root.add(
+      registerExplodablePart(parts, portMesh, [p.x, -0.44, p.z], [dir * 0.16, -0.18, 0.06])
+    );
+  }
+
+  // 6. Precision Black Anodized Clutch Hinge Barrel
+  const hinge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.036, 1.82, 22),
+    mats.matteGrip
+  );
+  hinge.rotation.z = Math.PI / 2;
+  root.add(registerExplodablePart(parts, hinge, [0, -0.4, -0.47], [0, 0.04, -0.18]));
+
+  // 7. Liquid Retina XDR Display Lid Group tilted smoothly ~108° open
+  const lidGroup = new THREE.Group();
+  lidGroup.position.set(0, -0.4, -0.47);
+  lidGroup.rotation.x = -0.31;
+  root.add(lidGroup);
+
+  const lidCenterY = 0.72;
+  const lidGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(2.18, 1.44, 0.07), {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.008,
+    bevelThickness: 0.008,
+  });
+  lidGeo.center();
+  const lidShell = new THREE.Mesh(lidGeo, mats.primaryBody);
+  lidShell.castShadow = true;
+  lidGroup.add(registerExplodablePart(parts, lidShell, [0, lidCenterY, -0.022], [0, 0.14, -0.46]));
+
+  // Polished metallic crest disc on outer aluminum back cover
+  const lidCrest = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.115, 0.115, 0.006, 32),
+    mats.machinedMetal
+  );
+  lidCrest.rotation.x = Math.PI / 2;
+  lidGroup.add(registerExplodablePart(parts, lidCrest, [0, lidCenterY + 0.04, -0.044], [0, 0.14, -0.5]));
+
+  // Slim Black Display Bezel Border
+  const displayBezel = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.11, 1.37),
+    mats.secondaryTrim
+  );
+  lidGroup.add(registerExplodablePart(parts, displayBezel, [0, lidCenterY, 0.001], [0, 0.14, -0.26]));
+
+  // Liquid Retina XDR Panel (16:10 canvas texture)
+  const retinaScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.03, 1.28),
+    mats.oledScreen
+  );
+  lidGroup.add(registerExplodablePart(parts, retinaScreen, [0, lidCenterY, 0.005], [0, 0.14, -0.1]));
+
+  // Anti-Reflective Display Glass Cover
+  const displayGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.08, 1.34),
+    mats.opticalGlass
+  );
+  displayGlass.renderOrder = 5;
+  lidGroup.add(registerExplodablePart(parts, displayGlass, [0, lidCenterY, 0.011], [0, 0.14, 0.12]));
+
+  return root;
+}
+
 function buildGanSmartHubAssembly(
   mats: StudioMaterialLibrary,
   parts: THREE.Object3D[]
@@ -596,6 +822,9 @@ export function buildHardwareAssembly(
     case 'titanium-slate':
       modelRoot = buildTitaniumSlateAssembly(mats, parts, options);
       break;
+    case 'macbook-pro':
+      modelRoot = buildMacbookProAssembly(mats, parts);
+      break;
     case 'creator-deck':
       modelRoot = buildCreatorDeckAssembly(mats, parts);
       break;
@@ -604,12 +833,13 @@ export function buildHardwareAssembly(
       break;
   }
 
+  const shadowSize = modelKey === 'macbook-pro' ? 4.3 : 3.4;
   const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.4, 3.4),
+    new THREE.PlaneGeometry(shadowSize, shadowSize),
     mats.contactShadow
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.set(0, -1.25, 0);
+  shadowPlane.position.set(0, modelKey === 'macbook-pro' ? -0.62 : -1.25, 0);
   shadowPlane.renderOrder = 1;
 
   const wrapper = new THREE.Group();

@@ -12,6 +12,7 @@ export interface CategoryTabBarProps {
   selectedCategorySlug: string | null;
   onSelectCategory: (slug: string | null) => void;
   lang: Language;
+  className?: string;
 }
 
 export const CategoryTabBar: React.FC<CategoryTabBarProps> = ({
@@ -19,6 +20,7 @@ export const CategoryTabBar: React.FC<CategoryTabBarProps> = ({
   selectedCategorySlug,
   onSelectCategory,
   lang,
+  className = 'relative mb-6 sm:mb-8',
 }) => {
   const isRtl = lang === 'ar';
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -122,7 +124,7 @@ export const CategoryTabBar: React.FC<CategoryTabBarProps> = ({
   return (
     <div
       data-testid="products-category-tabbar"
-      className="relative mb-6 sm:mb-8"
+      className={className}
     >
       <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] shadow-xs">
         {scrollState.canPrev && (

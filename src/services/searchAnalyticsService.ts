@@ -335,8 +335,8 @@ export async function trackSearchQuery(params: {
   if (typeof window !== 'undefined' && !isFirestoreInQuotaCooldown()) {
     const firestorePayload: Record<string, unknown> = {
       id: event.id,
-      term: event.term,
-      normalizedTerm: event.normalizedTerm,
+      term: event.term.slice(0, 200),
+      normalizedTerm: event.normalizedTerm.slice(0, 200),
       timestamp: event.timestamp,
       source: event.source,
       intentPattern: event.intentPattern,

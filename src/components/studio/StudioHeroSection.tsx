@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
+  Laptop,
   ArrowRight,
   BatteryCharging,
   Camera,
@@ -20,19 +21,17 @@ import {
 } from 'lucide-react';
 import type { Product } from '../../types';
 import {
-  CAMERA_ANGLE_PRESETS,
   type CameraAnglePresetId,
   type CurrencyMode,
   DEFAULT_SHOWCASE_LIGHTING_MODE,
+  type HardwareModelKey,
   SHOWCASE_LIGHTING_PRESETS,
   STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
   STUDIO_AUTO_ROTATE_MAX_SPEED,
   STUDIO_AUTO_ROTATE_MIN_SPEED,
   STUDIO_AUTO_ROTATE_SPEED_STEP,
   type ShowcaseStudioLightingMode,
-  TITANIUM_CHASSIS_COMPONENTS,
   clampAutoRotateSpeed,
-  computeExplodedViewTogglePose,
   formatAutoRotateSpeed,
   formatShowcasePrice,
   getShowcaseLightingPreset,
@@ -40,16 +39,24 @@ import {
 } from '../../utils/studioShowcaseData';
 import {
   PREVIEWER_FINISH_SWATCHES,
-  type PreviewerFinishSwatchId,
   type PreviewerFinishSwatchOption,
   type ResolvedPhoneSelection,
-  extractPhoneBulletSpecs,
   findMatchingCatalogColorName,
   getPreviewerFinishSwatchById,
   matchPreviewerSwatchIdFromColorName,
-  resolvePhoneFinishVisual,
   resolvePhoneModel3dUrl,
 } from '../../utils/mobilePhoneShowcase';
+import {
+  MACBOOK_FINISH_SWATCHES,
+  type MacbookFinishSwatchOption,
+  type ViewerDeviceKind,
+  extractDeviceBulletSpecs,
+  getDeviceInternalArchitectureParts,
+  matchMacbookSwatchIdFromColorName,
+  resolveDeviceCameraPresets,
+  resolveMacbookFinishVisual,
+} from '../../utils/viewer3dStudioHelpers';
+import { resolvePhoneFinishVisual } from '../../utils/mobilePhoneShowcase';
 import {
   buildAndroidSceneViewerIntentUrl,
   buildArUsdzFilename,
@@ -68,6 +75,8 @@ export interface StudioHeroSectionProps {
   lang: 'en' | 'ar';
   mobilePhones: Product[];
   activeSelection: ResolvedPhoneSelection | null;
+  deviceKind?: ViewerDeviceKind;
+  modelKey?: HardwareModelKey;
   onSelectPhone: (phoneId: string) => void;
   onSelectColor: (colorName: string) => void;
   onSelectVariant: (variantId: string) => void;
@@ -99,6 +108,8 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   lang,
   mobilePhones,
   activeSelection,
+  deviceKind = 'smartphone',
+  modelKey = 'titanium-slate',
   onSelectPhone,
   onSelectColor,
   onSelectVariant,
@@ -115,8 +126,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
   const isRtl = lang === 'ar';
   const [dockExpanded, setDockExpanded] = useState(true);
   const [activeAngleId, setActiveAngleId] = useState<CameraAnglePresetId>('hero');
-  const [previewFinishSwatchId, setPreviewFinishSwatchId] =
-    useState<PreviewerFinishSwatchId | null>(null);
+  const [previewFinishSwatchId, setPreviewFinishSwatchId] = useState<string | null>(null);
   const [studioLightingMode, setStudioLightingMode] =
     useState<ShowcaseStudioLightingMode>(DEFAULT_SHOWCASE_LIGHTING_MODE);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -238,26 +248,38 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     };
   }, [activePhone?.id, prefersReducedMotion]);
 
+  const deviceCameraPresets = useMemo(
+    () => resolveDeviceCameraPresets(deviceKind),
+    [deviceKind]
+  );
+
+  const internalArchitectureParts = useMemo(
+    () => getDeviceInternalArchitectureParts(deviceKind),
+    [deviceKind]
+  );
+
   const bulletSpecs = useMemo(() => {
     if (!activePhone) return [];
-    return extractPhoneBulletSpecs(activePhone, activeSelection?.storageLabel);
-  }, [activePhone, activeSelection?.storageLabel]);
+    return extractDeviceBulletSpecs(activePhone, deviceKind, activeSelection?.storageLabel);
+  }, [activePhone, deviceKind, activeSelection?.storageLabel]);
 
   const isExplodedView = isExplodedViewActive(heroPose.explodeAmount);
 
   const handleToggleExplodedView = () => {
-    const next = computeExplodedViewTogglePose(heroPose.explodeAmount);
-    setActiveAngleId(next.presetId);
+    const targetPreset = isExplodedView
+      ? deviceCameraPresets.hero
+      : deviceCameraPresets.exploded;
+    setActiveAngleId(targetPreset.id);
     onPoseChange({
-      azimuth: next.azimuth,
-      elevation: next.elevation,
-      distance: next.distance,
-      explodeAmount: next.explodeAmount,
+      azimuth: targetPreset.azimuth,
+      elevation: targetPreset.elevation,
+      distance: targetPreset.distance,
+      explodeAmount: targetPreset.explodeAmount,
     });
   };
 
   const handleAngleSelect = (presetId: CameraAnglePresetId) => {
-    const preset = CAMERA_ANGLE_PRESETS[presetId];
+    const preset = deviceCameraPresets[presetId];
     setActiveAngleId(presetId);
     onPoseChange({
       azimuth: preset.azimuth,
@@ -287,33 +309,47 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     camera: Camera,
     battery: BatteryCharging,
     storage: HardDrive,
+    processor: Cpu,
+    ports: Layers,
   };
 
   const activeFinish = activeSelection?.finishPreset || {
     id: 'default-titanium',
-    labelEn: 'Natural Titanium',
-    labelAr: 'تيتانيوم طبيعي',
-    bodyHex: '#8E949E',
+    labelEn: deviceKind === 'macbook' ? 'Space Black' : 'Natural Titanium',
+    labelAr: deviceKind === 'macbook' ? 'أسود فضائي' : 'تيتانيوم طبيعي',
+    bodyHex: deviceKind === 'macbook' ? '#1E232C' : '#8E949E',
     secondaryHex: '#232832',
     accentHex: '#00A8E8',
     emissiveHex: '#0284C7',
     metalness: 0.92,
     roughness: 0.2,
     clearcoat: 0.35,
-    materialNoteEn: 'Grade-5 Titanium Frame',
-    materialNoteAr: 'إطار تيتانيوم درجة خامسة',
+    materialNoteEn:
+      deviceKind === 'macbook' ? 'CNC Aluminum Unibody' : 'Grade-5 Titanium Frame',
+    materialNoteAr:
+      deviceKind === 'macbook' ? 'هيكل ألومنيوم CNC موحد' : 'إطار تيتانيوم درجة خامسة',
   };
 
-  const selectedPreviewSwatch = useMemo(
-    () => (previewFinishSwatchId ? getPreviewerFinishSwatchById(previewFinishSwatchId) : null),
-    [previewFinishSwatchId]
-  );
+  const finishSwatchList: readonly (PreviewerFinishSwatchOption | MacbookFinishSwatchOption)[] =
+    deviceKind === 'macbook' ? MACBOOK_FINISH_SWATCHES : PREVIEWER_FINISH_SWATCHES;
+
+  const selectedPreviewSwatch = useMemo(() => {
+    if (!previewFinishSwatchId) return null;
+    if (deviceKind === 'macbook') {
+      return (
+        MACBOOK_FINISH_SWATCHES.find((opt) => opt.id === previewFinishSwatchId) || null
+      );
+    }
+    return getPreviewerFinishSwatchById(previewFinishSwatchId);
+  }, [previewFinishSwatchId, deviceKind]);
 
   const activeSwatchId = useMemo(
     () =>
       previewFinishSwatchId ??
-      matchPreviewerSwatchIdFromColorName(activeSelection?.activeColorName),
-    [previewFinishSwatchId, activeSelection?.activeColorName]
+      (deviceKind === 'macbook'
+        ? matchMacbookSwatchIdFromColorName(activeSelection?.activeColorName)
+        : matchPreviewerSwatchIdFromColorName(activeSelection?.activeColorName)),
+    [previewFinishSwatchId, activeSelection?.activeColorName, deviceKind]
   );
 
   const stageFinishPreset = selectedPreviewSwatch
@@ -327,11 +363,27 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
     [studioLightingMode]
   );
 
-  const handleSelectPreviewerSwatch = (swatch: PreviewerFinishSwatchOption) => {
+  const handleSelectPreviewerSwatch = (
+    swatch: PreviewerFinishSwatchOption | MacbookFinishSwatchOption
+  ) => {
     setPreviewFinishSwatchId(swatch.id);
+    if (deviceKind === 'macbook') {
+      const exactOrFamily = activeSelection?.colorOptions.find((opt) => {
+        const lower = opt.name.trim().toLowerCase();
+        return (
+          lower === swatch.colorName.toLowerCase() ||
+          matchMacbookSwatchIdFromColorName(opt.name) === swatch.id
+        );
+      });
+      if (exactOrFamily) {
+        onSelectColor(exactOrFamily.name);
+      }
+      return;
+    }
+
     const matchingCatalogColor = findMatchingCatalogColorName(
       activeSelection?.colorOptions ?? [],
-      swatch
+      swatch as PreviewerFinishSwatchOption
     );
     if (matchingCatalogColor) {
       onSelectColor(matchingCatalogColor);
@@ -519,9 +571,13 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
           <div className="lg:col-span-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#007AFF] dark:text-[#38BDF8] font-semibold">
-                {isRtl
-                  ? `الهواتف الذكية · توصيل لكل لبنان (${mobilePhones.length})`
-                  : `Mobile Phones · Lebanon Express (${mobilePhones.length})`}
+                {deviceKind === 'macbook'
+                  ? isRtl
+                    ? `أجهزة ماك بوك · توصيل لكل لبنان (${mobilePhones.length})`
+                    : `MacBooks Studio · Lebanon Express (${mobilePhones.length})`
+                  : isRtl
+                  ? `الهواتف الرائدة · توصيل لكل لبنان (${mobilePhones.length})`
+                  : `Flagship Models · Lebanon Express (${mobilePhones.length})`}
               </p>
 
               {/* Currency Display Switcher (USD / L.L.) */}
@@ -658,7 +714,10 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
 
                       <div className="flex flex-wrap items-center gap-2">
                         {activeSelection.colorOptions.map((opt) => {
-                          const visual = resolvePhoneFinishVisual(opt.name, opt.hex);
+                          const visual =
+                            deviceKind === 'macbook'
+                              ? resolveMacbookFinishVisual(opt.name, opt.hex)
+                              : resolvePhoneFinishVisual(opt.name, opt.hex);
                           const selected =
                             opt.name.toLowerCase() ===
                             activeSelection.activeColorName.toLowerCase();
@@ -694,7 +753,13 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                   {activeSelection.capacityVariants.length > 0 && (
                     <div className="space-y-1.5">
                       <span className="block text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        {isRtl ? 'السعة التخزينية' : 'Storage Configuration'}
+                        {deviceKind === 'macbook'
+                          ? isRtl
+                            ? 'تكوين التخزين SSD'
+                            : 'SSD Storage Configuration'
+                          : isRtl
+                          ? 'السعة التخزينية'
+                          : 'Storage Configuration'}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         {activeSelection.capacityVariants.map((variant) => {
@@ -759,7 +824,15 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                       className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1120] hover:border-[#007AFF] dark:hover:border-[#38BDF8] text-[#0F172A] dark:text-white font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Layers className="w-4 h-4 text-[#007AFF] dark:text-[#38BDF8]" />
-                      <span>{isRtl ? 'فحص الكاميرا والإطار' : 'Inspect Optics'}</span>
+                      <span>
+                        {deviceKind === 'macbook'
+                          ? isRtl
+                            ? 'استعراض المعالج والشاشة'
+                            : 'Inspect Architecture'
+                          : isRtl
+                          ? 'فحص الكاميرا والإطار'
+                          : 'Inspect Optics'}
+                      </span>
                     </button>
                   </div>
 
@@ -854,7 +927,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
 
               <ProductStudioCanvas
                 apiRef={canvasApiRef}
-                modelKey="titanium-slate"
+                modelKey={modelKey}
                 finishPreset={stageFinishPreset}
                 lightingPreset={activeLightingPreset}
                 targetPose={heroPose}
@@ -864,6 +937,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                         id: activePhone.id,
                         brand: activePhone.brand,
                         title: getShortModelLabel(activePhone, false),
+                        deviceKind,
                         storageLabel: activeSelection.storageLabel,
                         productImageUrl: activeSelection.activeColorImage,
                         model3dUrl: resolvePhoneModel3dUrl(activePhone),
@@ -877,7 +951,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                 autoRotate={autoRotate}
                 autoRotateSpeed={autoRotateSpeed}
                 isRtl={isRtl}
-                productLabel={activePhone?.name || 'Mobile Phone 3D Studio'}
+                productLabel={activePhone?.name || '3D Interactive Hardware Studio'}
                 className="!rounded-none !border-0"
                 heightClassName="h-[320px] sm:h-[430px] lg:h-[490px]"
               />
@@ -989,7 +1063,11 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                   <span className="inline-flex items-center gap-1.5 text-[#38BDF8] font-semibold uppercase tracking-wider">
                     <Cpu className="w-3.5 h-3.5" />
                     <span>
-                      {isRtl
+                      {deviceKind === 'macbook'
+                        ? isRtl
+                          ? 'معمارية Apple Silicon والهيكل الموحد'
+                          : 'Apple Silicon & CNC Unibody Architecture'
+                        : isRtl
                         ? 'مكونات هيكل التيتانيوم الداخلية'
                         : 'Internal Titanium Chassis Architecture'}
                     </span>
@@ -999,7 +1077,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
-                  {TITANIUM_CHASSIS_COMPONENTS.map((part) => (
+                  {internalArchitectureParts.map((part) => (
                     <span
                       key={part.id}
                       className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#111A2E] border border-[#1E293B] text-[10px] sm:text-[11px] font-mono text-slate-200 truncate"
@@ -1033,13 +1111,23 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
               </div>
             )}
 
-            {/* Sleek Mobile Phones Switcher Carousel & Camera Dock */}
+            {/* Sleek Model Switcher Carousel & Studio Controls Dock */}
             <div className="rounded-2xl bg-[#0B1120] border border-[#1E293B] text-slate-200 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#1E293B]/80">
                 <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
-                  <Smartphone className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  {deviceKind === 'macbook' ? (
+                    <Laptop className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  ) : (
+                    <Smartphone className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  )}
                   <span>
-                    {isRtl ? 'اختر هاتفاً للمعاينة 3D' : 'MOBILE PHONES LINEUP'}
+                    {deviceKind === 'macbook'
+                      ? isRtl
+                        ? 'اختر جهاز ماك بوك للمعاينة 3D'
+                        : 'FLAGSHIP MACBOOKS & SMARTPHONES'
+                      : isRtl
+                      ? 'اختر موديل للمعاينة 3D'
+                      : 'FLAGSHIP SMARTPHONES & MACBOOKS'}
                   </span>
                   <span className="hidden sm:inline text-slate-500">·</span>
                   <span className="hidden sm:inline text-slate-400">
@@ -1149,7 +1237,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                       data-testid="showcase-finish-swatches"
                       className="flex flex-wrap items-center gap-1.5"
                     >
-                      {PREVIEWER_FINISH_SWATCHES.map((swatch) => {
+                      {finishSwatchList.map((swatch) => {
                         const isSelected = activeSwatchId === swatch.id;
                         return (
                           <button
@@ -1218,8 +1306,8 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                   {/* Camera Presets + Optional Hardware Layer Explode Slider */}
                   <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#1E293B]/70">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {(Object.keys(CAMERA_ANGLE_PRESETS) as CameraAnglePresetId[]).map((id) => {
-                        const preset = CAMERA_ANGLE_PRESETS[id];
+                      {(Object.keys(deviceCameraPresets) as CameraAnglePresetId[]).map((id) => {
+                        const preset = deviceCameraPresets[id];
                         const isActive = activeAngleId === id;
                         return (
                           <button
@@ -1248,7 +1336,7 @@ export const StudioHeroSection: React.FC<StudioHeroSectionProps> = ({
                         step={0.05}
                         value={heroPose.explodeAmount}
                         onChange={(e) => handleExplodeSlider(parseFloat(e.target.value))}
-                        aria-label={isRtl ? 'تفكيك طبقات الهاتف' : 'Phone internal layers'}
+                        aria-label={isRtl ? 'تفكيك طبقات الجهاز' : 'Hardware internal layers'}
                         className="w-20 accent-[#38BDF8] cursor-pointer"
                       />
                     </label>

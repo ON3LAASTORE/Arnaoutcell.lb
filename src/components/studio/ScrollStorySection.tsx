@@ -5,16 +5,22 @@ import Lenis from 'lenis';
 import { ShoppingBag, Truck } from 'lucide-react';
 import {
   type CurrencyMode,
+  type HardwareModelKey,
   formatShowcasePrice,
   interpolateStoryPose,
 } from '../../utils/studioShowcaseData';
 import {
   PHONE_STORY_BEATS,
-  extractPhoneBulletSpecs,
   resolvePhoneFinishVisual,
   resolvePhoneModel3dUrl,
   type ResolvedPhoneSelection,
 } from '../../utils/mobilePhoneShowcase';
+import {
+  MACBOOK_STORY_BEATS,
+  type ViewerDeviceKind,
+  extractDeviceBulletSpecs,
+  resolveMacbookFinishVisual,
+} from '../../utils/viewer3dStudioHelpers';
 import { ProductStudioCanvas } from '../three/ProductStudioCanvas';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -22,6 +28,8 @@ gsap.registerPlugin(ScrollTrigger);
 export interface ScrollStorySectionProps {
   lang: 'en' | 'ar';
   activeSelection: ResolvedPhoneSelection | null;
+  deviceKind?: ViewerDeviceKind;
+  modelKey?: HardwareModelKey;
   currencyMode: CurrencyMode;
   lbpRate: number;
   onSelectColor: (colorName: string) => void;
@@ -32,6 +40,8 @@ export interface ScrollStorySectionProps {
 export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
   lang,
   activeSelection,
+  deviceKind = 'smartphone',
+  modelKey = 'titanium-slate',
   currencyMode,
   lbpRate,
   onSelectColor,
@@ -108,32 +118,38 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
     };
   }, [prefersReducedMotion]);
 
+  const storyBeats = deviceKind === 'macbook' ? MACBOOK_STORY_BEATS : PHONE_STORY_BEATS;
+
   const effectiveProgress =
     manualBeatIndex !== null
-      ? manualBeatIndex / Math.max(1, PHONE_STORY_BEATS.length - 1)
+      ? manualBeatIndex / Math.max(1, storyBeats.length - 1)
       : scrollProgress;
 
   const interpolated = useMemo(
-    () => interpolateStoryPose(PHONE_STORY_BEATS, effectiveProgress),
-    [effectiveProgress]
+    () => interpolateStoryPose(storyBeats, effectiveProgress),
+    [storyBeats, effectiveProgress]
   );
 
-  const activeBeat = PHONE_STORY_BEATS[interpolated.chapterIndex] || PHONE_STORY_BEATS[0];
+  const activeBeat = storyBeats[interpolated.chapterIndex] || storyBeats[0];
   const activePhone = activeSelection?.phone || null;
 
-  const phoneSpecs = useMemo(() => {
+  const deviceSpecs = useMemo(() => {
     if (!activePhone) return [];
-    return extractPhoneBulletSpecs(activePhone, activeSelection?.storageLabel);
-  }, [activePhone, activeSelection?.storageLabel]);
+    return extractDeviceBulletSpecs(activePhone, deviceKind, activeSelection?.storageLabel);
+  }, [activePhone, deviceKind, activeSelection?.storageLabel]);
 
-  const cameraSpec = phoneSpecs.find((s) => s.key === 'camera')?.value;
-  const displaySpec = phoneSpecs.find((s) => s.key === 'display')?.value;
-  const batterySpec = phoneSpecs.find((s) => s.key === 'battery')?.value;
+  const cameraOrPortsSpec =
+    deviceSpecs.find((s) => s.key === 'camera')?.value ||
+    deviceSpecs.find((s) => s.key === 'ports')?.value;
+  const displaySpec = deviceSpecs.find((s) => s.key === 'display')?.value;
+  const batteryOrProcSpec =
+    deviceSpecs.find((s) => s.key === 'battery')?.value ||
+    deviceSpecs.find((s) => s.key === 'processor')?.value;
 
   const handleSelectBeat = (idx: number) => {
     ignoreScrollUntilRef.current = performance.now() + 400;
     setManualBeatIndex(idx);
-    const targetProgress = idx / Math.max(1, PHONE_STORY_BEATS.length - 1);
+    const targetProgress = idx / Math.max(1, storyBeats.length - 1);
     setScrollProgress(targetProgress);
   };
 
@@ -193,9 +209,9 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          {/* Narrative Story Beats 1, 2 & 3 (with live Camera Callouts & Configurator) */}
+          {/* Narrative Story Beats 1, 2 & 3 (with live Camera/Processor Callouts & Configurator) */}
           <div className="lg:col-span-5 space-y-4">
-            {PHONE_STORY_BEATS.map((beat, idx) => {
+            {storyBeats.map((beat, idx) => {
               const isActive = idx === interpolated.chapterIndex;
               const isBeat1 = idx === 0;
               const isBeat2 = idx === 1;
@@ -247,7 +263,13 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
                       {isBeat1 && displaySpec && (
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-300/60 dark:border-slate-700/60 text-xs">
                           <span className="font-mono uppercase text-slate-500 dark:text-slate-400">
-                            {isRtl ? 'الشاشة الأمامية' : 'OLED Display'}
+                            {deviceKind === 'macbook'
+                              ? isRtl
+                                ? 'شاشة Liquid Retina'
+                                : 'Liquid Retina Display'
+                              : isRtl
+                              ? 'الشاشة الأمامية'
+                              : 'OLED Display'}
                           </span>
                           <span className="font-semibold text-[#0F172A] dark:text-white">
                             {displaySpec}
@@ -257,23 +279,35 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
 
                       {isBeat2 && (
                         <div className="space-y-2 pt-3 border-t border-slate-300/60 dark:border-slate-700/60 text-xs">
-                          {cameraSpec && (
+                          {cameraOrPortsSpec && (
                             <div className="flex flex-col gap-0.5">
                               <span className="font-mono uppercase text-[10.5px] text-slate-500 dark:text-slate-400">
-                                {isRtl ? 'وحدة الكاميرا الخلفية' : 'Rear Camera Module'}
+                                {deviceKind === 'macbook'
+                                  ? isRtl
+                                    ? 'منافذ التوسعة I/O'
+                                    : 'Ports & I/O Connectivity'
+                                  : isRtl
+                                  ? 'وحدة الكاميرا الخلفية'
+                                  : 'Rear Camera Module'}
                               </span>
                               <span className="font-semibold text-[#0F172A] dark:text-white">
-                                {cameraSpec}
+                                {cameraOrPortsSpec}
                               </span>
                             </div>
                           )}
                           <div className="flex flex-col gap-0.5">
                             <span className="font-mono uppercase text-[10.5px] text-slate-500 dark:text-slate-400">
-                              {isRtl ? 'مادة الإطار والبطارية' : 'Frame Material & Battery'}
+                              {deviceKind === 'macbook'
+                                ? isRtl
+                                  ? 'التشطيب المعدني والمعالج'
+                                  : 'Chassis Alloy & Apple Silicon'
+                                : isRtl
+                                ? 'مادة الإطار والبطارية'
+                                : 'Frame Material & Battery'}
                             </span>
                             <span className="font-semibold text-[#0F172A] dark:text-white">
                               {isRtl ? activeFinish.materialNoteAr : activeFinish.materialNoteEn}
-                              {batterySpec ? ` · ${batterySpec}` : ''}
+                              {batteryOrProcSpec ? ` · ${batteryOrProcSpec}` : ''}
                             </span>
                           </div>
                         </div>
@@ -299,7 +333,10 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {activeSelection.colorOptions.map((opt) => {
-                                  const visual = resolvePhoneFinishVisual(opt.name, opt.hex);
+                                  const visual =
+                                    deviceKind === 'macbook'
+                                      ? resolveMacbookFinishVisual(opt.name, opt.hex)
+                                      : resolvePhoneFinishVisual(opt.name, opt.hex);
                                   const chosen =
                                     opt.name.toLowerCase() ===
                                     activeSelection.activeColorName.toLowerCase();
@@ -422,10 +459,10 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
             })}
           </div>
 
-          {/* Sticky ScrollTrigger 3D Smartphone Stage */}
+          {/* Sticky ScrollTrigger 3D Hardware Stage */}
           <div className="lg:col-span-7 lg:sticky lg:top-24 space-y-3">
             <ProductStudioCanvas
-              modelKey="titanium-slate"
+              modelKey={modelKey}
               finishPreset={activeFinish}
               targetPose={{
                 azimuth: interpolated.cameraAzimuth,
@@ -439,6 +476,7 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
                       id: activePhone.id,
                       brand: activePhone.brand,
                       title: activePhone.name,
+                      deviceKind,
                       storageLabel: activeSelection.storageLabel,
                       productImageUrl: activeSelection.activeColorImage,
                       model3dUrl: resolvePhoneModel3dUrl(activePhone),
@@ -449,7 +487,7 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
               }
               interactive
               isRtl={isRtl}
-              productLabel={activePhone?.name || 'Phone Camera & Hardware Inspection'}
+              productLabel={activePhone?.name || 'Hardware Inspection 3D Stage'}
               heightClassName="h-[340px] sm:h-[430px] lg:h-[510px]"
             />
 
@@ -463,8 +501,8 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
                   dir="ltr"
                   className="font-mono text-sm font-bold text-white tabular-nums text-left rtl:text-right"
                 >
-                  {interpolated.chapterIndex === 1 && cameraSpec
-                    ? cameraSpec
+                  {interpolated.chapterIndex === 1 && cameraOrPortsSpec
+                    ? cameraOrPortsSpec
                     : interpolated.chapterIndex === 2 && activeSelection
                     ? `${activeSelection.activeColorName} · ${activeSelection.storageLabel}`
                     : activeBeat.specValue}
@@ -472,7 +510,7 @@ export const ScrollStorySection: React.FC<ScrollStorySectionProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                {PHONE_STORY_BEATS.map((beat, idx) => (
+                {storyBeats.map((beat, idx) => (
                   <button
                     key={beat.id}
                     type="button"

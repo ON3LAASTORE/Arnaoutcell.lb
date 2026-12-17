@@ -76,6 +76,14 @@ import {
   parseProductDeepLink,
 } from '../utils/seoMetaHelpers';
 import { syncDynamicNavigationHistory } from '../utils/seoMetaManager';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
+import {
+  DEFAULT_PARALLEL_LBP_RATE,
+  LBP_RATE_PREF_STORAGE_KEY,
+  parseStoredLbpRatePref,
+  sanitizeLbpRate,
+  serializeLbpRatePref,
+} from '../utils/currencyRateHelpers';
 
 export interface CatalogFilterOptions {
   categorySlug?: string | null;
@@ -120,6 +128,7 @@ interface ShopContextType {
   updateCartQuantity: (productId: string, quantity: number, color?: string, variantId?: string) => void;
   clearCart: () => void;
   cartCount: number;
+  cartActivitySeq: number;
   cartSubtotal: number;
   promoCode: string;
   cartDiscount: number;
@@ -204,6 +213,16 @@ interface ShopContextType {
   isSwitchingTheme: boolean;
   toggleDarkMode: (source?: ThemeTransitionSource) => void;
   setDarkMode: (dark: boolean, source?: ThemeTransitionSource) => void;
+
+  // Live USD to LBP Parallel Market Rate
+  lbpRate: number;
+  liveLbpRate: number;
+  lbpRateSource: 'live' | 'fallback' | 'custom';
+  lbpRateFetchedAt: string | null;
+  isRefreshingLbpRate: boolean;
+  hasCustomLbpRate: boolean;
+  refreshLbpRate: (force?: boolean) => Promise<void>;
+  setCustomLbpRate: (rate: number | null) => void;
 }
 
 const ShopContext = createContext<ShopContextType | undefined>(undefined);
@@ -416,6 +435,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     return [];
   });
+  const [cartActivitySeq, setCartActivitySeq] = useState<number>(0);
   const [promoCode, setPromoCode] = useState<string>('');
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [wishlist, setWishlist] = useState<string[]>(() => {
@@ -457,6 +477,82 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState<boolean>(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState<boolean>(false);
+
+  // Live USD to LBP Parallel Market Rate State
+  const [liveLbpRate, setLiveLbpRate] = useState<number>(DEFAULT_PARALLEL_LBP_RATE);
+  const [lbpRateFeedSource, setLbpRateFeedSource] = useState<'live' | 'fallback'>('fallback');
+  const [lbpRateFetchedAt, setLbpRateFetchedAt] = useState<string | null>(null);
+  const [isRefreshingLbpRate, setIsRefreshingLbpRate] = useState<boolean>(false);
+  const [customLbpRate, setCustomLbpRateState] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return parseStoredLbpRatePref(window.localStorage.getItem(LBP_RATE_PREF_STORAGE_KEY)).customRate;
+    } catch {
+      return null;
+    }
+  });
+
+  const refreshLbpRate = useCallback(async (force: boolean = false) => {
+    if (typeof fetch !== 'function') return;
+    setIsRefreshingLbpRate(true);
+    try {
+      const url = resolveApiUrl(force ? '/api/rates/lbp?refresh=1' : '/api/rates/lbp');
+      const res = await fetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: getApiFetchCredentials(url),
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        rate?: unknown;
+        source?: 'live' | 'fallback';
+        fetchedAt?: string;
+      } | null;
+      if (data && typeof data.rate === 'number' && Number.isFinite(data.rate)) {
+        setLiveLbpRate(sanitizeLbpRate(data.rate));
+        setLbpRateFeedSource(data.source === 'live' ? 'live' : 'fallback');
+        if (typeof data.fetchedAt === 'string') {
+          setLbpRateFetchedAt(data.fetchedAt);
+        }
+      }
+    } catch {
+      // Keep fallback or cached rate cleanly offline
+    } finally {
+      setIsRefreshingLbpRate(false);
+    }
+  }, []);
+
+  const setCustomLbpRate = useCallback((nextRate: number | null) => {
+    const resolved = nextRate === null ? null : sanitizeLbpRate(nextRate);
+    setCustomLbpRateState(resolved);
+    if (typeof window !== 'undefined') {
+      try {
+        const existing = parseStoredLbpRatePref(
+          window.localStorage.getItem(LBP_RATE_PREF_STORAGE_KEY)
+        );
+        safeStorageSetItem(
+          window.localStorage,
+          LBP_RATE_PREF_STORAGE_KEY,
+          serializeLbpRatePref({
+            ...existing,
+            customRate: resolved,
+          })
+        );
+      } catch {
+        // Ignore storage error
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLbpRate(false);
+  }, [refreshLbpRate]);
+
+  const hasCustomLbpRate = customLbpRate !== null;
+  const lbpRate = customLbpRate !== null ? customLbpRate : liveLbpRate;
+  const lbpRateSource: 'live' | 'fallback' | 'custom' = hasCustomLbpRate
+    ? 'custom'
+    : lbpRateFeedSource;
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -885,6 +981,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         ];
       }
     });
+    setCartActivitySeq((seq) => seq + 1);
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -901,6 +998,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           )
       )
     );
+    setCartActivitySeq((seq) => seq + 1);
   };
 
   const updateCartQuantity = (productId: string, quantity: number, color?: string, variantId?: string) => {
@@ -935,11 +1033,13 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return item;
       });
     });
+    setCartActivitySeq((seq) => seq + 1);
   };
 
   const clearCart = () => {
     setCart([]);
     setPromoCode('');
+    setCartActivitySeq((seq) => seq + 1);
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -1211,6 +1311,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         updateCartQuantity,
         clearCart,
         cartCount,
+        cartActivitySeq,
         cartSubtotal,
         promoCode,
         cartDiscount,
@@ -1275,6 +1376,14 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isSwitchingTheme,
         toggleDarkMode,
         setDarkMode,
+        lbpRate,
+        liveLbpRate,
+        lbpRateSource,
+        lbpRateFetchedAt,
+        isRefreshingLbpRate,
+        hasCustomLbpRate,
+        refreshLbpRate,
+        setCustomLbpRate,
       }}
     >
       {children}

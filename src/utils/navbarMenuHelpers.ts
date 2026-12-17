@@ -6,6 +6,7 @@ export type ProductCollectionPreset = 'all' | 'new' | 'bestseller';
 export interface HamburgerMenuItem {
   id:
     | 'special-offers'
+    | '3d-viewer'
     | 'new-arrivals'
     | 'best-sellers'
     | 'brands'
@@ -16,12 +17,13 @@ export interface HamburgerMenuItem {
   label: string;
   view: string;
   filterPreset?: ProductCollectionPreset;
-  iconType?: 'flame' | 'video';
+  iconType?: 'flame' | 'video' | 'box';
   isHighlighted?: boolean;
 }
 
 export function getHamburgerMenuItems(lang: Language): HamburgerMenuItem[] {
   const t = translations[lang] || translations.en;
+  const isAr = lang === 'ar';
 
   return [
     {
@@ -29,6 +31,13 @@ export function getHamburgerMenuItems(lang: Language): HamburgerMenuItem[] {
       label: t.specialOffers,
       view: 'offers',
       iconType: 'flame',
+      isHighlighted: true,
+    },
+    {
+      id: '3d-viewer',
+      label: isAr ? 'عارض 3D التفاعلي' : '3D Model Viewer',
+      view: '3d-showcase',
+      iconType: 'box',
       isHighlighted: true,
     },
     {

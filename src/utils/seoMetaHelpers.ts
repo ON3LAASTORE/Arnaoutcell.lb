@@ -1244,12 +1244,12 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
     case '3d-showcase':
       pageTitle =
         params.lang === 'ar'
-          ? `استوديو استعراض الهواتف ثلاثي الأبعاد 3D | ${storeName}`
-          : `Interactive 3D Mobile Phones Showcase | ${storeName}`;
+          ? `عارض 3D التفاعلي للهواتف الرائدة والماك بوك | ${storeName}`
+          : `Interactive 3D Model Viewer: Flagship Smartphones & MacBooks | ${storeName}`;
       metaDescription = truncateMetaDescription(
         params.lang === 'ar'
-          ? `استكشف أحدث الهواتف الذكية بتقنية ثلاثية الأبعاد 3D في ${storeName} مع مقارنة الألوان والأسعار المباشرة بالدولار والليرة وتوصيل لجميع لبنان.`
-          : `Inspect live Mobile Phones in interactive 3D at ${storeName} — switch colors, storage capacities, and order with fast delivery across Lebanon.`
+          ? `استكشف أحدث الهواتف الذكية الرائدة وأجهزة ماك بوك بتقنية ثلاثية الأبعاد 3D في ${storeName} مع مقارنة الألوان والأسعار المباشرة بالدولار والليرة وتوصيل لجميع لبنان.`
+          : `Inspect Flagship Smartphones and MacBooks in interactive 3D at ${storeName} — switch finishes, inspect internal hardware layers, and order across Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/3d-showcase`;
       twitterLabels = defaultCatalogTwitterLabels;

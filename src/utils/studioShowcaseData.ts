@@ -11,6 +11,7 @@ export type CurrencyMode = 'USD' | 'LBP';
 
 export type HardwareModelKey =
   | 'titanium-slate'
+  | 'macbook-pro'
   | 'audio-anc'
   | 'creator-deck'
   | 'gan-smart-hub';

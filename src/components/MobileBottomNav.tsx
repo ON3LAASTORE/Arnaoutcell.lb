@@ -1,10 +1,39 @@
-import React from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useRef } from 'react';
+import { motion, useAnimationControls, useReducedMotion } from 'motion/react';
 import { Home, LayoutGrid, Flame, Heart, ShoppingBag } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import {
+  CartActivitySnapshot,
+  resolveCartBadgeSpringConfig,
+  shouldTriggerCartBadgeBounce,
+} from '../utils/cartBadgeMotionHelpers';
 
 export const MobileBottomNav: React.FC = () => {
-  const { currentView, setCurrentView, lang, cartCount, wishlist, setIsCartOpen } = useShop();
+  const { currentView, setCurrentView, lang, cartCount, cartActivitySeq, wishlist, setIsCartOpen } =
+    useShop();
+  const prefersReducedMotion = useReducedMotion();
+  const mobileCartBadgeControls = useAnimationControls();
+  const prevSnapshotRef = useRef<CartActivitySnapshot | null>(null);
+
+  useEffect(() => {
+    const nextSnapshot: CartActivitySnapshot = {
+      cartCount,
+      activitySeq: cartActivitySeq,
+    };
+    const shouldBounce = shouldTriggerCartBadgeBounce(prevSnapshotRef.current, nextSnapshot);
+    prevSnapshotRef.current = nextSnapshot;
+
+    if (!shouldBounce || cartCount <= 0) return;
+
+    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
+    if (!springConfig.enabled) return;
+
+    mobileCartBadgeControls.set(springConfig.badgeInitial);
+    void mobileCartBadgeControls.start({
+      ...springConfig.badgeTarget,
+      transition: springConfig.badgeTransition,
+    });
+  }, [cartCount, cartActivitySeq, prefersReducedMotion, mobileCartBadgeControls]);
 
   const navItems = [
     {
@@ -60,6 +89,7 @@ export const MobileBottomNav: React.FC = () => {
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = item.isActive;
+          const isCartItem = item.id === 'cart';
 
           return (
             <motion.button
@@ -80,11 +110,12 @@ export const MobileBottomNav: React.FC = () => {
                 />
 
                 {item.badge !== null && item.badge !== undefined && (
-                  <span
-                    className={`absolute -top-2.5 -right-3 rtl:-right-auto rtl:-left-3 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center shadow-xs ${item.badgeColor}`}
+                  <motion.span
+                    animate={isCartItem ? mobileCartBadgeControls : undefined}
+                    className={`absolute -top-2.5 -right-3 rtl:-right-auto rtl:-left-3 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center shadow-xs will-change-transform ${item.badgeColor}`}
                   >
                     {item.badge}
-                  </span>
+                  </motion.span>
                 )}
               </div>
 

@@ -13,12 +13,13 @@ import {
 import { db } from '../firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  classifyFirestoreError,
   isFirestoreInQuotaCooldown,
-  isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
   probeFirestoreAvailability,
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
+import { isValidFirestoreDocId } from '../utils/warrantyCheckerHelpers';
 import { LazyImage } from '../components/LazyImage';
 
 const STATUS_STEPS: { status: OrderStatus; labelEn: string; labelAr: string; descEn: string; descAr: string }[] = [
@@ -47,7 +48,7 @@ export const TrackOrderPage: React.FC = () => {
       (o) => o.id.toUpperCase() === cleanId || o.customer.phone.includes(orderQuery.trim())
     );
 
-    if (!found && !isFirestoreInQuotaCooldown()) {
+    if (!found && isValidFirestoreDocId(cleanId) && !isFirestoreInQuotaCooldown()) {
       setIsSearching(true);
       try {
         const availability = await probeFirestoreAvailability();
@@ -62,10 +63,12 @@ export const TrackOrderPage: React.FC = () => {
           }
         }
       } catch (err) {
-        if (isFirestoreQuotaExceededError(err)) {
+        const category = classifyFirestoreError(err);
+        if (category === 'quota') {
           markFirestoreQuotaExceeded();
+        } else if (category !== 'permission') {
+          console.warn('Firestore tracking query notice:', err);
         }
-        console.warn('Firestore tracking query:', err);
       } finally {
         setIsSearching(false);
       }

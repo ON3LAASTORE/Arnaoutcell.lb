@@ -32,6 +32,12 @@ export function getHeaderSubNavLinks(lang: Language): SubNavLinkItem[] {
       isAccent: true,
     },
     {
+      id: '3d-viewer',
+      label: isAr ? 'عارض 3D' : '3D Viewer',
+      view: '3d-showcase',
+      isAccent: true,
+    },
+    {
       id: 'shop',
       label: isAr ? 'المتجر' : 'Shop',
       view: 'products',

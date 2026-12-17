@@ -43,6 +43,12 @@ import {
   formatFilteredProductCountLabel,
   shouldPulseFilterCountBadge,
 } from '../utils/productFilterCountHelpers';
+import { BrandFilterChipBar } from '../components/BrandFilterChipBar';
+import {
+  buildInventoryBrandChips,
+  formatCatalogPageTitle,
+  resolveNextBrandFilterSelection,
+} from '../utils/brandFilterChipsHelpers';
 
 export const ProductsPage: React.FC = () => {
   const {
@@ -61,6 +67,7 @@ export const ProductsPage: React.FC = () => {
     setSearchQuery,
     searchFilterMode,
     setSearchFilterMode,
+    applyCatalogFilters,
     compareList,
     setIsCompareModalOpen,
   } = useShop();
@@ -165,6 +172,28 @@ export const ProductsPage: React.FC = () => {
   const resolvedCategoryTitle =
     activeCategoryLabel ||
     (activeCategory ? (lang === 'ar' ? activeCategory.nameAr : activeCategory.name) : null);
+
+  // Instant one-tap brand chips derived from published inventory (scoped to active category when chosen)
+  const brandChips = useMemo(
+    () =>
+      buildInventoryBrandChips(products, brands, {
+        categories,
+        selectedCategorySlug,
+        selectedBrandName,
+      }),
+    [products, brands, categories, selectedCategorySlug, selectedBrandName]
+  );
+
+  const handleQuickBrandChipSelect = (clickedBrandName: string | null) => {
+    const nextBrand = resolveNextBrandFilterSelection(selectedBrandName, clickedBrandName);
+    applyCatalogFilters({
+      categorySlug: selectedCategorySlug,
+      brandName: nextBrand,
+      searchQuery,
+      searchFilterMode,
+      navigate: false,
+    });
+  };
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
@@ -304,21 +333,13 @@ export const ProductsPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-6 border-b border-[#DCE5F0] dark:border-[#1E293B]">
           <div>
             <h1 className="text-2xl sm:text-4xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
-              {resolvedCategoryTitle && searchQuery.trim()
-                ? `${resolvedCategoryTitle} — "${searchQuery.trim()}"`
-                : resolvedCategoryTitle
-                ? resolvedCategoryTitle
-                : selectedBrandName && searchQuery.trim()
-                ? `${selectedBrandName} — "${searchQuery.trim()}"`
-                : selectedBrandName
-                ? `${selectedBrandName} Tech Catalog`
-                : searchQuery.trim()
-                ? activeScopeLabel
-                  ? `${activeScopeLabel}: "${searchQuery.trim()}"`
-                  : `${lang === 'ar' ? 'نتائج البحث عن:' : 'Search Results for:'} "${searchQuery.trim()}"`
-                : lang === 'ar'
-                ? 'كافة المنتجات والإلكترونيات'
-                : 'All Products & Electronics'}
+              {formatCatalogPageTitle({
+                resolvedCategoryTitle,
+                selectedBrandName,
+                searchQuery,
+                activeScopeLabel,
+                lang,
+              })}
             </h1>
             <p
               data-testid="filtered-product-count-indicator"
@@ -442,6 +463,15 @@ export const ProductsPage: React.FC = () => {
           tabs={categoryTabs}
           selectedCategorySlug={selectedCategorySlug}
           onSelectCategory={selectCategory}
+          lang={lang}
+          className="relative mb-2.5 sm:mb-3"
+        />
+
+        {/* Instant One-Tap Brand Filter Chips */}
+        <BrandFilterChipBar
+          chips={brandChips}
+          selectedBrandName={selectedBrandName}
+          onSelectBrand={handleQuickBrandChipSelect}
           lang={lang}
         />
 

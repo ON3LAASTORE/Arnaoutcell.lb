@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { motion, useAnimationControls, useReducedMotion } from 'motion/react';
 import { useShop } from '../context/ShopContext';
 import {
   Search,
@@ -16,16 +17,23 @@ import {
   Video,
   Scale,
   QrCode,
+  Box,
 } from 'lucide-react';
 import { StoreLogo } from './StoreLogo';
 import { GlobalSearch } from './GlobalSearch';
 import { QuickSearchOverlay } from './QuickSearchOverlay';
+import { HeaderCurrencyConverter } from './HeaderCurrencyConverter';
 import {
   getHeaderSubNavLinks,
   isHeaderSubNavActive,
   SubNavLinkItem,
 } from '../utils/headerSearchHelpers';
 import { getHamburgerMenuItems, HamburgerMenuItem } from '../utils/navbarMenuHelpers';
+import {
+  CartActivitySnapshot,
+  resolveCartBadgeSpringConfig,
+  shouldTriggerCartBadgeBounce,
+} from '../utils/cartBadgeMotionHelpers';
 
 export const Navbar: React.FC = () => {
   const {
@@ -33,6 +41,7 @@ export const Navbar: React.FC = () => {
     t,
     setLang,
     cartCount,
+    cartActivitySeq,
     setIsCartOpen,
     wishlist,
     currentView,
@@ -57,8 +66,81 @@ export const Navbar: React.FC = () => {
 
   const [categoriesDropdownOpen, setCategoriesDropdownOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [cartBounceSeq, setCartBounceSeq] = useState<number>(0);
+  const [isCartBouncing, setIsCartBouncing] = useState<boolean>(false);
 
   const categoriesDropdownRef = useRef<HTMLDivElement>(null);
+  const prevCartSnapshotRef = useRef<CartActivitySnapshot | null>(null);
+  const cartBounceTimerRef = useRef<number | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const cartIconControls = useAnimationControls();
+  const cartBadgeControls = useAnimationControls();
+  const cartRingControls = useAnimationControls();
+
+  // Trigger bouncing spring animation on the header cart icon + badge whenever items are added or updated
+  useEffect(() => {
+    const nextSnapshot: CartActivitySnapshot = {
+      cartCount,
+      activitySeq: cartActivitySeq,
+    };
+
+    const shouldBounce = shouldTriggerCartBadgeBounce(prevCartSnapshotRef.current, nextSnapshot);
+    prevCartSnapshotRef.current = nextSnapshot;
+
+    if (!shouldBounce) {
+      return;
+    }
+
+    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
+    setCartBounceSeq((seq) => seq + 1);
+
+    if (!springConfig.enabled) {
+      return;
+    }
+
+    setIsCartBouncing(true);
+    if (cartBounceTimerRef.current !== null) {
+      window.clearTimeout(cartBounceTimerRef.current);
+    }
+
+    cartIconControls.set(springConfig.iconInitial);
+    void cartIconControls.start({
+      ...springConfig.iconTarget,
+      transition: springConfig.iconTransition,
+    });
+
+    cartBadgeControls.set(springConfig.badgeInitial);
+    void cartBadgeControls.start({
+      ...springConfig.badgeTarget,
+      transition: springConfig.badgeTransition,
+    });
+
+    cartRingControls.set({
+      scale: springConfig.ring.initialScale,
+      opacity: springConfig.ring.initialOpacity,
+    });
+    void cartRingControls.start({
+      scale: springConfig.ring.targetScale,
+      opacity: springConfig.ring.targetOpacity,
+      transition: {
+        duration: springConfig.ring.duration,
+        ease: [0.16, 1, 0.3, 1],
+      },
+    });
+
+    cartBounceTimerRef.current = window.setTimeout(() => {
+      setIsCartBouncing(false);
+      cartBounceTimerRef.current = null;
+    }, springConfig.durationMs);
+  }, [cartCount, cartActivitySeq, prefersReducedMotion, cartIconControls, cartBadgeControls, cartRingControls]);
+
+  useEffect(() => {
+    return () => {
+      if (cartBounceTimerRef.current !== null) {
+        window.clearTimeout(cartBounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const subNavLinks = useMemo(() => getHeaderSubNavLinks(lang), [lang]);
   const mobileDrawerItems = useMemo(() => getHamburgerMenuItems(lang), [lang]);
@@ -154,12 +236,13 @@ export const Navbar: React.FC = () => {
           {/* Center: Global Search Component (Desktop & Tablet) */}
           <GlobalSearch
             variant="navbar"
-            className="hidden md:block flex-1 max-w-2xl"
+            className="hidden md:block flex-1 max-w-xl"
             onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
           />
 
-          {/* Right Side: Streamlined Actions (Quick Search + Cart + Mobile Menu Trigger) */}
+          {/* Right Side: Streamlined Actions (USD/LBP Converter + Quick Search + Cart + Mobile Menu Trigger) */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <HeaderCurrencyConverter variant="desktop" className="hidden md:block" />
             <button
               type="button"
               onClick={() => {
@@ -181,12 +264,28 @@ export const Navbar: React.FC = () => {
               className="group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-white hover:bg-white/[0.08] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2]"
             >
               <div className="relative flex items-center justify-center">
-                <ShoppingCart className="w-5 h-5 text-white group-hover:text-[#00BAF2] transition-colors" />
-                <span
-                  data-testid="header-cart-count"
-                  className="ml-2 rtl:ml-0 rtl:mr-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none"
+                <motion.span
+                  animate={cartIconControls}
+                  className="inline-flex items-center justify-center will-change-transform"
                 >
-                  {cartCount}
+                  <ShoppingCart className="w-5 h-5 text-white group-hover:text-[#00BAF2] transition-colors" />
+                </motion.span>
+                <span className="relative ml-2 rtl:ml-0 rtl:mr-2 inline-flex items-center justify-center">
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ scale: 1, opacity: 0 }}
+                    animate={cartRingControls}
+                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#00BAF2] will-change-transform"
+                  />
+                  <motion.span
+                    data-testid="header-cart-count"
+                    data-cart-bouncing={isCartBouncing ? 'true' : 'false'}
+                    data-cart-bounce-seq={cartBounceSeq}
+                    animate={cartBadgeControls}
+                    className="relative inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none will-change-transform shadow-[0_2px_8px_rgba(0,186,242,0.35)]"
+                  >
+                    {cartCount}
+                  </motion.span>
                 </span>
               </div>
             </button>
@@ -204,14 +303,16 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Global Search Bar Row */}
-        <div className="md:hidden pb-3.5">
+        {/* Mobile Global Search Bar + Compact Live USD/LBP Converter */}
+        <div className="md:hidden pb-3.5 flex items-center gap-2">
           <GlobalSearch
             isMobile={true}
             variant="navbar"
+            className="flex-1 min-w-0"
             onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
             onCloseMobileMenu={() => setMobileMenuOpen(false)}
           />
+          <HeaderCurrencyConverter variant="mobile" />
         </div>
       </div>
 
@@ -221,9 +322,9 @@ export const Navbar: React.FC = () => {
         className="hidden md:block border-t border-white/[0.08] bg-[#161A1D]"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-11 gap-6">
+          <div className="flex items-center justify-between h-11 gap-4">
             {/* Primary Horizontal Nav Links */}
-            <div className="flex items-center gap-7 min-w-0">
+            <div className="flex items-center gap-4 lg:gap-6 min-w-0">
               {subNavLinks.map((item) => {
                 const isActive = isHeaderSubNavActive(item, currentView, productCollectionPreset);
 
@@ -279,7 +380,7 @@ export const Navbar: React.FC = () => {
                               className="w-full text-left rtl:text-right px-3 py-2 rounded-lg text-[13px] font-semibold text-[#38BDF8] bg-[#007AFF]/10 hover:bg-[#007AFF]/20 transition-colors cursor-pointer flex items-center justify-between mb-1"
                             >
                               <span className="truncate">
-                                {isArabic ? 'استوديو الهواتف 3D التفاعلي' : '3D Mobile Phones Showcase'}
+                                {isArabic ? 'عارض 3D للهواتف والماك بوك' : '3D Smartphones & MacBooks'}
                               </span>
                               <span className="text-[11px] font-mono">3D →</span>
                             </button>
@@ -308,8 +409,9 @@ export const Navbar: React.FC = () => {
                   <button
                     key={item.id}
                     type="button"
+                    data-testid={`nav-sublink-${item.id}`}
                     onClick={() => handleNavigateSubLink(item)}
-                    className={`py-2 text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 relative ${
+                    className={`py-2 text-[13px] lg:text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 relative ${
                       isActive
                         ? 'text-[#00BAF2]'
                         : item.isAccent
@@ -324,7 +426,7 @@ export const Navbar: React.FC = () => {
             </div>
 
             {/* Clean Text Utility Links (No Pills) */}
-            <div className="flex items-center gap-5 shrink-0 text-[12.5px] font-medium text-[#9CA3AF]">
+            <div className="flex items-center gap-3.5 lg:gap-5 shrink-0 text-[12.5px] font-medium text-[#9CA3AF]">
               <button
                 type="button"
                 data-testid="navbar-overlay-search-btn"
@@ -436,6 +538,7 @@ export const Navbar: React.FC = () => {
                 <button
                   key={item.id}
                   type="button"
+                  data-testid={`mobile-menu-item-${item.id}`}
                   onClick={() => handleNavigateMobileItem(item)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm transition-colors cursor-pointer text-left rtl:text-right ${
                     isSpecialOffer
@@ -445,6 +548,7 @@ export const Navbar: React.FC = () => {
                 >
                   <span className="flex items-center gap-2.5">
                     {item.iconType === 'flame' && <Flame className="w-4 h-4 text-[#00BAF2] shrink-0" />}
+                    {item.iconType === 'box' && <Box className="w-4 h-4 text-[#00BAF2] shrink-0" />}
                     {item.iconType === 'video' && <Video className="w-4 h-4 text-[#00BAF2] shrink-0" />}
                     <span>{item.label}</span>
                   </span>

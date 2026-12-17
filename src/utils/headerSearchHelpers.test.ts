@@ -11,7 +11,7 @@ test('getHeaderSubNavLinks returns streamlined sub-navbar links in EN and AR', (
   const enLinks = getHeaderSubNavLinks('en');
   assert.deepEqual(
     enLinks.map((l) => l.label),
-    ['Home', 'Categories', 'Hot Deals', 'Shop', 'Brands', 'Track Order', 'Contact Us']
+    ['Home', 'Categories', 'Hot Deals', '3D Viewer', 'Shop', 'Brands', 'Track Order', 'Contact Us']
   );
 
   const arLinks = getHeaderSubNavLinks('ar');
@@ -24,10 +24,12 @@ test('isHeaderSubNavActive highlights the active sub-navbar item accurately', ()
   const home = links.find((l) => l.id === 'home')!;
   const shop = links.find((l) => l.id === 'shop')!;
   const hotDeals = links.find((l) => l.id === 'hot-deals')!;
+  const viewer3d = links.find((l) => l.id === '3d-viewer')!;
 
   assert.equal(isHeaderSubNavActive(home, 'home', 'all'), true);
   assert.equal(isHeaderSubNavActive(shop, 'products', 'all'), true);
   assert.equal(isHeaderSubNavActive(hotDeals, 'offers', 'all'), true);
+  assert.equal(isHeaderSubNavActive(viewer3d, '3d-showcase', 'all'), true);
   assert.equal(isHeaderSubNavActive(home, 'offers', 'all'), false);
 });
 

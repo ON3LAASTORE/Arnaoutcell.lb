@@ -2723,6 +2723,77 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
     res.json({ success: true, ...result, cached: false });
   });
 
+  const DEFAULT_LBP_MARKET_RATE = 89500;
+  const LBP_RATE_CACHE_TTL_MS = 10 * 60 * 1000;
+  let cachedLbpRate: {
+    rate: number;
+    source: 'live' | 'fallback';
+    provider: string;
+    fetchedAt: string;
+    checkedAt: number;
+  } | null = null;
+  let inFlightLbpRateFetch: Promise<{
+    rate: number;
+    source: 'live' | 'fallback';
+    provider: string;
+    fetchedAt: string;
+    checkedAt: number;
+  }> | null = null;
+
+  app.get('/api/rates/lbp', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+    const now = Date.now();
+
+    if (!forceRefresh && cachedLbpRate && now - cachedLbpRate.checkedAt < LBP_RATE_CACHE_TTL_MS) {
+      res.json({ success: true, ...cachedLbpRate, cached: true });
+      return;
+    }
+
+    if (!inFlightLbpRateFetch || forceRefresh) {
+      inFlightLbpRateFetch = (async () => {
+        let rate = cachedLbpRate?.rate ?? DEFAULT_LBP_MARKET_RATE;
+        let source: 'live' | 'fallback' = 'fallback';
+        let provider = 'Lebanon Parallel Market Reference';
+        const fetchedAt = new Date().toISOString();
+
+        try {
+          const fxRes = await fetch('https://open.er-api.com/v6/latest/USD', {
+            method: 'GET',
+            signal: AbortSignal.timeout(3500),
+          });
+          if (fxRes.ok) {
+            const payload = (await fxRes.json().catch(() => null)) as {
+              rates?: { LBP?: unknown };
+            } | null;
+            const liveLbp = Number(payload?.rates?.LBP);
+            if (Number.isFinite(liveLbp) && liveLbp >= 1000 && liveLbp <= 1_000_000) {
+              rate = Math.round(liveLbp);
+              source = 'live';
+              provider = 'Open Exchange Rates (USD/LBP)';
+            }
+          }
+        } catch {
+          // Graceful fallback to previous live or parallel market reference rate
+        }
+
+        const record = {
+          rate,
+          source,
+          provider,
+          fetchedAt,
+          checkedAt: Date.now(),
+        };
+        cachedLbpRate = record;
+        inFlightLbpRateFetch = null;
+        return record;
+      })();
+    }
+
+    const result = await inFlightLbpRateFetch;
+    res.json({ success: true, ...result, cached: false });
+  });
+
   app.post('/api/wishlists', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const rawId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';

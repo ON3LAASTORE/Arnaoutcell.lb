@@ -10,6 +10,7 @@ export interface PhoneSurfacePayload {
   id: string;
   brand: string;
   title: string;
+  deviceKind?: 'smartphone' | 'macbook';
   storageLabel?: string;
   productImageUrl?: string;
   finishPreset: HardwareFinishPreset;
@@ -413,6 +414,209 @@ function createOledScreenTexture(
   return tex;
 }
 
+function drawMacbookWallpaperCanvas(
+  canvas: HTMLCanvasElement,
+  opts: {
+    brand: string;
+    title: string;
+    storageLabel?: string;
+    accentHex: string;
+    bodyHex: string;
+    loadedImage?: HTMLImageElement | null;
+  }
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  // 1. Deep Liquid Retina XDR Pro Studio Backdrop
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#040916');
+  bg.addColorStop(0.45, '#0D1B36');
+  bg.addColorStop(1, '#050A14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Ambient mesh glow calibrated to MacBook finish
+  const haloLeft = ctx.createRadialGradient(w * 0.25, h * 0.35, w * 0.03, w * 0.25, h * 0.35, w * 0.52);
+  haloLeft.addColorStop(0, `${opts.accentHex}75`);
+  haloLeft.addColorStop(1, 'rgba(4, 9, 22, 0)');
+  ctx.fillStyle = haloLeft;
+  ctx.fillRect(0, 0, w, h);
+
+  const haloRight = ctx.createRadialGradient(w * 0.78, h * 0.65, w * 0.04, w * 0.78, h * 0.65, w * 0.48);
+  haloRight.addColorStop(0, `${opts.bodyHex}66`);
+  haloRight.addColorStop(1, 'rgba(4, 9, 22, 0)');
+  ctx.fillStyle = haloRight;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. macOS Top Menu Bar + Authentic Top Notch
+  ctx.fillStyle = 'rgba(2, 6, 16, 0.72)';
+  ctx.fillRect(0, 0, w, h * 0.052);
+
+  ctx.fillStyle = '#020408';
+  ctx.beginPath();
+  ctx.roundRect(w * 0.43, 0, w * 0.14, h * 0.056, [0, 0, 12, 12]);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.font = `700 ${Math.round(h * 0.024)}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.fillText('ON ALAA STUDIO PRO', w * 0.03, h * 0.034);
+  ctx.textAlign = 'right';
+  ctx.fillText('10:00  100%  5G / Wi-Fi 7', w * 0.97, h * 0.034);
+
+  // 3. Central Pro Studio Showcase Window
+  const winX = w * 0.09;
+  const winY = h * 0.12;
+  const winW = w * 0.82;
+  const winH = h * 0.71;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(9, 14, 28, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(winX, winY, winW, winH, 18);
+  ctx.fill();
+  ctx.strokeStyle = `${opts.accentHex}66`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Window traffic dots
+  const dotColors = ['#FF5F56', '#FFBD2E', '#27C93F'];
+  dotColors.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(winX + 24 + i * 18, winY + 22, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Right-side spec telemetry column + Left-side hero preview
+  const contentX = winX + 28;
+  const contentY = winY + 54;
+  const textColW = winW * 0.48;
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = opts.accentHex;
+  ctx.font = `700 ${Math.round(h * 0.028)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText((opts.brand || 'APPLE').toUpperCase(), contentX, contentY + 18);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 ${Math.round(h * 0.052)}px system-ui, -apple-system, sans-serif`;
+  const titleWords = (opts.title || 'MacBook Pro').slice(0, 34);
+  ctx.fillText(titleWords, contentX, contentY + 64, textColW);
+
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.9)';
+  ctx.font = `600 ${Math.round(h * 0.032)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(opts.storageLabel || 'Liquid Retina XDR', contentX, contentY + 108, textColW);
+
+  // Clean GPU benchmark bars inside window
+  const barBaseY = contentY + 150;
+  for (let i = 0; i < 16; i++) {
+    const bh = 22 + Math.abs(Math.sin(i * 0.58)) * 78;
+    ctx.fillStyle = i % 3 === 0 ? opts.accentHex : 'rgba(148, 163, 184, 0.55)';
+    ctx.fillRect(contentX + i * 22, barBaseY + (100 - bh), 13, bh);
+  }
+
+  // Right framed product card inside window
+  const artX = winX + winW * 0.55;
+  const artY = winY + 48;
+  const artW = winW * 0.41;
+  const artH = winH - 76;
+
+  ctx.beginPath();
+  ctx.roundRect(artX, artY, artW, artH, 14);
+  ctx.clip();
+  ctx.fillStyle = '#070B14';
+  ctx.fillRect(artX, artY, artW, artH);
+
+  if (opts.loadedImage && opts.loadedImage.naturalWidth > 0 && opts.loadedImage.naturalHeight > 0) {
+    const imgRatio = opts.loadedImage.naturalWidth / opts.loadedImage.naturalHeight;
+    const boxRatio = artW / artH;
+    let drawW = artW;
+    let drawH = artH;
+    let drawX = artX;
+    let drawY = artY;
+    if (imgRatio > boxRatio) {
+      drawW = artH * imgRatio;
+      drawX = artX - (drawW - artW) / 2;
+    } else {
+      drawH = artW / imgRatio;
+      drawY = artY - (drawH - artH) / 2;
+    }
+    ctx.drawImage(opts.loadedImage, drawX, drawY, drawW, drawH);
+  } else {
+    const grad = ctx.createRadialGradient(
+      artX + artW / 2,
+      artY + artH / 2,
+      12,
+      artX + artW / 2,
+      artY + artH / 2,
+      artW * 0.6
+    );
+    grad.addColorStop(0, `${opts.accentHex}88`);
+    grad.addColorStop(1, 'rgba(7, 11, 20, 0.2)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(artX, artY, artW, artH);
+  }
+  ctx.restore();
+
+  // 4. Crisp Minimal macOS Dock at bottom
+  const dockW = w * 0.44;
+  const dockH = h * 0.088;
+  const dockX = (w - dockW) / 2;
+  const dockY = h * 0.878;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(dockX, dockY, dockW, dockH, 16);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const dockPalette = ['#38BDF8', '#10B981', '#F59E0B', '#EC4899', '#818CF8', '#E2E8F0'];
+  const iconSize = dockH * 0.62;
+  const gap = (dockW - dockPalette.length * iconSize) / (dockPalette.length + 1);
+  dockPalette.forEach((hex, idx) => {
+    ctx.fillStyle = hex;
+    ctx.beginPath();
+    ctx.roundRect(
+      dockX + gap + idx * (iconSize + gap),
+      dockY + (dockH - iconSize) / 2,
+      iconSize,
+      iconSize,
+      8
+    );
+    ctx.fill();
+  });
+}
+
+function createMacbookScreenTexture(
+  maxAnisotropy: number,
+  opts: {
+    brand: string;
+    title: string;
+    storageLabel?: string;
+    accentHex: string;
+    bodyHex: string;
+    loadedImage?: HTMLImageElement | null;
+  }
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 640;
+  drawMacbookWallpaperCanvas(canvas, opts);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createBackGlassTexture(
   maxAnisotropy: number,
   _isSoftwareGl: boolean,
@@ -612,14 +816,24 @@ export function createStudioMaterialLibrary(
           )
         : payload.backHex || payload.finishPreset.bodyHex;
 
-    oledTex = createOledScreenTexture(maxAnisotropy, isSoftwareGl, {
-      brand: payload.brand,
-      title: payload.title,
-      storageLabel: payload.storageLabel,
-      accentHex: payload.finishPreset.accentHex,
-      bodyHex: payload.finishPreset.bodyHex,
-      loadedImage,
-    });
+    oledTex =
+      payload.deviceKind === 'macbook'
+        ? createMacbookScreenTexture(maxAnisotropy, {
+            brand: payload.brand,
+            title: payload.title,
+            storageLabel: payload.storageLabel,
+            accentHex: payload.finishPreset.accentHex,
+            bodyHex: payload.finishPreset.bodyHex,
+            loadedImage,
+          })
+        : createOledScreenTexture(maxAnisotropy, isSoftwareGl, {
+            brand: payload.brand,
+            title: payload.title,
+            storageLabel: payload.storageLabel,
+            accentHex: payload.finishPreset.accentHex,
+            bodyHex: payload.finishPreset.bodyHex,
+            loadedImage,
+          });
     oledScreen.map = oledTex;
     oledScreen.emissiveMap = oledTex;
     oledScreen.needsUpdate = true;
@@ -738,7 +952,7 @@ export function createStudioMaterialLibrary(
     updatePhoneAppearance: (payload: PhoneSurfacePayload, onTextureReady?: () => void) => {
       updateFinishColors(payload.finishPreset, payload.backHex, payload.materialFinish);
 
-      const sig = `${payload.id}|${payload.brand}|${payload.title}|${payload.storageLabel || ''}|${payload.productImageUrl || ''}|${payload.finishPreset.id}|${payload.backHex || ''}|${payload.materialFinish?.id || ''}`;
+      const sig = `${payload.id}|${payload.deviceKind || 'smartphone'}|${payload.brand}|${payload.title}|${payload.storageLabel || ''}|${payload.productImageUrl || ''}|${payload.finishPreset.id}|${payload.backHex || ''}|${payload.materialFinish?.id || ''}`;
       if (sig === lastSurfaceSignature) {
         return;
       }

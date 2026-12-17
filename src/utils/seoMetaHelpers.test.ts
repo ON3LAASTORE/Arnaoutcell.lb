@@ -324,7 +324,7 @@ test('parseDynamicNavigationLocation and buildRouteSeoMetadata resolve /policy-w
   });
   assert.equal(showcaseSeo.canonicalUrl, `${origin}/3d-showcase`);
   assert.equal(showcaseSeo.robots, 'index, follow');
-  assert.match(showcaseSeo.pageTitle, /3D Mobile Phones Showcase/i);
+  assert.match(showcaseSeo.pageTitle, /Interactive 3D Model Viewer/i);
 });
 
 test('buildRouteSeoMetadata emits custom ON ALAA STORE brand catalog OpenGraph and Twitter Card metadata', () => {

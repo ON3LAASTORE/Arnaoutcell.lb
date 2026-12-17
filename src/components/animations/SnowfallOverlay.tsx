@@ -126,7 +126,7 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
       ref={canvasRef}
       aria-hidden="true"
       data-testid="snowfall-overlay"
-      className={`pointer-events-none fixed inset-0 z-50 h-full w-full ${className}`.trim()}
+      className={`pointer-events-none fixed inset-0 z-30 h-full w-full ${className}`.trim()}
     />
   );
 };
