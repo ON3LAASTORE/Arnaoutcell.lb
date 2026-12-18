@@ -94,6 +94,10 @@ const ProductQuickViewModal = safeLazy(
   () => import('./components/ProductQuickViewModal'),
   'ProductQuickViewModal'
 );
+const SmartphoneSpinPreviewModal = safeLazy(
+  () => import('./components/SmartphoneSpinPreviewModal'),
+  'SmartphoneSpinPreviewModal'
+);
 const ProductQrScannerModal = safeLazy(
   () => import('./components/ProductQrScannerModal'),
   'ProductQrScannerModal',
@@ -117,6 +121,7 @@ const AppContent: React.FC = () => {
     isCompareModalOpen,
     isQrScannerOpen,
     quickViewProduct,
+    spinPreviewProduct,
   } = useShop();
   const dirClass = lang === 'ar' ? 'rtl' : 'ltr';
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
@@ -273,6 +278,7 @@ const AppContent: React.FC = () => {
             </ChunkErrorBoundary>
           )}
           {quickViewProduct && <ProductQuickViewModal />}
+          {spinPreviewProduct && <SmartphoneSpinPreviewModal />}
           {compareList.length > 0 && <CompareFloatingBar />}
           {isCompareModalOpen && <ProductCompareModal />}
           {(isQrScannerOpen || hasOpenedQrScanner) && (
@@ -280,7 +286,9 @@ const AppContent: React.FC = () => {
               <ProductQrScannerModal />
             </ChunkErrorBoundary>
           )}
-          {currentView !== 'product-detail' && !quickViewProduct && <FloatingWhatsAppButton />}
+          {currentView !== 'product-detail' && !quickViewProduct && !spinPreviewProduct && (
+            <FloatingWhatsAppButton />
+          )}
         </React.Suspense>
       </ChunkErrorBoundary>
     </div>

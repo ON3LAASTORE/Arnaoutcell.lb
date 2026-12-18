@@ -37,6 +37,7 @@ export const ProductDetailPage: React.FC = () => {
     addToCompare,
     removeFromCompare,
     setIsCompareModalOpen,
+    setSpinPreviewProduct,
     recordProductView,
     refreshData,
   } = useShop();
@@ -343,6 +344,7 @@ export const ProductDetailPage: React.FC = () => {
           onAddToCart={handleAddToCart}
           onDirectOrder={handleDirectOrder}
           onWhatsAppInquiry={handleWhatsAppInquiry}
+          onOpenSpinPreview={(prod) => setSpinPreviewProduct(prod)}
           onShare={handleShare}
           shareCopied={copiedShare}
           shareStatus={shareStatus}

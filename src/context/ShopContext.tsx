@@ -189,6 +189,8 @@ interface ShopContextType {
   // Modals & Active state
   quickViewProduct: Product | null;
   setQuickViewProduct: (product: Product | null) => void;
+  spinPreviewProduct: Product | null;
+  setSpinPreviewProduct: (product: Product | null) => void;
   recentlyViewedProducts: Product[];
   recordProductView: (productId: string) => void;
   removeFromRecentlyViewed: (productId: string) => void;
@@ -389,6 +391,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const setCurrentView = useCallback((view: string) => {
     setCurrentViewState(view);
     setQuickViewProductState(null);
+    setSpinPreviewProductState(null);
     setIsCartOpen(false);
     setIsCompareModalOpen(false);
     setIsQrScannerOpen(false);
@@ -450,6 +453,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   });
 
   const [quickViewProduct, setQuickViewProductState] = useState<Product | null>(null);
+  const [spinPreviewProduct, setSpinPreviewProductState] = useState<Product | null>(null);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -878,10 +882,23 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const setQuickViewProduct = (product: Product | null) => {
     setSelectedVariantId(null);
+    if (product) {
+      setSpinPreviewProductState(null);
+    }
     if (product?.id) {
       recordProductView(product.id);
     }
     setQuickViewProductState(product);
+  };
+
+  const setSpinPreviewProduct = (product: Product | null) => {
+    if (product) {
+      setQuickViewProductState(null);
+    }
+    if (product?.id) {
+      recordProductView(product.id);
+    }
+    setSpinPreviewProductState(product);
   };
 
   const recentlyViewedProducts = resolveRecentlyViewedProducts(recentlyViewedIds, products);
@@ -1364,6 +1381,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         applyCatalogFilters,
         quickViewProduct,
         setQuickViewProduct,
+        spinPreviewProduct,
+        setSpinPreviewProduct,
         recentlyViewedProducts,
         recordProductView,
         removeFromRecentlyViewed,

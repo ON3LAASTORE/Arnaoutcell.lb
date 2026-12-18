@@ -10,8 +10,10 @@ import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 export const ProductQuickViewModal: React.FC = () => {
   const {
     lang,
+    categories,
     quickViewProduct,
     setQuickViewProduct,
+    setSpinPreviewProduct,
     selectedVariantId,
     addToCart,
     viewProductDetail,
@@ -173,6 +175,7 @@ export const ProductQuickViewModal: React.FC = () => {
 
           <ProductLuxuryShowcase
             product={product}
+            categories={categories}
             initialVariantId={selectedVariantId || undefined}
             lang={lang}
             mode="modal"
@@ -199,6 +202,7 @@ export const ProductQuickViewModal: React.FC = () => {
               setQuickViewProduct(null);
               viewProductDetail(product.id, false);
             }}
+            onOpenSpinPreview={(prod) => setSpinPreviewProduct(prod)}
             onShare={handleShare}
             shareCopied={copiedLink}
             shareStatus={shareStatus}

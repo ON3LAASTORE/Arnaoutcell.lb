@@ -17,6 +17,7 @@ import {
   ImageOff,
   Box,
   Image as ImageIcon,
+  RotateCw,
 } from 'lucide-react';
 import { Category, Language, Product, ProductColorOption, ProductVariant } from '../types';
 import { LazyImage } from './LazyImage';
@@ -28,6 +29,7 @@ import {
   shouldEnableSmartphone3dToggle,
   type SmartphonePreviewMode,
 } from '../utils/smartphone3dPreviewHelpers';
+import { isEligibleForSpinPreviewModal } from '../utils/spinPreviewModalHelpers';
 
 const FlagshipPhone3dViewer = React.lazy(() => import('./three/FlagshipPhone3dViewer'));
 import {
@@ -104,6 +106,7 @@ interface ProductLuxuryShowcaseProps {
     selectedCapacity?: string;
   }) => void;
   onOpenFullPage?: () => void;
+  onOpenSpinPreview?: (product: Product) => void;
   onShare?: (context: ProductShareTriggerContext) => void;
   shareCopied?: boolean;
   shareStatus?: 'idle' | 'sharing' | 'shared' | 'copied';
@@ -124,6 +127,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
   onToggleCompare,
   onAddToCart,
   onOpenFullPage,
+  onOpenSpinPreview,
   onShare,
   shareCopied = false,
   shareStatus = 'idle',
@@ -200,6 +204,9 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     product,
     categories,
   });
+  const canShowSpinPreviewModalBtn = Boolean(
+    onOpenSpinPreview && isEligibleForSpinPreviewModal(product, categories)
+  );
   const activeMediaMode: SmartphonePreviewMode = canShowFlagship3dToggle
     ? mediaPreviewMode
     : 'photos';
@@ -613,48 +620,56 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     >
       {/* LEFT COLUMN: Dedicated 3D Toggle (Flagship Phones) + Clean Pure-White Gallery + Color Thumbnails + Disclaimer */}
       <div className="lg:col-span-6 space-y-6 bg-white dark:bg-[#0B1120]">
-        {canShowFlagship3dToggle && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="group"
-              aria-label={lang === 'ar' ? 'وضع عرض المنتج' : 'Product view mode'}
-              data-testid="pdp-media-mode-toggle"
-              className="inline-flex items-center p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700"
-            >
-              <button
-                type="button"
-                onClick={() => setMediaPreviewMode('photos')}
-                aria-pressed={activeMediaMode === 'photos'}
-                data-testid="pdp-toggle-photos-btn"
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeMediaMode === 'photos'
-                    ? 'bg-white dark:bg-[#0A0F2C] text-[#0A0F2C] dark:text-white shadow-xs border border-[#E2E8F0]/80 dark:border-slate-600'
-                    : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
-                }`}
+        {(canShowFlagship3dToggle || canShowSpinPreviewModalBtn) && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {canShowFlagship3dToggle && (
+              <div
+                role="group"
+                aria-label={lang === 'ar' ? 'وضع عرض المنتج' : 'Product view mode'}
+                data-testid="pdp-media-mode-toggle"
+                className="inline-flex items-center p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#111A2E] border border-[#E2E8F0] dark:border-slate-700"
               >
-                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'الصور' : 'Photos'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMediaPreviewMode('3d')}
-                aria-pressed={activeMediaMode === '3d'}
-                data-testid="pdp-toggle-3d-btn"
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeMediaMode === '3d'
-                    ? 'bg-[#0A0F2C] dark:bg-[#0070F3] text-white shadow-xs border border-[#0A0F2C] dark:border-[#0070F3]'
-                    : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
-                }`}
-              >
-                <Box className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'معاينة 3D تفاعلية' : 'Interactive 3D'}</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setMediaPreviewMode('photos')}
+                  aria-pressed={activeMediaMode === 'photos'}
+                  data-testid="pdp-toggle-photos-btn"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    activeMediaMode === 'photos'
+                      ? 'bg-white dark:bg-[#0A0F2C] text-[#0A0F2C] dark:text-white shadow-xs border border-[#E2E8F0]/80 dark:border-slate-600'
+                      : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'ar' ? 'الصور' : 'Photos'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaPreviewMode('3d')}
+                  aria-pressed={activeMediaMode === '3d'}
+                  data-testid="pdp-toggle-3d-btn"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    activeMediaMode === '3d'
+                      ? 'bg-[#0A0F2C] dark:bg-[#0070F3] text-white shadow-xs border border-[#0A0F2C] dark:border-[#0070F3]'
+                      : 'text-[#64748B] dark:text-slate-400 hover:text-[#0A0F2C] dark:hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Box className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'ar' ? 'معاينة 3D تفاعلية' : 'Interactive 3D'}</span>
+                </button>
+              </div>
+            )}
 
-            {activeMediaMode === '3d' && (
-              <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400">
-                {lang === 'ar' ? 'معاينة تفاعلية 360°' : '360° Interactive Model'}
-              </span>
+            {canShowSpinPreviewModalBtn && onOpenSpinPreview && (
+              <button
+                type="button"
+                data-testid="pdp-open-360-spin-modal-btn"
+                onClick={() => onOpenSpinPreview(product)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F172A] dark:bg-[#007AFF] hover:bg-[#007AFF] dark:hover:bg-[#0284C7] text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'نافذة دوران 360°' : '360° Spin Modal'}</span>
+              </button>
             )}
           </div>
         )}

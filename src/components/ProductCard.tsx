@@ -13,6 +13,7 @@ import {
   Check,
   Package,
   X,
+  RotateCw,
 } from 'lucide-react';
 import { LazyImage } from './LazyImage';
 import { ReactBitsPicture } from './animations/ReactBitsPicture';
@@ -25,6 +26,7 @@ import { resolveDefaultCartSelection } from '../utils/checkoutHelpers';
 import { NotifyMeControl } from './NotifyMeControl';
 import { buildProductImageCandidates } from '../utils/localAssetRecovery';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
+import { isEligibleForSpinPreviewModal } from '../utils/spinPreviewModalHelpers';
 
 
 interface ProductCardProps {
@@ -46,8 +48,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 }) => {
   const {
     lang,
+    categories,
     addToCart,
     setQuickViewProduct,
+    setSpinPreviewProduct,
     toggleWishlist,
     isInWishlist,
     isInCompare,
@@ -80,6 +84,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   }, []);
 
   const vm = buildProductCardViewModel(product, lang, storeSettings.whatsapp);
+  const canLaunch360Spin = isEligibleForSpinPreviewModal(product, categories) && !vm.isOutOfStock;
   const offerBannerLabel = buildOfferBannerLabel(product, showOfferDetails, lang);
   const imageCandidates = buildProductImageCandidates(
     product,
@@ -190,6 +195,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <span className="oaa-stock-corner-pill">
               {lang === 'ar' ? 'نفذت الكمية' : 'Out of Stock'}
             </span>
+          )}
+
+          {canLaunch360Spin && (
+            <button
+              type="button"
+              data-testid={`product-spin-preview-btn-${product.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSpinPreviewProduct(product);
+              }}
+              title={lang === 'ar' ? 'معاينة تفاعلية 360°' : '360° Interactive Spin Preview'}
+              aria-label={
+                lang === 'ar'
+                  ? `معاينة تفاعلية 360 درجة لـ ${vm.displayTitle}`
+                  : `360° Interactive Spin Preview for ${vm.displayTitle}`
+              }
+              className="absolute top-2.5 left-2.5 rtl:left-auto rtl:right-2.5 z-20 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#0F172A]/90 dark:bg-[#007AFF]/90 hover:bg-[#007AFF] dark:hover:bg-[#0284C7] text-white text-[10px] font-bold tracking-wide shadow-sm border border-white/15 transition-colors cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3 shrink-0" />
+              <span>360°</span>
+            </button>
           )}
 
           {/* Top-Right 30x30 Utility Action Stack */}

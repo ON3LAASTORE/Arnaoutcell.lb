@@ -67,6 +67,8 @@ export interface ProductStudioCanvasProps {
   materialFinish?: StudioMaterialFinishPreset;
   autoRotate?: boolean;
   autoRotateSpeed?: number;
+  onOrbitAzimuthChange?: (azimuthRadians: number) => void;
+  hideStageHud?: boolean;
 }
 
 let rectAreaInitialized = false;
@@ -95,6 +97,8 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   materialFinish,
   autoRotate = false,
   autoRotateSpeed = STUDIO_AUTO_ROTATE_DEFAULT_SPEED,
+  onOrbitAzimuthChange,
+  hideStageHud = false,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -130,6 +134,8 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
   const updateAutoRotateTriggerRef = useRef<(() => void) | null>(null);
   const captureFrameRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const exportUsdzRef = useRef<(() => Promise<Blob | null>) | null>(null);
+  const onOrbitAzimuthRef = useRef<((azimuthRadians: number) => void) | undefined>(onOrbitAzimuthChange);
+  onOrbitAzimuthRef.current = onOrbitAzimuthChange;
 
   useEffect(() => {
     if (!apiRef) return;
@@ -219,7 +225,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
         antialias: !glCaps.isSoftwareGl,
         alpha: true,
         powerPreference: 'high-performance',
-        preserveDrawingBuffer: false,
+        preserveDrawingBuffer: glCaps.isSoftwareGl,
       });
     } catch {
       setContextLost(true);
@@ -334,6 +340,7 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
     let softwareRenderPending = false;
     let needsFrame = false;
     let lastTime = performance.now();
+    let lastReportedDeg = -1;
 
     const scratchOrbitOffset = new THREE.Vector3();
     const yAxis = new THREE.Vector3(0, 1, 0);
@@ -570,6 +577,16 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       }
 
       const controlsMoved = controls.update();
+      if (onOrbitAzimuthRef.current) {
+        const dx = camera.position.x - controls.target.x;
+        const dz = camera.position.z - controls.target.z;
+        const liveAzimuth = Math.atan2(dx, dz);
+        const liveDeg = ((Math.round((liveAzimuth * 180) / Math.PI) % 360) + 360) % 360;
+        if (liveDeg !== lastReportedDeg) {
+          lastReportedDeg = liveDeg;
+          onOrbitAzimuthRef.current(liveAzimuth);
+        }
+      }
       renderFrame();
 
       const shouldContinue = isVisible && (active || controlsMoved || needsFrame);
@@ -721,6 +738,15 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
       userHasDragged = false;
       autoRotateAzimuthOffset = 0;
       assembly.group.rotation.set(0, 0, 0);
+      if (glCaps.isSoftwareGl) {
+        currentAzimuth = poseRef.current.azimuth;
+        currentElevation = poseRef.current.elevation;
+        currentDistance = poseRef.current.distance;
+        currentExplode = poseRef.current.explodeAmount;
+        assembly.applyExplode(currentExplode);
+        applyCameraFromPose();
+        controls.update();
+      }
       requestRender();
     };
 
@@ -993,31 +1019,35 @@ export const ProductStudioCanvas: React.FC<ProductStudioCanvasProps> = ({
         </div>
       )}
 
-      <div
-        className={`pointer-events-none absolute top-3.5 ${
-          isRtl ? 'right-3.5' : 'left-3.5'
-        } z-20 flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B1120]/90 border border-white/10 text-[11px] font-mono tracking-wide text-slate-300`}
-      >
-        <span
-          className="w-2.5 h-2.5 rounded-sm border border-white/25"
-          style={{ backgroundColor: finishPreset.bodyHex }}
-        />
-        <span>{isRtl ? finishPreset.labelAr : finishPreset.labelEn}</span>
-        {explodePct > 0 && (
-          <span className="text-[#38BDF8] tabular-nums">
-            {isRtl ? `تفكيك ${explodePct}%` : `EXPLODED ${explodePct}%`}
-          </span>
-        )}
-      </div>
+      {!hideStageHud && (
+        <>
+          <div
+            className={`pointer-events-none absolute top-3.5 ${
+              isRtl ? 'right-3.5' : 'left-3.5'
+            } z-20 flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B1120]/90 border border-white/10 text-[11px] font-mono tracking-wide text-slate-300`}
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-sm border border-white/25"
+              style={{ backgroundColor: finishPreset.bodyHex }}
+            />
+            <span>{isRtl ? finishPreset.labelAr : finishPreset.labelEn}</span>
+            {explodePct > 0 && (
+              <span className="text-[#38BDF8] tabular-nums">
+                {isRtl ? `تفكيك ${explodePct}%` : `EXPLODED ${explodePct}%`}
+              </span>
+            )}
+          </div>
 
-      {interactive && !useStaticFallback && (
-        <div
-          className={`pointer-events-none absolute top-3.5 ${
-            isRtl ? 'left-3.5' : 'right-3.5'
-          } z-20 hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0B1120]/90 border border-white/10 text-[11px] text-slate-400`}
-        >
-          <span>{isRtl ? 'اسحب لتدوير المجسم' : 'Drag to orbit 360°'}</span>
-        </div>
+          {interactive && !useStaticFallback && (
+            <div
+              className={`pointer-events-none absolute top-3.5 ${
+                isRtl ? 'left-3.5' : 'right-3.5'
+              } z-20 hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0B1120]/90 border border-white/10 text-[11px] text-slate-400`}
+            >
+              <span>{isRtl ? 'اسحب لتدوير المجسم' : 'Drag to orbit 360°'}</span>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
