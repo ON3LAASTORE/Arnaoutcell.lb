@@ -7,6 +7,7 @@ import {
   isTransientNetworkOrSocketError,
   isViteHmrWebSocketError,
   isChunkLoadError,
+  isStaleReactHookMismatchError,
   shouldTriggerChunkRecoveryReload,
   __resetChunkReloadGuardForTests,
 } from './errorHandlingHelpers';
@@ -103,6 +104,33 @@ test('shouldTriggerChunkRecoveryReload enforces cooldown window and prevents inf
     shouldTriggerChunkRecoveryReload(t0 + CHUNK_RELOAD_COOLDOWN_MS + 1, mockStorage, CHUNK_RELOAD_COOLDOWN_MS),
     true
   );
+});
+
+test('isStaleReactHookMismatchError matches duplicate React hook crashes without false positives', () => {
+  assert.equal(
+    isStaleReactHookMismatchError(
+      new TypeError("Cannot read properties of null (reading 'useState')")
+    ),
+    true
+  );
+  assert.equal(
+    isStaleReactHookMismatchError(
+      new TypeError("Cannot read properties of null (reading 'useEffect')")
+    ),
+    true
+  );
+  assert.equal(
+    isStaleReactHookMismatchError(
+      new Error('Invalid hook call. Hooks can only be called inside of the body of a function component.')
+    ),
+    true
+  );
+  assert.equal(
+    isStaleReactHookMismatchError(new TypeError("Cannot read properties of null (reading 'map')")),
+    false
+  );
+  assert.equal(isStaleReactHookMismatchError(new Error('Permission denied')), false);
+  assert.equal(isStaleReactHookMismatchError(null), false);
 });
 
 test('extractErrorMessage safely handles strings, Errors, nested objects, and null', () => {

@@ -1,5 +1,41 @@
 [
   {
+    "id": "audit-1797633471700-vvwjj3",
+    "action": "product_updated",
+    "titleEn": "Updated product: JET BLEND",
+    "titleAr": "تم تحديث المنتج: JET BLEND",
+    "category": "catalog",
+    "severity": "info",
+    "target": "JET BLEND (prod-1796129875413)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-18T22:37:51.700Z"
+  },
+  {
+    "id": "audit-1797633107280-8373ay",
+    "action": "product_updated",
+    "titleEn": "Updated product: CANNES Wireless ANC Headphone",
+    "titleAr": "تم تحديث المنتج: CANNES Wireless ANC Headphone",
+    "category": "catalog",
+    "severity": "info",
+    "target": "CANNES Wireless ANC Headphone (prod-1796131502865)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-18T22:31:47.280Z"
+  },
+  {
     "id": "audit-1797089069924-yd4a6n",
     "action": "auth_login_success",
     "titleEn": "Administrator signed in (admin)",

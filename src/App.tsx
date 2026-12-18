@@ -122,6 +122,7 @@ const AppContent: React.FC = () => {
     isQrScannerOpen,
     quickViewProduct,
     spinPreviewProduct,
+    setSpinPreviewProduct,
   } = useShop();
   const dirClass = lang === 'ar' ? 'rtl' : 'ltr';
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
@@ -278,7 +279,36 @@ const AppContent: React.FC = () => {
             </ChunkErrorBoundary>
           )}
           {quickViewProduct && <ProductQuickViewModal />}
-          {spinPreviewProduct && <SmartphoneSpinPreviewModal />}
+          {spinPreviewProduct && (
+            <ChunkErrorBoundary resetKey={spinPreviewProduct.id} label="spin-preview-modal">
+              <React.Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-label={
+                      lang === 'ar'
+                        ? 'جاري تحميل المعاينة التفاعلية 360 درجة'
+                        : 'Loading 360° interactive preview'
+                    }
+                    onClick={() => setSpinPreviewProduct(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-5 py-4 rounded-2xl bg-white dark:bg-[#0B1120] border border-[#DCE5F0] dark:border-slate-700 shadow-xl flex items-center gap-3"
+                    >
+                      <div className="w-5 h-5 rounded-full border-2 border-[#007AFF] border-t-transparent animate-spin shrink-0" />
+                      <span className="text-xs font-bold text-[#0F172A] dark:text-white">
+                        {lang === 'ar' ? 'جاري تحميل المعاينة 360°...' : 'Loading 360° preview...'}
+                      </span>
+                    </div>
+                  </div>
+                }
+              >
+                <SmartphoneSpinPreviewModal />
+              </React.Suspense>
+            </ChunkErrorBoundary>
+          )}
           {compareList.length > 0 && <CompareFloatingBar />}
           {isCompareModalOpen && <ProductCompareModal />}
           {(isQrScannerOpen || hasOpenedQrScanner) && (

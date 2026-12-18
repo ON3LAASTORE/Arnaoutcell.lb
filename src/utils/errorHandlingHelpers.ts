@@ -168,6 +168,19 @@ export function isChunkLoadError(err: unknown): boolean {
 }
 
 /**
+ * Detects the duplicate/stale React module instance crash (e.g. when a browser tab
+ * remains open across a Vite dev-server restart and mixes two ?v= optimizer hashes).
+ */
+export function isStaleReactHookMismatchError(err: unknown): boolean {
+  const msg = extractErrorMessage(err).toLowerCase();
+  if (!msg) return false;
+  return (
+    msg.includes('invalid hook call') ||
+    /cannot read properties of null \(reading 'use[a-z]+'\)/.test(msg)
+  );
+}
+
+/**
  * Guarded single-shot reload check so chunk recovery cannot loop infinitely.
  */
 export function shouldTriggerChunkRecoveryReload(

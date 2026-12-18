@@ -1,6 +1,10 @@
 import React from 'react';
 import { RefreshCw, AlertTriangle } from 'lucide-react';
 import { isChunkLoadError } from '../utils/lazyImportHelpers';
+import {
+  isStaleReactHookMismatchError,
+  shouldTriggerChunkRecoveryReload,
+} from '../utils/errorHandlingHelpers';
 
 interface ChunkErrorBoundaryProps {
   children: React.ReactNode;
@@ -44,6 +48,19 @@ export class ChunkErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    if (typeof window !== 'undefined' && isStaleReactHookMismatchError(error)) {
+      let storage: Storage | null = null;
+      try {
+        storage = window.sessionStorage;
+      } catch {
+        storage = null;
+      }
+      if (shouldTriggerChunkRecoveryReload(Date.now(), storage)) {
+        window.location.reload();
+        return;
+      }
+    }
+
     if (process.env.NODE_ENV !== 'production') {
       console.warn(
         `[ChunkErrorBoundary${this.props.label ? `:${this.props.label}` : ''}] caught error:`,
