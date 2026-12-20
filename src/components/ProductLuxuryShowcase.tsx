@@ -1368,6 +1368,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                 activeImageUrl={activeHeroImageUrl}
                 lang={lang}
                 source="product_page"
+                storeWhatsapp={whatsappNumber}
               />
             </div>
           )}

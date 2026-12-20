@@ -26,18 +26,45 @@ export default async function handler(
 ): Promise<void> {
   try {
     const appHandler = await getExpressHandler();
-    appHandler(req, res);
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const fail = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+
+      res.once('finish', done);
+      res.once('close', done);
+      res.once('error', fail);
+
+      try {
+        appHandler(req, res);
+      } catch (syncErr) {
+        fail(syncErr);
+      }
+    });
   } catch (err) {
     cachedHandlerPromise = null;
-    console.error('Vercel API route initialization failed:', err);
-    if (!res.headersSent) {
+    console.error('Vercel API route invocation failed:', err);
+    if (!res.headersSent && !res.writableEnded) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || 'SERVERLESS_INIT_FAILED')
+          : 'SERVERLESS_INIT_FAILED';
+      const detail = err instanceof Error ? err.message : 'Store server API initialization failed.';
       res.end(
         JSON.stringify({
           success: false,
-          code: 'SERVERLESS_INIT_FAILED',
-          error: err instanceof Error ? err.message : 'Store server API initialization failed.',
+          code,
+          error: detail,
         })
       );
     }

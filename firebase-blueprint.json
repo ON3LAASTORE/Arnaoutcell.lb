@@ -858,6 +858,48 @@
       },
       "required": ["id", "questionEn", "questionAr", "answerEn", "answerAr", "topic", "displayOrder", "isPublished"]
     },
+    "WhatsAppPriceDropAlert": {
+      "title": "WhatsAppPriceDropAlert",
+      "description": "Customer WhatsApp subscription requesting a sale alert when a product drops to or below their target price",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "productNameAr": { "type": "string", "maxLength": 255 },
+        "productBrand": { "type": "string", "maxLength": 64 },
+        "productSku": { "type": "string", "maxLength": 64 },
+        "variantId": { "type": "string", "maxLength": 128 },
+        "variantLabel": { "type": "string", "maxLength": 128 },
+        "productImage": { "type": "string", "maxLength": 1024 },
+        "subscribedPrice": { "type": "number" },
+        "targetPrice": { "type": "number" },
+        "discountThresholdPercent": { "type": "number" },
+        "whatsappPhone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["whatsapp"] },
+        "lang": { "type": "string", "enum": ["en", "ar"] },
+        "status": { "type": "string", "enum": ["pending", "notified"] },
+        "source": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "notifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "productId", "productName", "subscribedPrice", "whatsappPhone", "channel", "lang", "status", "source", "createdAt"]
+    },
     "PriceDropAlert": {
       "title": "PriceDropAlert",
       "description": "Customer email subscription requesting an automated alert when a product's price drops below the subscribed price",
@@ -1085,6 +1127,12 @@
         "$ref": "PriceDropAlert"
       },
       "description": "Customer price-drop email alert subscriptions for future automated price notifications"
+    },
+    "/whatsapp_price_alerts/{alertId}": {
+      "schema": {
+        "$ref": "WhatsAppPriceDropAlert"
+      },
+      "description": "Customer WhatsApp price-drop and sale alert subscriptions"
     },
     "/shared_wishlists/{shareId}": {
       "schema": {

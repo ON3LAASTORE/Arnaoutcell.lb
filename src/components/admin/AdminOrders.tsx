@@ -1,10 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
-import { getOrders, updateOrderStatus } from '../../services/storageService';
-import { Order, OrderStatus } from '../../types';
+import {
+  getOrders,
+  updateOrderStatus,
+  getSimulatedSmsLog,
+  recordSimulatedSms,
+  clearSimulatedSmsLog,
+} from '../../services/storageService';
+import { Order, OrderStatus, SimulatedSmsNotification } from '../../types';
 import { downloadSalesOrdersCsvReport } from '../../services/csvReportService';
-import { Search, Printer, X, Download, AlertCircle } from 'lucide-react';
+import { SmsSimulationModal } from './SmsSimulationModal';
+import { Search, Printer, X, Download, AlertCircle, MessageSquare } from 'lucide-react';
 
 const ALL_STATUSES: OrderStatus[] = [
   'new',
@@ -26,6 +33,11 @@ export const AdminOrders: React.FC = () => {
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
   const [statusUpdateMsg, setStatusUpdateMsg] = useState('');
   const [orderUpdateError, setOrderUpdateError] = useState('');
+  const [smsLog, setSmsLog] = useState<SimulatedSmsNotification[]>(() => getSimulatedSmsLog());
+  const [isSmsModalOpen, setIsSmsModalOpen] = useState(false);
+  const [smsModalTab, setSmsModalTab] = useState<'preview' | 'log' | 'sandbox'>('preview');
+  const [activeSmsPreview, setActiveSmsPreview] = useState<SimulatedSmsNotification | null>(null);
+  const [lastTriggeredSms, setLastTriggeredSms] = useState<SimulatedSmsNotification | null>(null);
 
   useEffect(() => {
     if (!selectedOrderForInvoice) return;
@@ -52,11 +64,25 @@ export const AdminOrders: React.FC = () => {
       return;
     }
     setOrderUpdateError('');
+    const previousOrder = orders.find((o) => o.id === orderId);
+    const prevLatestSmsId = previousOrder?.smsNotifications?.[0]?.id || null;
     const updated = updateOrderStatus(orderId, newStatus);
     if (updated) {
       reloadOrders();
-      setStatusUpdateMsg(`Order ${orderId} updated to ${newStatus}. Inventory synced.`);
-      setTimeout(() => setStatusUpdateMsg(''), 4000);
+      const nextLatestSms = updated.smsNotifications?.[0] || null;
+      if (nextLatestSms && nextLatestSms.id !== prevLatestSmsId) {
+        setSmsLog(getSimulatedSmsLog());
+        setLastTriggeredSms(nextLatestSms);
+        setStatusUpdateMsg(
+          lang === 'ar'
+            ? `تم تحديث الطلب ${orderId} إلى DELIVERED ومحاكاة إرسال SMS إلى ${nextLatestSms.recipientPhone}.`
+            : `Order ${orderId} updated to delivered. Simulated SMS sent to ${nextLatestSms.recipientPhone}.`
+        );
+      } else {
+        setLastTriggeredSms(null);
+        setStatusUpdateMsg(`Order ${orderId} updated to ${newStatus}. Inventory synced.`);
+        setTimeout(() => setStatusUpdateMsg(''), 4000);
+      }
     } else {
       setOrderUpdateError(
         lang === 'ar'
@@ -64,6 +90,15 @@ export const AdminOrders: React.FC = () => {
           : `Failed to update status for order ${orderId}. Please refresh and try again.`
       );
     }
+  };
+
+  const openSmsPreview = (
+    sms: SimulatedSmsNotification | null,
+    tab: 'preview' | 'log' | 'sandbox' = 'preview'
+  ) => {
+    setActiveSmsPreview(sms);
+    setSmsModalTab(tab);
+    setIsSmsModalOpen(true);
   };
 
   const q = search.toLowerCase();
@@ -108,6 +143,17 @@ export const AdminOrders: React.FC = () => {
           </span>
           <button
             type="button"
+            data-testid="admin-sms-log-btn"
+            onClick={() => openSmsPreview(smsLog[0] || null, smsLog.length > 0 ? 'log' : 'sandbox')}
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#F5F8FC] border border-[#DCE5F0] text-[#172033] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-[#007AFF]" />
+            <span>
+              {lang === 'ar' ? `سجل SMS (${smsLog.length})` : `SMS Sim (${smsLog.length})`}
+            </span>
+          </button>
+          <button
+            type="button"
             data-testid="orders-export-csv"
             onClick={handleExportSalesCsv}
             className="px-3.5 py-2 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm shadow-[#007AFF]/20 transition-colors cursor-pointer whitespace-nowrap"
@@ -119,16 +165,37 @@ export const AdminOrders: React.FC = () => {
       </div>
 
       {statusUpdateMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#16A34A] text-xs font-semibold flex items-center justify-between">
-          <span>{statusUpdateMsg}</span>
-          <button
-            type="button"
-            onClick={() => setStatusUpdateMsg('')}
-            aria-label="Dismiss status message"
-            className="cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        <div
+          data-testid={lastTriggeredSms ? 'sms-simulation-toast' : 'order-status-toast'}
+          className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#16A34A] text-xs font-semibold flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {lastTriggeredSms && <MessageSquare className="w-4 h-4 shrink-0" />}
+            <span>{statusUpdateMsg}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {lastTriggeredSms && (
+              <button
+                type="button"
+                data-testid="sms-toast-preview-btn"
+                onClick={() => openSmsPreview(lastTriggeredSms, 'preview')}
+                className="px-3 py-1 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'ar' ? 'معاينة SMS' : 'Preview SMS'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setStatusUpdateMsg('');
+                setLastTriggeredSms(null);
+              }}
+              aria-label="Dismiss status message"
+              className="cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -255,15 +322,36 @@ export const AdminOrders: React.FC = () => {
                   </td>
 
                   <td className="py-3 px-4 text-right rtl:text-left">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrderForInvoice(ord)}
-                      className="p-1.5 rounded-lg bg-[#F5F8FC] hover:bg-[#EAF3FF] border border-[#DCE5F0] text-[#007AFF] transition-colors cursor-pointer"
-                      title="View & Print Invoice"
-                      aria-label={`View and print invoice for order ${ord.id}`}
-                    >
-                      <Printer className="w-4 h-4" />
-                    </button>
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {(ord.smsNotifications?.length || ord.status === 'delivered') && (
+                        <button
+                          type="button"
+                          data-testid={`order-sms-preview-${ord.id}`}
+                          onClick={() =>
+                            openSmsPreview(
+                              ord.smsNotifications?.[0] ||
+                                smsLog.find((entry) => entry.orderId === ord.id) ||
+                                null,
+                              ord.smsNotifications?.[0] ? 'preview' : 'log'
+                            )
+                          }
+                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#16A34A] transition-colors cursor-pointer"
+                          title={lang === 'ar' ? 'معاينة رسالة SMS للتسليم' : 'Preview Simulated Delivery SMS'}
+                          aria-label={`Preview simulated delivery SMS for order ${ord.id}`}
+                        >
+                          <MessageSquare className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrderForInvoice(ord)}
+                        className="p-1.5 rounded-lg bg-[#F5F8FC] hover:bg-[#EAF3FF] border border-[#DCE5F0] text-[#007AFF] transition-colors cursor-pointer"
+                        title="View & Print Invoice"
+                        aria-label={`View and print invoice for order ${ord.id}`}
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -367,6 +455,28 @@ export const AdminOrders: React.FC = () => {
           </div>
         </div>
       )}
+
+      <SmsSimulationModal
+        isOpen={isSmsModalOpen}
+        onClose={() => setIsSmsModalOpen(false)}
+        lang={lang}
+        storeName={storeSettings.storeName || 'ON ALAA STORE'}
+        storeNameAr={storeSettings.storeNameAr}
+        storePhone={storeSettings.phone || '70 773 067'}
+        activeSms={activeSmsPreview}
+        smsLog={smsLog}
+        initialTab={smsModalTab}
+        onRecordSandboxSms={(entry) => {
+          const updatedLog = recordSimulatedSms(entry);
+          setSmsLog(updatedLog);
+          setActiveSmsPreview(entry);
+        }}
+        onClearLog={() => {
+          clearSimulatedSmsLog();
+          setSmsLog([]);
+          setActiveSmsPreview(null);
+        }}
+      />
     </div>
   );
 };

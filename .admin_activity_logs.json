@@ -1,5 +1,23 @@
 [
   {
+    "id": "audit-1797776514211-70ex4n",
+    "action": "product_updated",
+    "titleEn": "Updated product: Apple iPhone Duo",
+    "titleAr": "تم تحديث المنتج: Apple iPhone Duo",
+    "category": "catalog",
+    "severity": "info",
+    "target": "Apple iPhone Duo (prod-1796124279103)",
+    "details": "Modified specifications/media for Apple item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-20T14:21:54.211Z"
+  },
+  {
     "id": "audit-1797633471700-vvwjj3",
     "action": "product_updated",
     "titleEn": "Updated product: JET BLEND",

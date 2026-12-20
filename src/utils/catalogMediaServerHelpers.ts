@@ -617,12 +617,13 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
   product: T,
   mediaDir: string,
   dedupeCache: Map<string, string> = new Map()
-): { product: T; convertedCount: number } {
+): { product: T; convertedCount: number; failedCount: number } {
   if (!product || typeof product !== 'object') {
-    return { product, convertedCount: 0 };
+    return { product, convertedCount: 0, failedCount: 0 };
   }
 
   let convertedCount = 0;
+  let failedCount = 0;
   let nextProduct: T = product;
   const ensureCloned = () => {
     if (nextProduct === product) {
@@ -631,11 +632,24 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
     return nextProduct;
   };
 
+  const tryPersistInlineImage = (dataUrl: string, field: string): string | null => {
+    try {
+      return persistDataUrlToCatalogMedia(mediaDir, dataUrl, dedupeCache);
+    } catch (err) {
+      failedCount += 1;
+      console.warn(
+        `[CatalogMedia] Failed to promote inline image for ${product.id || 'unknown'} (${field}):`,
+        err instanceof Error ? err.message : String(err)
+      );
+      return null;
+    }
+  };
+
   if (Array.isArray(product.images)) {
     let imagesChanged = false;
-    const nextImages = product.images.map((item) => {
+    const nextImages = product.images.map((item, idx) => {
       if (typeof item === 'string' && item.trim().startsWith('data:image/')) {
-        const publicUrl = persistDataUrlToCatalogMedia(mediaDir, item, dedupeCache);
+        const publicUrl = tryPersistInlineImage(item, `images[${idx}]`);
         if (publicUrl) {
           convertedCount += 1;
           imagesChanged = true;
@@ -659,7 +673,7 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
     const nextMap: Record<string, unknown> = { ...colorMap };
     for (const [colorKey, rawUrl] of Object.entries(colorMap)) {
       if (typeof rawUrl === 'string' && rawUrl.trim().startsWith('data:image/')) {
-        const publicUrl = persistDataUrlToCatalogMedia(mediaDir, rawUrl, dedupeCache);
+        const publicUrl = tryPersistInlineImage(rawUrl, `colorImages.${colorKey}`);
         if (publicUrl) {
           convertedCount += 1;
           mapChanged = true;
@@ -674,7 +688,7 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
 
   if (Array.isArray(product.colors)) {
     let colorsChanged = false;
-    const nextColors = product.colors.map((entry) => {
+    const nextColors = product.colors.map((entry, idx) => {
       if (
         entry &&
         typeof entry === 'object' &&
@@ -682,10 +696,9 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
         typeof (entry as { imageUrl?: unknown }).imageUrl === 'string' &&
         (entry as { imageUrl: string }).imageUrl.trim().startsWith('data:image/')
       ) {
-        const publicUrl = persistDataUrlToCatalogMedia(
-          mediaDir,
+        const publicUrl = tryPersistInlineImage(
           (entry as { imageUrl: string }).imageUrl,
-          dedupeCache
+          `colors[${idx}].imageUrl`
         );
         if (publicUrl) {
           convertedCount += 1;
@@ -702,7 +715,7 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
 
   if (Array.isArray(product.variants)) {
     let variantsChanged = false;
-    const nextVariants = product.variants.map((variant) => {
+    const nextVariants = product.variants.map((variant, idx) => {
       if (
         variant &&
         typeof variant === 'object' &&
@@ -710,10 +723,9 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
         typeof (variant as { image?: unknown }).image === 'string' &&
         (variant as { image: string }).image.trim().startsWith('data:image/')
       ) {
-        const publicUrl = persistDataUrlToCatalogMedia(
-          mediaDir,
+        const publicUrl = tryPersistInlineImage(
           (variant as { image: string }).image,
-          dedupeCache
+          `variants[${idx}].image`
         );
         if (publicUrl) {
           convertedCount += 1;
@@ -728,7 +740,7 @@ export function promoteProductInlineMediaToDisk<T extends ProductMediaRecoveryCa
     }
   }
 
-  return { product: nextProduct, convertedCount };
+  return { product: nextProduct, convertedCount, failedCount };
 }
 
 function healCatalogMediaUrlAlias(

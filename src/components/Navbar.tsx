@@ -31,6 +31,8 @@ import {
 import { getHamburgerMenuItems, HamburgerMenuItem } from '../utils/navbarMenuHelpers';
 import {
   CartActivitySnapshot,
+  isCartCountIncrease,
+  resolveCartBadgePulseKeyframes,
   resolveCartBadgeSpringConfig,
   shouldTriggerCartBadgeBounce,
 } from '../utils/cartBadgeMotionHelpers';
@@ -68,58 +70,164 @@ export const Navbar: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [cartBounceSeq, setCartBounceSeq] = useState<number>(0);
   const [isCartBouncing, setIsCartBouncing] = useState<boolean>(false);
+  const [isCartPulsing, setIsCartPulsing] = useState<boolean>(false);
+  const [isWishlistBouncing, setIsWishlistBouncing] = useState<boolean>(false);
 
   const categoriesDropdownRef = useRef<HTMLDivElement>(null);
   const prevCartSnapshotRef = useRef<CartActivitySnapshot | null>(null);
   const cartBounceTimerRef = useRef<number | null>(null);
+  const prevWishlistCountRef = useRef<number | null>(null);
+  const wishlistBounceTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
   const cartIconControls = useAnimationControls();
   const cartBadgeControls = useAnimationControls();
   const cartRingControls = useAnimationControls();
+  const cartSecondaryRingControls = useAnimationControls();
+  const wishlistIconControls = useAnimationControls();
+  const wishlistBadgeControls = useAnimationControls();
+  const wishlistRingControls = useAnimationControls();
 
-  // Trigger bouncing spring animation on the header cart icon + badge whenever items are added or updated
+  // Trigger keyframed pulse and bounce animation on the header cart icon + badge whenever items are added or updated
   useEffect(() => {
+    const prevSnapshot = prevCartSnapshotRef.current;
     const nextSnapshot: CartActivitySnapshot = {
       cartCount,
       activitySeq: cartActivitySeq,
     };
 
-    const shouldBounce = shouldTriggerCartBadgeBounce(prevCartSnapshotRef.current, nextSnapshot);
+    const shouldBounce = shouldTriggerCartBadgeBounce(prevSnapshot, nextSnapshot);
+    const shouldDoublePulse = isCartCountIncrease(prevSnapshot, nextSnapshot);
     prevCartSnapshotRef.current = nextSnapshot;
 
     if (!shouldBounce) {
       return;
     }
 
-    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
+    const pulseConfig = resolveCartBadgePulseKeyframes(prefersReducedMotion);
     setCartBounceSeq((seq) => seq + 1);
 
-    if (!springConfig.enabled) {
+    if (!pulseConfig.enabled) {
       return;
     }
 
     setIsCartBouncing(true);
+    setIsCartPulsing(shouldDoublePulse);
     if (cartBounceTimerRef.current !== null) {
       window.clearTimeout(cartBounceTimerRef.current);
     }
 
-    cartIconControls.set(springConfig.iconInitial);
+    cartIconControls.stop();
+    cartBadgeControls.stop();
+    cartRingControls.stop();
+    cartSecondaryRingControls.stop();
+
     void cartIconControls.start({
+      y: pulseConfig.icon.y,
+      scale: pulseConfig.icon.scale,
+      rotate: pulseConfig.icon.rotate,
+      transition: {
+        duration: pulseConfig.icon.duration,
+        times: pulseConfig.icon.times,
+        ease: 'easeInOut',
+      },
+    });
+
+    void cartBadgeControls.start({
+      y: pulseConfig.badge.y,
+      scale: pulseConfig.badge.scale,
+      rotate: pulseConfig.badge.rotate,
+      transition: {
+        duration: pulseConfig.badge.duration,
+        times: pulseConfig.badge.times,
+        ease: 'easeInOut',
+      },
+    });
+
+    cartRingControls.set({
+      scale: pulseConfig.primaryRing.scale[0],
+      opacity: pulseConfig.primaryRing.opacity[0],
+    });
+    void cartRingControls.start({
+      scale: pulseConfig.primaryRing.scale,
+      opacity: pulseConfig.primaryRing.opacity,
+      transition: {
+        duration: pulseConfig.primaryRing.duration,
+        times: pulseConfig.primaryRing.times,
+        delay: pulseConfig.primaryRing.delay,
+        ease: 'easeOut',
+      },
+    });
+
+    if (shouldDoublePulse) {
+      cartSecondaryRingControls.set({
+        scale: pulseConfig.secondaryRing.scale[0],
+        opacity: pulseConfig.secondaryRing.opacity[0],
+      });
+      void cartSecondaryRingControls.start({
+        scale: pulseConfig.secondaryRing.scale,
+        opacity: pulseConfig.secondaryRing.opacity,
+        transition: {
+          duration: pulseConfig.secondaryRing.duration,
+          times: pulseConfig.secondaryRing.times,
+          delay: pulseConfig.secondaryRing.delay,
+          ease: 'easeOut',
+        },
+      });
+    } else {
+      cartSecondaryRingControls.set({ scale: 1, opacity: 0 });
+    }
+
+    cartBounceTimerRef.current = window.setTimeout(() => {
+      setIsCartBouncing(false);
+      setIsCartPulsing(false);
+      cartBounceTimerRef.current = null;
+    }, pulseConfig.durationMs);
+  }, [
+    cartCount,
+    cartActivitySeq,
+    prefersReducedMotion,
+    cartIconControls,
+    cartBadgeControls,
+    cartRingControls,
+    cartSecondaryRingControls,
+  ]);
+
+  // Trigger bouncing spring animation on the header wishlist icon + badge on live count changes
+  useEffect(() => {
+    const prevCount = prevWishlistCountRef.current;
+    prevWishlistCountRef.current = wishlist.length;
+
+    if (prevCount === null || wishlist.length === prevCount) {
+      return;
+    }
+
+    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
+    if (!springConfig.enabled) {
+      return;
+    }
+
+    setIsWishlistBouncing(true);
+    if (wishlistBounceTimerRef.current !== null) {
+      window.clearTimeout(wishlistBounceTimerRef.current);
+    }
+
+    wishlistIconControls.set(springConfig.iconInitial);
+    void wishlistIconControls.start({
       ...springConfig.iconTarget,
       transition: springConfig.iconTransition,
     });
 
-    cartBadgeControls.set(springConfig.badgeInitial);
-    void cartBadgeControls.start({
+    wishlistBadgeControls.set(springConfig.badgeInitial);
+    void wishlistBadgeControls.start({
       ...springConfig.badgeTarget,
       transition: springConfig.badgeTransition,
     });
 
-    cartRingControls.set({
+    wishlistRingControls.set({
       scale: springConfig.ring.initialScale,
       opacity: springConfig.ring.initialOpacity,
     });
-    void cartRingControls.start({
+    void wishlistRingControls.start({
       scale: springConfig.ring.targetScale,
       opacity: springConfig.ring.targetOpacity,
       transition: {
@@ -128,16 +236,19 @@ export const Navbar: React.FC = () => {
       },
     });
 
-    cartBounceTimerRef.current = window.setTimeout(() => {
-      setIsCartBouncing(false);
-      cartBounceTimerRef.current = null;
+    wishlistBounceTimerRef.current = window.setTimeout(() => {
+      setIsWishlistBouncing(false);
+      wishlistBounceTimerRef.current = null;
     }, springConfig.durationMs);
-  }, [cartCount, cartActivitySeq, prefersReducedMotion, cartIconControls, cartBadgeControls, cartRingControls]);
+  }, [wishlist.length, prefersReducedMotion, wishlistIconControls, wishlistBadgeControls, wishlistRingControls]);
 
   useEffect(() => {
     return () => {
       if (cartBounceTimerRef.current !== null) {
         window.clearTimeout(cartBounceTimerRef.current);
+      }
+      if (wishlistBounceTimerRef.current !== null) {
+        window.clearTimeout(wishlistBounceTimerRef.current);
       }
     };
   }, []);
@@ -273,16 +384,29 @@ export const Navbar: React.FC = () => {
                 <span className="relative ml-2 rtl:ml-0 rtl:mr-2 inline-flex items-center justify-center">
                   <motion.span
                     aria-hidden="true"
+                    data-testid="header-cart-pulse-ring"
                     initial={{ scale: 1, opacity: 0 }}
                     animate={cartRingControls}
-                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#00BAF2] will-change-transform"
+                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#00BAF2] shadow-[0_0_10px_rgba(0,186,242,0.55)] will-change-transform"
+                  />
+                  <motion.span
+                    aria-hidden="true"
+                    data-testid="header-cart-pulse-ring-echo"
+                    initial={{ scale: 1, opacity: 0 }}
+                    animate={cartSecondaryRingControls}
+                    className="pointer-events-none absolute inset-0 rounded-full border border-[#38BDF8] will-change-transform"
                   />
                   <motion.span
                     data-testid="header-cart-count"
                     data-cart-bouncing={isCartBouncing ? 'true' : 'false'}
+                    data-cart-pulsing={isCartPulsing ? 'true' : 'false'}
                     data-cart-bounce-seq={cartBounceSeq}
                     animate={cartBadgeControls}
-                    className="relative inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none will-change-transform shadow-[0_2px_8px_rgba(0,186,242,0.35)]"
+                    className={`relative inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none will-change-transform transition-shadow duration-300 ${
+                      isCartPulsing
+                        ? 'shadow-[0_0_0_4px_rgba(0,186,242,0.45),0_4px_18px_rgba(0,186,242,0.85)]'
+                        : 'shadow-[0_2px_8px_rgba(0,186,242,0.35)]'
+                    }`}
                   >
                     {cartCount}
                   </motion.span>
@@ -384,6 +508,20 @@ export const Navbar: React.FC = () => {
                               </span>
                               <span className="text-[11px] font-mono">3D →</span>
                             </button>
+                            <button
+                              type="button"
+                              data-testid="nav-warranty-check-link"
+                              onClick={() => {
+                                setCurrentView('warranty');
+                                setCategoriesDropdownOpen(false);
+                              }}
+                              className="w-full text-left rtl:text-right px-3 py-2 rounded-lg text-[13px] font-medium text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors cursor-pointer flex items-center justify-between mb-1"
+                            >
+                              <span className="truncate">
+                                {isArabic ? 'التحقق من الكفالة (IMEI)' : 'Warranty Check (IMEI)'}
+                              </span>
+                              <span className="text-[11px] font-mono rtl:rotate-180">→</span>
+                            </button>
                             {categories.slice(0, 10).map((cat) => (
                               <button
                                 key={cat.id}
@@ -477,17 +615,43 @@ export const Navbar: React.FC = () => {
                 type="button"
                 data-testid="navbar-wishlist-btn"
                 onClick={() => setCurrentView('wishlist')}
-                aria-label={t.wishlist}
-                title={t.wishlist}
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                aria-label={`${t.wishlist} (${wishlist.length})`}
+                title={`${t.wishlist} (${wishlist.length})`}
+                className={`group relative inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  currentView === 'wishlist' ? 'text-white' : 'hover:text-white'
+                }`}
               >
-                <Heart
-                  className={`w-3.5 h-3.5 transition-colors ${
-                    wishlist.length > 0 ? 'text-rose-400 fill-current' : ''
-                  }`}
-                />
-                <span data-testid="navbar-wishlist-count" className="tabular-nums">
-                  {wishlist.length}
+                <motion.span
+                  animate={wishlistIconControls}
+                  className="inline-flex items-center justify-center will-change-transform"
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 transition-colors ${
+                      wishlist.length > 0
+                        ? 'text-rose-400 fill-current'
+                        : 'group-hover:text-rose-300'
+                    }`}
+                  />
+                </motion.span>
+                <span className="relative inline-flex items-center justify-center">
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ scale: 1, opacity: 0 }}
+                    animate={wishlistRingControls}
+                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-rose-400 will-change-transform"
+                  />
+                  <motion.span
+                    data-testid="navbar-wishlist-count"
+                    data-wishlist-bouncing={isWishlistBouncing ? 'true' : 'false'}
+                    animate={wishlistBadgeControls}
+                    className={`relative inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold tabular-nums leading-none will-change-transform transition-colors ${
+                      wishlist.length > 0
+                        ? 'bg-rose-500 text-white shadow-[0_2px_8px_rgba(244,63,94,0.4)]'
+                        : 'bg-white/10 text-slate-300 group-hover:bg-white/20 group-hover:text-white'
+                    }`}
+                  >
+                    {wishlist.length}
+                  </motion.span>
                 </span>
               </button>
 

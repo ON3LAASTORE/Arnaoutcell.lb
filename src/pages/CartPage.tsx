@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, useAnimationControls, useReducedMotion } from 'motion/react';
 import { useShop } from '../context/ShopContext';
-import { Trash2, ShoppingBag, ArrowRight, ShieldCheck, Tag } from 'lucide-react';
+import { Trash2, ShoppingBag, ArrowRight, ShieldCheck, Tag, QrCode } from 'lucide-react';
 import { WhatsApp3DIcon } from '../components/icons/ThreeDIcons';
 import { LazyImage } from '../components/LazyImage';
+import { CouponQrScannerModal } from '../components/CouponQrScannerModal';
 import { openExternalUrl } from '../utils/navigation';
 import { resolveCartItemImage, resolveCartItemUnitPrice } from '../utils/checkoutHelpers';
+import { resolveCartDrawerScaleConfig } from '../utils/cartBadgeMotionHelpers';
 
 export const CartPage: React.FC = () => {
   const {
@@ -27,6 +30,55 @@ export const CartPage: React.FC = () => {
   const [couponInput, setCouponInput] = useState(promoCode);
   const [couponError, setCouponError] = useState('');
   const [couponSuccess, setCouponSuccess] = useState('');
+  const [isCouponScannerOpen, setIsCouponScannerOpen] = useState(false);
+  const [isCountBouncing, setIsCountBouncing] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const countBadgeControls = useAnimationControls();
+  const prevCartCountRef = useRef<number | null>(null);
+  const countBounceTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const prevCount = prevCartCountRef.current;
+    prevCartCountRef.current = cartCount;
+
+    if (prevCount === null || cartCount === prevCount || cartCount <= 0) {
+      return;
+    }
+
+    const scaleConfig = resolveCartDrawerScaleConfig(prefersReducedMotion);
+    if (!scaleConfig.enabled) {
+      return;
+    }
+
+    setIsCountBouncing(true);
+    if (countBounceTimerRef.current !== null) {
+      window.clearTimeout(countBounceTimerRef.current);
+    }
+
+    countBadgeControls.stop();
+    void countBadgeControls.start({
+      scale: scaleConfig.scale,
+      y: scaleConfig.y,
+      transition: {
+        duration: scaleConfig.duration,
+        times: scaleConfig.times,
+        ease: [0.22, 1, 0.36, 1],
+      },
+    });
+
+    countBounceTimerRef.current = window.setTimeout(() => {
+      setIsCountBouncing(false);
+      countBounceTimerRef.current = null;
+    }, scaleConfig.durationMs);
+  }, [cartCount, prefersReducedMotion, countBadgeControls]);
+
+  useEffect(() => {
+    return () => {
+      if (countBounceTimerRef.current !== null) {
+        window.clearTimeout(countBounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const applyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +90,16 @@ export const CartPage: React.FC = () => {
     } else {
       setCouponError(lang === 'ar' ? result.messageAr : result.messageEn);
     }
+  };
+
+  const handleApplyScannedCoupon = (code: string) => {
+    const result = applyPromoCode(code);
+    if (result.isValid) {
+      setCouponInput(result.normalizedCode);
+      setCouponError('');
+      setCouponSuccess(lang === 'ar' ? result.messageAr : result.messageEn);
+    }
+    return result;
   };
 
   const normalizedPromo = promoCode ? promoCode.trim().toUpperCase() : '';
@@ -70,7 +132,21 @@ export const CartPage: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-8 pb-4 border-b border-[#DCE5F0] dark:border-[#1E293B]">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#172033] dark:text-[#F8FAFC]">{t.cart} ({cartCount})</h1>
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-black text-[#172033] dark:text-[#F8FAFC]">{t.cart}</h1>
+              <motion.span
+                data-testid="cart-page-count-badge"
+                data-cart-page-bouncing={isCountBouncing ? 'true' : 'false'}
+                animate={countBadgeControls}
+                className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-full bg-[#007AFF] dark:bg-[#00BAF2] text-white dark:text-[#0B1117] text-sm font-extrabold tabular-nums leading-none will-change-transform transition-shadow duration-200 ${
+                  isCountBouncing
+                    ? 'shadow-[0_0_0_4px_rgba(0,122,255,0.28),0_4px_14px_rgba(0,122,255,0.45)] dark:shadow-[0_0_0_4px_rgba(0,186,242,0.32),0_4px_14px_rgba(0,186,242,0.55)]'
+                    : 'shadow-xs'
+                }`}
+              >
+                {cartCount}
+              </motion.span>
+            </div>
             <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
               {lang === 'ar' ? 'قم بمراجعة الأجهزة وتعديل الكميات قبل التثبيت.' : 'Review selected tech and proceed to Lebanon checkout.'}
             </p>
@@ -218,9 +294,19 @@ export const CartPage: React.FC = () => {
                 <button
                   type="submit"
                   data-testid="cart-apply-promo-btn"
-                  className="px-5 py-2.5 rounded-xl bg-white dark:bg-[#111A2E] hover:bg-[#EAF3FF] dark:hover:bg-[#1E293B] text-[#172033] dark:text-[#F8FAFC] hover:text-[#007AFF] dark:hover:text-[#38BDF8] font-bold text-xs border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-white dark:bg-[#111A2E] hover:bg-[#EAF3FF] dark:hover:bg-[#1E293B] text-[#172033] dark:text-[#F8FAFC] hover:text-[#007AFF] dark:hover:text-[#38BDF8] font-bold text-xs border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#007AFF] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {lang === 'ar' ? 'تطبيق الكود' : 'Apply Coupon'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCouponScannerOpen(true)}
+                  data-testid="cart-scan-coupon-qr-btn"
+                  aria-label={lang === 'ar' ? 'مسح كوبون الخصم بالكاميرا' : 'Scan coupon QR code'}
+                  className="px-4 py-2.5 rounded-xl bg-[#EAF3FF] dark:bg-[#172540] hover:bg-[#DCEBFF] dark:hover:bg-[#1E3A5F] text-[#007AFF] dark:text-[#38BDF8] font-bold text-xs border border-[#BAE6FD] dark:border-[#1E3A5F] hover:border-[#007AFF] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <QrCode className="w-4 h-4 shrink-0" />
+                  <span>{lang === 'ar' ? 'مسح QR' : 'Scan QR'}</span>
                 </button>
                 {promoCode && (
                   <button
@@ -318,6 +404,12 @@ export const CartPage: React.FC = () => {
           </div>
         </div>
       </div>
+      <CouponQrScannerModal
+        isOpen={isCouponScannerOpen}
+        onClose={() => setIsCouponScannerOpen(false)}
+        lang={lang}
+        onApplyCoupon={handleApplyScannedCoupon}
+      />
     </div>
   );
 };

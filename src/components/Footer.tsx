@@ -162,12 +162,12 @@ export const Footer: React.FC = () => {
               : `© 2027 ${storeSettings.storeName || 'ON ALAA STORE'}. Chouf, Lebanon. All rights reserved.`}
           </p>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">
             <button
               type="button"
               data-testid="footer-3d-showcase-btn"
               onClick={() => handleNavigate('3d-showcase')}
-              className="text-[#38BDF8] hover:text-white font-medium transition-colors cursor-pointer"
+              className="text-[#38BDF8] hover:text-white font-medium whitespace-nowrap transition-colors cursor-pointer"
             >
               {isArabic ? 'استوديو الهواتف 3D' : '3D Phones Studio'}
             </button>
@@ -176,8 +176,19 @@ export const Footer: React.FC = () => {
             </span>
             <button
               type="button"
+              data-testid="footer-warranty-check-btn"
+              onClick={() => handleNavigate('warranty')}
+              className="text-emerald-300 hover:text-white font-medium whitespace-nowrap transition-colors cursor-pointer"
+            >
+              {isArabic ? 'فحص الكفالة' : 'Warranty Check'}
+            </button>
+            <span aria-hidden="true" className="text-white/20">
+              |
+            </span>
+            <button
+              type="button"
               onClick={() => handleNavigate('track-order')}
-              className="text-[#CBD5E1] hover:text-white transition-colors cursor-pointer"
+              className="text-[#CBD5E1] hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               {t.trackOrder}
             </button>

@@ -1,4 +1,4 @@
-import { Product, Category, Brand, MarketingVideo, Order, StoreSettings, OrderStatus, Review } from '../types';
+import { Product, Category, Brand, MarketingVideo, Order, StoreSettings, OrderStatus, Review, SimulatedSmsNotification } from '../types';
 import { Testimonial } from '../utils/testimonialHelpers';
 import {
   INITIAL_CATEGORIES,
@@ -88,6 +88,14 @@ import {
 } from '../utils/checkoutHelpers';
 import { storefrontCache } from '../utils/storefrontCacheHelpers';
 import { mergeSupplementalStoredProducts } from '../utils/catalogMergeHelpers';
+import {
+  SMS_SIMULATION_LOG_KEY,
+  buildDeliverySmsSimulation,
+  parseStoredSmsNotifications,
+  shouldTriggerDeliverySms,
+  upsertSmsNotification,
+} from '../utils/smsNotificationHelpers';
+import { getApiFetchCredentials, resolveApiUrl } from '../utils/apiUrlHelpers';
 
 const memoryStorageFallback = new Map<string, string>();
 const quotaFallbackKeys = new Set<string>();
@@ -140,6 +148,7 @@ const KEYS = {
   CART: 'arnaout_cell_cart_v2',
   TESTIMONIALS: 'arnaout_cell_testimonials_v2',
   REAL_LEDGER_RESET: 'arnaout_cell_real_ledger_reset_v1',
+  SMS_SIMULATION_LOG: SMS_SIMULATION_LOG_KEY,
 };
 
 export const CATALOG_UPDATED_EVENT = 'onalaa:catalog-updated';
@@ -1257,15 +1266,55 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
     );
   }
 
+  const nowIso = new Date().toISOString();
+  let triggeredSms: SimulatedSmsNotification | null = null;
+
+  if (shouldTriggerDeliverySms(oldStatus, newStatus)) {
+    const settings = getStoreSettings();
+    triggeredSms = buildDeliverySmsSimulation(currentOrder, {
+      previousStatus: oldStatus,
+      storeName: settings.storeName,
+      storeNameAr: settings.storeNameAr,
+      storePhone: settings.phone,
+      sentAtIso: nowIso,
+    });
+    const existingOrderSms = Array.isArray(currentOrder.smsNotifications)
+      ? currentOrder.smsNotifications
+      : [];
+    currentOrder.smsNotifications = upsertSmsNotification(existingOrderSms, triggeredSms, 10);
+    recordSimulatedSms(triggeredSms);
+  }
+
   currentOrder.status = newStatus;
   currentOrder.statusHistory.push({
     status: newStatus,
-    timestamp: new Date().toISOString(),
-    note: note || `Status updated to ${newStatus}`,
+    timestamp: nowIso,
+    note:
+      note ||
+      (triggeredSms
+        ? `Status updated to delivered • Simulated SMS sent to ${triggeredSms.recipientPhone}`
+        : `Status updated to ${newStatus}`),
   });
 
   orders[index] = currentOrder;
   saveOrders(orders);
+
+  // Trigger automated Twilio SMS updates for any customers subscribed to this order on /track-order
+  if (typeof window !== 'undefined' && typeof fetch === 'function' && oldStatus !== newStatus) {
+    const smsUrl = resolveApiUrl('/api/sms/order-status/trigger');
+    void fetch(smsUrl, {
+      method: 'POST',
+      credentials: getApiFetchCredentials(smsUrl),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId,
+        status: newStatus,
+        notifySubscribedOnly: true,
+      }),
+    }).catch(() => {
+      // Non-blocking background notification dispatch
+    });
+  }
 
   // Sync to Firestore in background
   if (typeof window !== 'undefined' && !isFirestoreInQuotaCooldown()) {
@@ -1288,12 +1337,37 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
     category: 'orders',
     severity: newStatus === 'cancelled' || newStatus === 'returned' ? 'warning' : 'info',
     target: `Order ${orderId}`,
-    details: note
+    details: triggeredSms
+      ? `Customer: ${currentOrder.customer.fullName} • Simulated SMS (${triggeredSms.id}) to ${triggeredSms.recipientPhone}`
+      : note
       ? `Customer: ${currentOrder.customer.fullName} • Note: ${note}`
       : `Customer: ${currentOrder.customer.fullName} • Total: $${currentOrder.total}`,
   }).catch(() => {});
 
   return currentOrder;
+}
+
+// Simulated SMS Delivery Notifications Log
+export function getSimulatedSmsLog(): SimulatedSmsNotification[] {
+  return parseStoredSmsNotifications(getStorageItem(KEYS.SMS_SIMULATION_LOG));
+}
+
+export function recordSimulatedSms(entry: SimulatedSmsNotification): SimulatedSmsNotification[] {
+  const existing = getSimulatedSmsLog();
+  const next = upsertSmsNotification(existing, entry);
+  setStorageItem(KEYS.SMS_SIMULATION_LOG, JSON.stringify(next));
+  return next;
+}
+
+export function clearSimulatedSmsLog(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(KEYS.SMS_SIMULATION_LOG);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  memoryStorageFallback.delete(KEYS.SMS_SIMULATION_LOG);
 }
 
 // Store Settings

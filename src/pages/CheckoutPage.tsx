@@ -9,9 +9,11 @@ import {
   Lock,
   AlertCircle,
   Tag,
+  QrCode,
 } from 'lucide-react';
 import { WhatsApp3DIcon } from '../components/icons/ThreeDIcons';
 import { LazyImage } from '../components/LazyImage';
+import { CouponQrScannerModal } from '../components/CouponQrScannerModal';
 import { openExternalUrl } from '../utils/navigation';
 import {
   calculateOrderGrandTotal,
@@ -48,6 +50,7 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [promoInput, setPromoInput] = useState(promoCode);
   const [promoFeedback, setPromoFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  const [isCouponScannerOpen, setIsCouponScannerOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -75,6 +78,18 @@ export const CheckoutPage: React.FC = () => {
         msg: lang === 'ar' ? result.messageAr : result.messageEn,
       });
     }
+  };
+
+  const handleApplyScannedCheckoutCoupon = (code: string) => {
+    const result = applyPromoCode(code, deliveryFee);
+    if (result.isValid) {
+      setPromoInput(result.normalizedCode);
+      setPromoFeedback({
+        type: 'success',
+        msg: lang === 'ar' ? result.messageAr : result.messageEn,
+      });
+    }
+    return result;
   };
 
   if (cart.length === 0) {
@@ -488,9 +503,20 @@ export const CheckoutPage: React.FC = () => {
                       type="button"
                       onClick={handleApplyCheckoutPromo}
                       data-testid="checkout-apply-promo-btn"
-                      className="px-3.5 py-2 rounded-xl bg-[#F5F8FC] dark:bg-[#111A2E] hover:bg-[#EAF3FF] dark:hover:bg-[#1E293B] border border-[#DCE5F0] dark:border-[#1E293B] text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#007AFF] transition-colors cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-[#F5F8FC] dark:bg-[#111A2E] hover:bg-[#EAF3FF] dark:hover:bg-[#1E293B] border border-[#DCE5F0] dark:border-[#1E293B] text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#007AFF] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       {lang === 'ar' ? 'تطبيق' : 'Apply'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCouponScannerOpen(true)}
+                      data-testid="checkout-scan-coupon-qr-btn"
+                      aria-label={lang === 'ar' ? 'مسح كوبون الخصم بالكاميرا' : 'Scan coupon QR code'}
+                      title={lang === 'ar' ? 'مسح كوبون QR' : 'Scan Coupon QR'}
+                      className="px-2.5 py-2 rounded-xl bg-[#EAF3FF] dark:bg-[#172540] hover:bg-[#DCEBFF] dark:hover:bg-[#1E3A5F] border border-[#BAE6FD] dark:border-[#1E3A5F] hover:border-[#007AFF] text-[#007AFF] dark:text-[#38BDF8] text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
+                    >
+                      <QrCode className="w-4 h-4 shrink-0" />
+                      <span className="hidden sm:inline">{lang === 'ar' ? 'QR' : 'Scan'}</span>
                     </button>
                     {promoCode && (
                       <button
@@ -589,6 +615,12 @@ export const CheckoutPage: React.FC = () => {
           </div>
         </form>
       </div>
+      <CouponQrScannerModal
+        isOpen={isCouponScannerOpen}
+        onClose={() => setIsCouponScannerOpen(false)}
+        lang={lang}
+        onApplyCoupon={handleApplyScannedCheckoutCoupon}
+      />
     </div>
   );
 };

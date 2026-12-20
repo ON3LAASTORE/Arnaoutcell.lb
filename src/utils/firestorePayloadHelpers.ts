@@ -338,7 +338,7 @@ export function sanitizeMediaFilesForFirestore(
         typeof raw.id === 'string' && raw.id.trim()
           ? raw.id.trim().slice(0, 128)
           : `media-${cleaned.length + 1}`,
-      url: resolvedUrl.slice(0, 2048),
+      url: resolvedUrl.startsWith('data:') ? resolvedUrl : resolvedUrl.slice(0, 2048),
       storagePath,
       fileName:
         typeof raw.fileName === 'string' && raw.fileName.trim()

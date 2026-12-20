@@ -84,6 +84,10 @@ const OrderConfirmationPage = safeLazy(
 const TrackOrderPage = safeLazy(() => import('./pages/TrackOrderPage'), 'TrackOrderPage');
 const WishlistPage = safeLazy(() => import('./pages/WishlistPage'), 'WishlistPage');
 const ServicesPage = safeLazy(() => import('./pages/ServicesPage'), 'ServicesPage');
+const WarrantyVerificationPage = safeLazy(
+  () => import('./pages/WarrantyVerificationPage'),
+  'WarrantyVerificationPage'
+);
 const ContactPage = safeLazy(() => import('./pages/ContactPage'), 'ContactPage');
 const PoliciesPage = safeLazy(() => import('./pages/PoliciesPage'), 'PoliciesPage');
 const ProductCompareModal = safeLazy(
@@ -258,6 +262,7 @@ const AppContent: React.FC = () => {
                 {currentView === 'track-order' && <TrackOrderPage />}
                 {currentView === 'wishlist' && <WishlistPage />}
                 {currentView === 'services' && <ServicesPage />}
+                {currentView === 'warranty' && <WarrantyVerificationPage />}
                 {currentView === 'contact' && <ContactPage />}
                 {currentView.startsWith('policy') && <PoliciesPage initialTab={currentView} />}
               </React.Suspense>

@@ -207,6 +207,35 @@ service cloud.firestore {
       );
     }
 
+    match /whatsapp_price_alerts/{alertId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isValidId(alertId)
+        && request.resource.data.keys().hasAll(['id', 'productId', 'productName', 'subscribedPrice', 'whatsappPhone', 'channel', 'lang', 'status', 'source', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['id', 'productId', 'productName', 'productNameAr', 'productBrand', 'productSku', 'variantId', 'variantLabel', 'productImage', 'subscribedPrice', 'targetPrice', 'discountThresholdPercent', 'whatsappPhone', 'customerName', 'channel', 'lang', 'status', 'source', 'createdAt', 'notifiedAt'])
+        && request.resource.data.id == alertId
+        && request.resource.data.whatsappPhone is string
+        && request.resource.data.whatsappPhone.size() >= 6
+        && request.resource.data.whatsappPhone.size() <= 32
+        && request.resource.data.whatsappPhone.matches('^[0-9+\\s()-]{6,32}$')
+        && request.resource.data.subscribedPrice is number
+        && request.resource.data.subscribedPrice >= 0
+        && (!('targetPrice' in request.resource.data) || (request.resource.data.targetPrice is number && request.resource.data.targetPrice >= 0))
+        && request.resource.data.channel == 'whatsapp'
+        && request.resource.data.lang in ['en', 'ar']
+        && request.resource.data.status == 'pending'
+        && !('notifiedAt' in request.resource.data);
+      allow update: if isAdmin() || (
+        resource.data.status == 'pending'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.whatsappPhone == resource.data.whatsappPhone
+        && request.resource.data.channel == resource.data.channel
+        && request.resource.data.status == 'pending'
+        && !('notifiedAt' in request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['productName', 'productNameAr', 'productBrand', 'productSku', 'variantId', 'variantLabel', 'productImage', 'subscribedPrice', 'targetPrice', 'discountThresholdPercent', 'customerName', 'lang', 'source', 'createdAt'])
+      );
+    }
+
     match /shared_wishlists/{shareId} {
       allow get: if shareId.size() >= 8 && shareId.size() <= 64;
       allow list, update, delete: if isAdmin();

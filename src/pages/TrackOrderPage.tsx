@@ -9,6 +9,7 @@ import {
   Clock,
   Phone,
   AlertCircle,
+  MessageSquare,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { doc, getDoc } from 'firebase/firestore';
@@ -20,7 +21,12 @@ import {
   withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { isValidFirestoreDocId } from '../utils/warrantyCheckerHelpers';
+import {
+  buildDeliverySmsSimulation,
+  maskPhoneNumberForDisplay,
+} from '../utils/smsNotificationHelpers';
 import { LazyImage } from '../components/LazyImage';
+import { OrderSmsAlertPanel } from '../components/OrderSmsAlertPanel';
 
 const STATUS_STEPS: { status: OrderStatus; labelEn: string; labelAr: string; descEn: string; descAr: string }[] = [
   { status: 'new', labelEn: 'New Order', labelAr: 'تم استلام الطلب', descEn: 'Order placed online', descAr: 'تم تسجيل الطلب في النظام' },
@@ -84,6 +90,25 @@ export const TrackOrderPage: React.FC = () => {
   };
 
   const currentStepIdx = searchedOrder ? getStepIndex(searchedOrder.status) : 0;
+  const deliverySmsPreview = (() => {
+    if (!searchedOrder) return null;
+    if (searchedOrder.smsNotifications && searchedOrder.smsNotifications.length > 0) {
+      return searchedOrder.smsNotifications[0];
+    }
+    if (searchedOrder.status === 'delivered') {
+      const deliveredEntry = (searchedOrder.statusHistory || []).find(
+        (h) => h.status === 'delivered'
+      );
+      return buildDeliverySmsSimulation(searchedOrder, {
+        previousStatus: 'out_for_delivery',
+        storeName: storeSettings.storeName,
+        storeNameAr: storeSettings.storeNameAr,
+        storePhone: storeSettings.phone,
+        sentAtIso: deliveredEntry?.timestamp || searchedOrder.orderDate,
+      });
+    }
+    return null;
+  })();
 
   return (
     <div className="py-12 md:py-20 bg-[#FFFFFF] dark:bg-[#0A0F1D] min-h-[100dvh] w-full transition-colors duration-200">
@@ -204,6 +229,45 @@ export const TrackOrderPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* Automated Twilio SMS Order Status Alerts */}
+                <OrderSmsAlertPanel order={searchedOrder} lang={lang} />
+
+                {/* Simulated Delivery SMS Notification Card */}
+                {deliverySmsPreview && (
+                  <div
+                    data-testid="track-order-sms-card"
+                    className="p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300">
+                        <MessageSquare className="w-4 h-4 shrink-0" />
+                        <span className="text-xs sm:text-sm font-bold">
+                          {lang === 'ar'
+                            ? 'إشعار SMS عند التسليم (محاكاة)'
+                            : 'Delivery SMS Notification (Simulated)'}
+                        </span>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 tabular-nums"
+                      >
+                        {maskPhoneNumberForDisplay(deliverySmsPreview.recipientPhone)} ·{' '}
+                        {new Date(deliverySmsPreview.sentAtIso).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <div
+                      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                      className="p-3.5 rounded-xl bg-white dark:bg-[#0E1726] border border-emerald-200/80 dark:border-emerald-900/60 text-xs sm:text-sm text-[#172033] dark:text-[#F8FAFC] leading-relaxed"
+                    >
+                      {lang === 'ar' ? deliverySmsPreview.messageAr : deliverySmsPreview.messageEn}
+                    </div>
+                  </div>
+                )}
 
                 {/* Status History Logs */}
                 {searchedOrder.statusHistory && searchedOrder.statusHistory.length > 0 && (

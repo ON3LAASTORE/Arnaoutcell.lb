@@ -4,7 +4,7 @@ import { Home, LayoutGrid, Flame, Heart, ShoppingBag } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import {
   CartActivitySnapshot,
-  resolveCartBadgeSpringConfig,
+  resolveCartBadgePulseKeyframes,
   shouldTriggerCartBadgeBounce,
 } from '../utils/cartBadgeMotionHelpers';
 
@@ -25,13 +25,19 @@ export const MobileBottomNav: React.FC = () => {
 
     if (!shouldBounce || cartCount <= 0) return;
 
-    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
-    if (!springConfig.enabled) return;
+    const pulseConfig = resolveCartBadgePulseKeyframes(prefersReducedMotion);
+    if (!pulseConfig.enabled) return;
 
-    mobileCartBadgeControls.set(springConfig.badgeInitial);
+    mobileCartBadgeControls.stop();
     void mobileCartBadgeControls.start({
-      ...springConfig.badgeTarget,
-      transition: springConfig.badgeTransition,
+      scale: pulseConfig.badge.scale,
+      y: pulseConfig.badge.y,
+      rotate: pulseConfig.badge.rotate,
+      transition: {
+        duration: pulseConfig.badge.duration,
+        times: pulseConfig.badge.times,
+        ease: 'easeInOut',
+      },
     });
   }, [cartCount, cartActivitySeq, prefersReducedMotion, mobileCartBadgeControls]);
 
@@ -111,6 +117,7 @@ export const MobileBottomNav: React.FC = () => {
 
                 {item.badge !== null && item.badge !== undefined && (
                   <motion.span
+                    data-testid={isCartItem ? 'mobile-nav-cart-badge' : undefined}
                     animate={isCartItem ? mobileCartBadgeControls : undefined}
                     className={`absolute -top-2.5 -right-3 rtl:-right-auto rtl:-left-3 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center shadow-xs will-change-transform ${item.badgeColor}`}
                   >

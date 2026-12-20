@@ -32,6 +32,17 @@ import {
   buildStockNotificationDocId,
   StockNotificationRecord,
 } from './src/utils/stockNotificationHelpers';
+import { maskPhoneNumberForDisplay } from './src/utils/smsNotificationHelpers';
+import {
+  TwilioSmsDispatchRecord,
+  buildOrderStatusSmsBody,
+  buildSmsCooldownKey,
+  getTwilioPublicConfigSummary,
+  normalizePhoneToE164,
+  readTwilioConfigFromEnv,
+  sanitizeOrderIdForSms,
+  sanitizeOrderStatusForSms,
+} from './src/utils/twilioSmsHelpers';
 import {
   ActivityLogEntry,
   CreateActivityLogInput,
@@ -456,6 +467,190 @@ function saveRestockStore(state: RestockStoreState): void {
 
 const restockStore = loadRestockStore();
 
+const TWILIO_SMS_STORE_FILE = path.resolve(RUNTIME_DATA_DIR, '.twilio_sms_store.json');
+
+interface TwilioSmsSubscriptionRecord {
+  id: string;
+  orderId: string;
+  phoneE164: string;
+  phoneMasked: string;
+  lang: 'en' | 'ar';
+  active: boolean;
+  lastStatusNotified?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface TwilioSmsStoreState {
+  subscriptions: TwilioSmsSubscriptionRecord[];
+  logs: TwilioSmsDispatchRecord[];
+}
+
+function loadTwilioSmsStore(): TwilioSmsStoreState {
+  try {
+    if (fs.existsSync(TWILIO_SMS_STORE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(TWILIO_SMS_STORE_FILE, 'utf-8'));
+      if (parsed && Array.isArray(parsed.subscriptions) && Array.isArray(parsed.logs)) {
+        return parsed as TwilioSmsStoreState;
+      }
+    }
+  } catch (err) {
+    console.warn('Notice: could not read Twilio SMS store:', err);
+  }
+  return { subscriptions: [], logs: [] };
+}
+
+function saveTwilioSmsStore(state: TwilioSmsStoreState): void {
+  try {
+    fs.writeFileSync(
+      TWILIO_SMS_STORE_FILE,
+      JSON.stringify(
+        {
+          subscriptions: state.subscriptions.slice(0, 500),
+          logs: state.logs.slice(0, 250),
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+  } catch (err) {
+    console.warn('Notice: could not persist Twilio SMS store:', err);
+  }
+}
+
+const twilioSmsStore = loadTwilioSmsStore();
+const smsIpRateLimits = new Map<string, number[]>();
+const smsCooldownMap = new Map<string, number>();
+const SMS_IP_WINDOW_MS = 10 * 60 * 1000;
+const SMS_IP_MAX_REQUESTS = 15;
+const SMS_COOLDOWN_MS = 60 * 1000;
+
+function checkSmsIpRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const key = (ip || 'unknown').slice(0, 64);
+  const recent = (smsIpRateLimits.get(key) || []).filter((ts) => now - ts < SMS_IP_WINDOW_MS);
+  if (recent.length >= SMS_IP_MAX_REQUESTS) {
+    smsIpRateLimits.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  smsIpRateLimits.set(key, recent);
+  return true;
+}
+
+async function dispatchOrderStatusTwilioSms(params: {
+  orderId: string;
+  status: NonNullable<ReturnType<typeof sanitizeOrderStatusForSms>>;
+  phoneE164: string;
+  lang: 'en' | 'ar';
+  triggerSource: TwilioSmsDispatchRecord['triggerSource'];
+}): Promise<TwilioSmsDispatchRecord> {
+  const twilioConfig = readTwilioConfigFromEnv(process.env);
+  const trackingUrl = process.env.APP_URL || '';
+  const sms = buildOrderStatusSmsBody({
+    orderId: params.orderId,
+    status: params.status,
+    lang: params.lang,
+    trackingUrl,
+  });
+
+  const nowIso = new Date().toISOString();
+  const recordId = `TW-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const phoneMasked = maskPhoneNumberForDisplay(params.phoneE164);
+
+  let record: TwilioSmsDispatchRecord = {
+    id: recordId,
+    orderId: params.orderId,
+    status: params.status,
+    recipientPhoneMasked: phoneMasked,
+    lang: params.lang,
+    body: sms.body,
+    charCount: sms.charCount,
+    segmentCount: sms.segmentCount,
+    encoding: sms.encoding,
+    deliveryMode: twilioConfig.configured ? 'twilio_live' : 'twilio_preview',
+    dispatchStatus: twilioConfig.configured ? 'queued' : 'preview_logged',
+    triggerSource: params.triggerSource,
+    createdAt: nowIso,
+  };
+
+  if (twilioConfig.configured) {
+    try {
+      const formBody = new URLSearchParams();
+      formBody.set('To', params.phoneE164);
+      formBody.set('Body', sms.body);
+      if (twilioConfig.messagingServiceSid) {
+        formBody.set('MessagingServiceSid', twilioConfig.messagingServiceSid);
+      } else {
+        formBody.set('From', twilioConfig.fromNumber);
+      }
+
+      const authHeader = Buffer.from(
+        `${twilioConfig.accountSid}:${twilioConfig.authToken}`,
+        'utf-8'
+      ).toString('base64');
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      try {
+        const twilioResp = await fetch(
+          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
+            twilioConfig.accountSid
+          )}/Messages.json`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${authHeader}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: formBody.toString(),
+            signal: controller.signal,
+          }
+        );
+
+        const data = (await twilioResp.json().catch(() => ({}))) as {
+          sid?: string;
+          status?: string;
+          message?: string;
+        };
+
+        if (twilioResp.ok && data.sid) {
+          record = {
+            ...record,
+            twilioMessageSid: data.sid,
+            dispatchStatus: data.status === 'sent' ? 'sent' : 'queued',
+          };
+        } else {
+          record = {
+            ...record,
+            dispatchStatus: 'failed',
+            errorMessage:
+              typeof data.message === 'string'
+                ? data.message.slice(0, 180)
+                : `Twilio responded with HTTP ${twilioResp.status}`,
+          };
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch (err) {
+      record = {
+        ...record,
+        dispatchStatus: 'failed',
+        errorMessage:
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Twilio API request timed out.'
+            : 'Unable to reach Twilio SMS API.',
+      };
+    }
+  }
+
+  twilioSmsStore.logs.unshift(record);
+  saveTwilioSmsStore(twilioSmsStore);
+  return record;
+}
+
 const CATALOG_PRODUCTS_FILE = path.resolve(RUNTIME_DATA_DIR, '.catalog_products.json');
 const CATALOG_MEDIA_DIR = path.resolve(RUNTIME_DATA_DIR, '.catalog_media');
 const BUNDLED_CATALOG_MEDIA_DIR = path.resolve(__dirname, '.catalog_media');
@@ -495,8 +690,13 @@ function loadCatalogStore(): CatalogStoreState {
   return { records: [], deletedIds: [] };
 }
 
-function saveCatalogStore(state: CatalogStoreState): boolean {
+function saveCatalogStoreWithDetails(state: CatalogStoreState): {
+  ok: boolean;
+  code?: string;
+  error?: string;
+} {
   try {
+    fs.mkdirSync(path.dirname(CATALOG_PRODUCTS_FILE), { recursive: true });
     fs.writeFileSync(
       CATALOG_PRODUCTS_FILE,
       JSON.stringify(
@@ -509,28 +709,47 @@ function saveCatalogStore(state: CatalogStoreState): boolean {
       ),
       'utf-8'
     );
-    return true;
+    return { ok: true };
   } catch (err) {
-    console.error('Failed to persist catalog products store:', err);
-    return false;
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : undefined;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Failed to persist catalog products store:', {
+      filePath: CATALOG_PRODUCTS_FILE,
+      isEphemeralFs: IS_EPHEMERAL_RUNTIME_FS,
+      code,
+      message,
+      error: err,
+    });
+    return { ok: false, code, error: message };
   }
 }
 
+function saveCatalogStore(state: CatalogStoreState): boolean {
+  return saveCatalogStoreWithDetails(state).ok;
+}
+
 const catalogStore: CatalogStoreState = loadCatalogStore();
-const initialInlineRecovery = recoverCatalogStoreInlineMedia(catalogStore, CATALOG_MEDIA_DIR);
-const diskMediaRecovery = reconcileCatalogStoreWithDiskMedia(catalogStore, CATALOG_MEDIA_DIR);
-if (initialInlineRecovery.recoveredCount > 0 || diskMediaRecovery.changed) {
-  saveCatalogStore(catalogStore);
-  if (initialInlineRecovery.recoveredCount > 0) {
-    console.info(
-      `Recovered ${initialInlineRecovery.recoveredCount} inline product image(s) to .catalog_media for: ${initialInlineRecovery.updatedProductIds.join(', ')}`
-    );
+try {
+  const initialInlineRecovery = recoverCatalogStoreInlineMedia(catalogStore, CATALOG_MEDIA_DIR);
+  const diskMediaRecovery = reconcileCatalogStoreWithDiskMedia(catalogStore, CATALOG_MEDIA_DIR);
+  if (initialInlineRecovery.recoveredCount > 0 || diskMediaRecovery.changed) {
+    saveCatalogStore(catalogStore);
+    if (initialInlineRecovery.recoveredCount > 0) {
+      console.info(
+        `Recovered ${initialInlineRecovery.recoveredCount} inline product image(s) to .catalog_media for: ${initialInlineRecovery.updatedProductIds.join(', ')}`
+      );
+    }
+    if (diskMediaRecovery.changed) {
+      console.info(
+        `Reconciled disk catalog media (.catalog_media): added=[${diskMediaRecovery.addedIds.join(', ')}], repaired=[${diskMediaRecovery.repairedIds.join(', ')}]`
+      );
+    }
   }
-  if (diskMediaRecovery.changed) {
-    console.info(
-      `Reconciled disk catalog media (.catalog_media): added=[${diskMediaRecovery.addedIds.join(', ')}], repaired=[${diskMediaRecovery.repairedIds.join(', ')}]`
-    );
-  }
+} catch (recoveryErr) {
+  console.error('Notice: initial catalog media recovery skipped:', recoveryErr);
 }
 
 const SHARED_WISHLISTS_FILE = path.resolve(RUNTIME_DATA_DIR, '.shared_wishlists.json');
@@ -1735,6 +1954,275 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
     } catch {
       res.status(500).json({ success: false, dispatchedCount: 0, emails: [], error: 'Failed to dispatch restock alerts.' });
     }
+  });
+
+  // =========================================================================
+  // 0C. TWILIO ORDER-STATUS SMS NOTIFICATION ROUTES
+  // =========================================================================
+  app.get('/api/sms/twilio/status', (_req: Request, res: Response) => {
+    const summary = getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env));
+    res.json({ success: true, ...summary });
+  });
+
+  app.get('/api/sms/order-status/public-state/:orderId', (req: Request, res: Response) => {
+    const orderId = sanitizeOrderIdForSms(req.params.orderId);
+    if (!orderId) {
+      res.status(400).json({ success: false, error: 'Invalid order ID format.' });
+      return;
+    }
+
+    const activeSubs = twilioSmsStore.subscriptions
+      .filter((s) => s.orderId === orderId && s.active)
+      .map((s) => ({
+        id: s.id,
+        orderId: s.orderId,
+        phoneMasked: s.phoneMasked,
+        lang: s.lang,
+        active: s.active,
+        lastStatusNotified: s.lastStatusNotified,
+        updatedAt: s.updatedAt,
+      }));
+
+    const logs = twilioSmsStore.logs.filter((l) => l.orderId === orderId).slice(0, 10);
+    const config = getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env));
+
+    res.json({
+      success: true,
+      orderId,
+      twilio: config,
+      subscriptions: activeSubs,
+      logs,
+    });
+  });
+
+  app.post('/api/sms/order-status/subscribe', async (req: Request, res: Response) => {
+    if (!checkSmsIpRateLimit(req.ip || '')) {
+      res.status(429).json({
+        success: false,
+        error: 'Too many SMS alert requests. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const orderId = sanitizeOrderIdForSms(body?.orderId);
+    const phoneE164 = normalizePhoneToE164(body?.phone);
+    const currentStatus = sanitizeOrderStatusForSms(body?.currentStatus) || 'new';
+    const lang: 'en' | 'ar' = body?.lang === 'ar' ? 'ar' : 'en';
+
+    if (!orderId) {
+      res.status(400).json({ success: false, error: 'Please provide a valid Order ID.' });
+      return;
+    }
+    if (!phoneE164) {
+      res.status(400).json({
+        success: false,
+        error: 'Please enter a valid Lebanese or international mobile number.',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const subId = `sub-${orderId}-${phoneE164.replace(/\D/g, '')}`;
+    const phoneMasked = maskPhoneNumberForDisplay(phoneE164);
+
+    const record: TwilioSmsSubscriptionRecord = {
+      id: subId,
+      orderId,
+      phoneE164,
+      phoneMasked,
+      lang,
+      active: true,
+      lastStatusNotified: currentStatus,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const existingIdx = twilioSmsStore.subscriptions.findIndex((s) => s.id === subId);
+    if (existingIdx >= 0) {
+      record.createdAt = twilioSmsStore.subscriptions[existingIdx].createdAt;
+      twilioSmsStore.subscriptions[existingIdx] = record;
+    } else {
+      twilioSmsStore.subscriptions.unshift(record);
+    }
+    saveTwilioSmsStore(twilioSmsStore);
+
+    const cooldownKey = buildSmsCooldownKey(orderId, currentStatus, phoneE164);
+    const lastSentAt = smsCooldownMap.get(cooldownKey) || 0;
+    let dispatch: TwilioSmsDispatchRecord | null = null;
+
+    if (Date.now() - lastSentAt >= SMS_COOLDOWN_MS) {
+      smsCooldownMap.set(cooldownKey, Date.now());
+      dispatch = await dispatchOrderStatusTwilioSms({
+        orderId,
+        status: currentStatus,
+        phoneE164,
+        lang,
+        triggerSource: 'subscribe',
+      });
+    }
+
+    const config = getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env));
+    res.json({
+      success: true,
+      twilio: config,
+      subscription: {
+        id: record.id,
+        orderId: record.orderId,
+        phoneMasked: record.phoneMasked,
+        lang: record.lang,
+        active: record.active,
+        lastStatusNotified: record.lastStatusNotified,
+        updatedAt: record.updatedAt,
+      },
+      dispatch,
+      cooldownSkipped: dispatch === null,
+    });
+  });
+
+  app.post('/api/sms/order-status/unsubscribe', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const orderId = sanitizeOrderIdForSms(body?.orderId);
+    const subId = typeof body?.subscriptionId === 'string' ? body.subscriptionId.trim() : '';
+
+    if (!orderId) {
+      res.status(400).json({ success: false, error: 'Valid orderId is required.' });
+      return;
+    }
+
+    let updated = 0;
+    twilioSmsStore.subscriptions = twilioSmsStore.subscriptions.map((s) => {
+      if (s.orderId === orderId && s.active && (!subId || s.id === subId)) {
+        updated += 1;
+        return { ...s, active: false, updatedAt: new Date().toISOString() };
+      }
+      return s;
+    });
+
+    if (updated > 0) {
+      saveTwilioSmsStore(twilioSmsStore);
+    }
+
+    res.json({ success: true, removedCount: updated });
+  });
+
+  app.post('/api/sms/order-status/trigger', async (req: Request, res: Response) => {
+    if (!checkSmsIpRateLimit(req.ip || '')) {
+      res.status(429).json({
+        success: false,
+        error: 'Too many SMS triggers. Please wait a moment before trying again.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const orderId = sanitizeOrderIdForSms(body?.orderId);
+    const status = sanitizeOrderStatusForSms(body?.status);
+    const lang: 'en' | 'ar' = body?.lang === 'ar' ? 'ar' : 'en';
+    const explicitPhone = normalizePhoneToE164(body?.phone);
+
+    if (!orderId || !status) {
+      res.status(400).json({
+        success: false,
+        error: 'Valid orderId and order status are required.',
+      });
+      return;
+    }
+
+    // Use explicit validated phone if provided, otherwise notify active subscribers for this order
+    const targetSubscriptions = explicitPhone
+      ? [
+          {
+            id: `direct-${orderId}`,
+            orderId,
+            phoneE164: explicitPhone,
+            lang,
+          },
+        ]
+      : twilioSmsStore.subscriptions
+          .filter((s) => s.orderId === orderId && s.active)
+          .map((s) => ({
+            id: s.id,
+            orderId: s.orderId,
+            phoneE164: s.phoneE164,
+            lang: body?.lang === 'ar' || body?.lang === 'en' ? lang : s.lang,
+          }));
+
+    if (targetSubscriptions.length === 0) {
+      if (body?.notifySubscribedOnly === true) {
+        res.json({
+          success: true,
+          twilio: getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env)),
+          dispatched: [],
+          skippedNoSubscribers: true,
+        });
+        return;
+      }
+      res.status(400).json({
+        success: false,
+        error: 'No active SMS recipient found. Subscribe a phone number first.',
+      });
+      return;
+    }
+
+    const dispatched: TwilioSmsDispatchRecord[] = [];
+    let skippedCooldown = 0;
+
+    for (const target of targetSubscriptions.slice(0, 5)) {
+      const cooldownKey = buildSmsCooldownKey(orderId, status, target.phoneE164);
+      const lastSentAt = smsCooldownMap.get(cooldownKey) || 0;
+      if (Date.now() - lastSentAt < SMS_COOLDOWN_MS) {
+        skippedCooldown += 1;
+        continue;
+      }
+      smsCooldownMap.set(cooldownKey, Date.now());
+      const rec = await dispatchOrderStatusTwilioSms({
+        orderId,
+        status,
+        phoneE164: target.phoneE164,
+        lang: target.lang,
+        triggerSource: 'manual_trigger',
+      });
+      dispatched.push(rec);
+
+      const subIdx = twilioSmsStore.subscriptions.findIndex((s) => s.id === target.id);
+      if (subIdx >= 0) {
+        twilioSmsStore.subscriptions[subIdx] = {
+          ...twilioSmsStore.subscriptions[subIdx],
+          lastStatusNotified: status,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    if (dispatched.length > 0) {
+      saveTwilioSmsStore(twilioSmsStore);
+    }
+
+    if (dispatched.length === 0 && skippedCooldown > 0) {
+      res.status(429).json({
+        success: false,
+        cooldownActive: true,
+        error: 'An SMS for this status was just sent. Please wait 60 seconds before sending again.',
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      twilio: getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env)),
+      dispatched,
+      skippedCooldown,
+    });
+  });
+
+  app.get('/api/sms/order-status/logs', requireAdminAuth, (_req: Request, res: Response) => {
+    res.json({
+      success: true,
+      twilio: getTwilioPublicConfigSummary(readTwilioConfigFromEnv(process.env)),
+      subscriptionCount: twilioSmsStore.subscriptions.filter((s) => s.active).length,
+      logs: twilioSmsStore.logs.slice(0, 100),
+    });
   });
 
   // =========================================================================
@@ -3249,170 +3737,240 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
   });
 
   const handleSaveCatalogProduct = (req: Request, res: Response) => {
-    const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
-    if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
-      res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions to modify catalog products.',
+    let rawParamId = '';
+    try {
+      const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
+      if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
+        res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          error: 'Insufficient permissions to modify catalog products.',
+        });
+        return;
+      }
+
+      const bodyProduct = req.body?.product as Record<string, unknown> | undefined;
+      if (!bodyProduct || typeof bodyProduct !== 'object' || Array.isArray(bodyProduct)) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_PRODUCT_PAYLOAD',
+          error: 'Product payload is required.',
+        });
+        return;
+      }
+
+      const toSafeString = (val: unknown, fallback = ''): string => {
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+        return fallback;
+      };
+      const toSafeNumberInput = (val: unknown, fallback: number): number | string => {
+        if (typeof val === 'number' || typeof val === 'string') return val;
+        return fallback;
+      };
+
+      rawParamId =
+        typeof req.params.id === 'string' && req.params.id.trim()
+          ? req.params.id.trim()
+          : typeof req.body?.id === 'string' && req.body.id.trim()
+          ? req.body.id.trim()
+          : typeof bodyProduct.id === 'string'
+          ? bodyProduct.id.trim()
+          : '';
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawParamId)) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_PRODUCT_ID',
+          error: 'Invalid product ID format. Use letters, numbers, hyphens, or underscores.',
+        });
+        return;
+      }
+
+      const validation = validateAdminProductForm({
+        name: toSafeString(bodyProduct.name),
+        nameAr: typeof bodyProduct.nameAr === 'string' ? bodyProduct.nameAr : undefined,
+        brand: toSafeString(bodyProduct.brand),
+        category: toSafeString(bodyProduct.category),
+        subcategory: typeof bodyProduct.subcategory === 'string' ? bodyProduct.subcategory : undefined,
+        sku: toSafeString(bodyProduct.sku, rawParamId),
+        barcode: typeof bodyProduct.barcode === 'string' ? bodyProduct.barcode : undefined,
+        price: toSafeNumberInput(bodyProduct.price, 0),
+        originalPrice: toSafeNumberInput(bodyProduct.originalPrice ?? bodyProduct.price, 0),
+        stock: toSafeNumberInput(bodyProduct.stock, 0),
+        lowStockThreshold: toSafeNumberInput(bodyProduct.lowStockThreshold, 3),
+        warrantyMonths: toSafeNumberInput(bodyProduct.warrantyMonths, 12),
+        images: Array.isArray(bodyProduct.images) ? (bodyProduct.images as string[]) : undefined,
+        videoUrl: typeof bodyProduct.videoUrl === 'string' ? bodyProduct.videoUrl : undefined,
+        description:
+          typeof bodyProduct.description === 'string' && bodyProduct.description.trim()
+            ? bodyProduct.description
+            : DEFAULT_DESCRIPTION_EN,
+        descriptionAr:
+          typeof bodyProduct.descriptionAr === 'string' && bodyProduct.descriptionAr.trim()
+            ? bodyProduct.descriptionAr
+            : DEFAULT_DESCRIPTION_AR,
       });
-      return;
-    }
 
-    const bodyProduct = req.body?.product as Partial<Product> | undefined;
-    if (!bodyProduct || typeof bodyProduct !== 'object') {
-      res.status(400).json({
-        success: false,
-        error: 'Product payload is required.',
+      if (!validation.valid) {
+        res.status(400).json({
+          success: false,
+          code: 'VALIDATION_FAILED',
+          error: validation.errors[0] || 'Invalid product fields.',
+          errors: validation.errors,
+        });
+        return;
+      }
+
+      const n = validation.normalized;
+      const safeColorImages =
+        bodyProduct.colorImages &&
+        typeof bodyProduct.colorImages === 'object' &&
+        !Array.isArray(bodyProduct.colorImages)
+          ? (bodyProduct.colorImages as Record<string, string>)
+          : {};
+
+      const sanitizedProduct: Product = {
+        id: sanitizeProductId(rawParamId),
+        name: n.name,
+        nameAr: n.nameAr,
+        brand: n.brand,
+        category: n.category,
+        subcategory: n.subcategory,
+        sku: n.sku,
+        barcode: n.barcode,
+        price: n.price,
+        originalPrice: n.originalPrice,
+        discountPercentage: n.discountPercentage,
+        stock: n.stock,
+        lowStockThreshold: n.lowStockThreshold,
+        images: n.images,
+        ...(Array.isArray(bodyProduct.mediaFiles)
+          ? { mediaFiles: (bodyProduct.mediaFiles as Product['mediaFiles'])?.slice(0, 50) }
+          : {}),
+        ...(Array.isArray(bodyProduct.attachments)
+          ? { attachments: (bodyProduct.attachments as Product['attachments'])?.slice(0, 20) }
+          : {}),
+        ...(n.videoUrl ? { videoUrl: n.videoUrl } : {}),
+        description: n.description,
+        descriptionAr: n.descriptionAr,
+        specifications: Array.isArray(bodyProduct.specifications)
+          ? (bodyProduct.specifications as Product['specifications'])?.slice(0, 60) || []
+          : [],
+        colors: Array.isArray(bodyProduct.colors)
+          ? (bodyProduct.colors as Product['colors'])?.slice(0, 30) || []
+          : [],
+        colorImages: safeColorImages,
+        variants: Array.isArray(bodyProduct.variants)
+          ? (bodyProduct.variants as Product['variants'])?.slice(0, 50) || []
+          : [],
+        rating:
+          typeof bodyProduct.rating === 'number' && Number.isFinite(bodyProduct.rating)
+            ? bodyProduct.rating
+            : 5.0,
+        reviewCount:
+          typeof bodyProduct.reviewCount === 'number' && Number.isFinite(bodyProduct.reviewCount)
+            ? Math.max(0, Math.round(bodyProduct.reviewCount))
+            : 0,
+        soldCount:
+          typeof bodyProduct.soldCount === 'number' && Number.isFinite(bodyProduct.soldCount)
+            ? Math.max(0, Math.round(bodyProduct.soldCount))
+            : 0,
+        ...(Array.isArray(bodyProduct.reviews)
+          ? { reviews: (bodyProduct.reviews as Product['reviews'])?.slice(0, 50) }
+          : {}),
+        isSpecialOffer: Boolean(bodyProduct.isSpecialOffer),
+        ...(typeof bodyProduct.offerExpiresAt === 'string' && bodyProduct.offerExpiresAt.trim()
+          ? { offerExpiresAt: bodyProduct.offerExpiresAt.trim() }
+          : {}),
+        isFeatured: Boolean(bodyProduct.isFeatured),
+        isNewArrival: Boolean(bodyProduct.isNewArrival),
+        isBestSeller: Boolean(bodyProduct.isBestSeller),
+        isPublished: bodyProduct.isPublished !== false,
+        warrantyMonths: n.warrantyMonths,
+        ...(typeof bodyProduct.warrantyTerms === 'string' && bodyProduct.warrantyTerms.trim()
+          ? { warrantyTerms: bodyProduct.warrantyTerms.trim() }
+          : {}),
+        createdAt:
+          typeof bodyProduct.createdAt === 'string' && bodyProduct.createdAt.trim()
+            ? bodyProduct.createdAt.trim()
+            : new Date().toISOString(),
+      };
+
+      let promotedProduct = sanitizedProduct;
+      try {
+        promotedProduct = promoteProductInlineMediaToDisk(
+          sanitizedProduct,
+          CATALOG_MEDIA_DIR
+        ).product;
+      } catch (mediaErr) {
+        console.error('[CatalogSave] Failed to promote inline media to disk:', {
+          productId: sanitizedProduct.id,
+          mediaDir: CATALOG_MEDIA_DIR,
+          error: mediaErr,
+        });
+      }
+
+      const syncedToFirestore = Boolean(req.body?.syncedToFirestore);
+      const nextRecord: CatalogOverlayRecord = {
+        product: promotedProduct,
+        updatedAtMs: Date.now(),
+        syncedToFirestore,
+      };
+
+      const idx = catalogStore.records.findIndex((r) => r.product.id === sanitizedProduct.id);
+      if (idx >= 0) {
+        catalogStore.records[idx] = nextRecord;
+      } else {
+        catalogStore.records.unshift(nextRecord);
+      }
+      catalogStore.deletedIds = catalogStore.deletedIds.filter((id) => id !== sanitizedProduct.id);
+
+      const writeResult = saveCatalogStoreWithDetails(catalogStore);
+      if (!writeResult.ok) {
+        if (syncedToFirestore && IS_EPHEMERAL_RUNTIME_FS) {
+          res.status(200).json({
+            success: true,
+            record: nextRecord,
+            persistence: 'firestore_only',
+            warning: `Server ephemeral mirror skipped (${writeResult.code || 'WRITE_FAILED'}). Product is persisted in Firestore.`,
+          });
+          return;
+        }
+        const reason = writeResult.code ? ` (${writeResult.code})` : '';
+        res.status(500).json({
+          success: false,
+          code: writeResult.code || 'CATALOG_DISK_WRITE_FAILED',
+          error: `Failed to write catalog product to server storage${reason}: ${writeResult.error || 'Unknown filesystem error.'}`,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        record: nextRecord,
+        persistence: IS_EPHEMERAL_RUNTIME_FS ? 'ephemeral' : 'disk',
       });
-      return;
-    }
-
-    const rawParamId =
-      typeof req.params.id === 'string' && req.params.id.trim()
-        ? req.params.id.trim()
-        : typeof req.body?.id === 'string' && req.body.id.trim()
-        ? req.body.id.trim()
-        : typeof bodyProduct.id === 'string'
-        ? bodyProduct.id.trim()
-        : '';
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawParamId)) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid product ID format. Use letters, numbers, hyphens, or underscores.',
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || 'CATALOG_SAVE_INTERNAL_ERROR')
+          : 'CATALOG_SAVE_INTERNAL_ERROR';
+      const detail =
+        err instanceof Error ? err.message : 'Unexpected server error while saving product.';
+      console.error('[CatalogSave] Unhandled error saving catalog product:', {
+        productId: rawParamId || 'unknown',
+        code,
+        isEphemeralFs: IS_EPHEMERAL_RUNTIME_FS,
+        error: err,
       });
-      return;
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          code,
+          error: `Unable to save product (${code}): ${detail}`,
+        });
+      }
     }
-
-    const validation = validateAdminProductForm({
-      name: String(bodyProduct.name || ''),
-      nameAr: typeof bodyProduct.nameAr === 'string' ? bodyProduct.nameAr : undefined,
-      brand: String(bodyProduct.brand || ''),
-      category: String(bodyProduct.category || ''),
-      subcategory: typeof bodyProduct.subcategory === 'string' ? bodyProduct.subcategory : undefined,
-      sku: String(bodyProduct.sku || rawParamId),
-      barcode: typeof bodyProduct.barcode === 'string' ? bodyProduct.barcode : undefined,
-      price: bodyProduct.price ?? 0,
-      originalPrice: bodyProduct.originalPrice ?? bodyProduct.price ?? 0,
-      stock: bodyProduct.stock ?? 0,
-      lowStockThreshold: bodyProduct.lowStockThreshold ?? 3,
-      warrantyMonths: bodyProduct.warrantyMonths ?? 12,
-      images: Array.isArray(bodyProduct.images) ? bodyProduct.images : undefined,
-      videoUrl: typeof bodyProduct.videoUrl === 'string' ? bodyProduct.videoUrl : undefined,
-      description:
-        typeof bodyProduct.description === 'string' && bodyProduct.description.trim()
-          ? bodyProduct.description
-          : DEFAULT_DESCRIPTION_EN,
-      descriptionAr:
-        typeof bodyProduct.descriptionAr === 'string' && bodyProduct.descriptionAr.trim()
-          ? bodyProduct.descriptionAr
-          : DEFAULT_DESCRIPTION_AR,
-    });
-
-    if (!validation.valid) {
-      res.status(400).json({
-        success: false,
-        error: validation.errors[0] || 'Invalid product fields.',
-        errors: validation.errors,
-      });
-      return;
-    }
-
-    const n = validation.normalized;
-    const sanitizedProduct: Product = {
-      id: sanitizeProductId(rawParamId),
-      name: n.name,
-      nameAr: n.nameAr,
-      brand: n.brand,
-      category: n.category,
-      subcategory: n.subcategory,
-      sku: n.sku,
-      barcode: n.barcode,
-      price: n.price,
-      originalPrice: n.originalPrice,
-      discountPercentage: n.discountPercentage,
-      stock: n.stock,
-      lowStockThreshold: n.lowStockThreshold,
-      images: n.images,
-      ...(Array.isArray(bodyProduct.mediaFiles)
-        ? { mediaFiles: bodyProduct.mediaFiles.slice(0, 50) }
-        : {}),
-      ...(Array.isArray(bodyProduct.attachments)
-        ? { attachments: bodyProduct.attachments.slice(0, 20) }
-        : {}),
-      ...(n.videoUrl ? { videoUrl: n.videoUrl } : {}),
-      description: n.description,
-      descriptionAr: n.descriptionAr,
-      specifications: Array.isArray(bodyProduct.specifications)
-        ? bodyProduct.specifications.slice(0, 60)
-        : [],
-      colors: Array.isArray(bodyProduct.colors) ? bodyProduct.colors.slice(0, 30) : [],
-      colorImages:
-        bodyProduct.colorImages && typeof bodyProduct.colorImages === 'object'
-          ? bodyProduct.colorImages
-          : {},
-      variants: Array.isArray(bodyProduct.variants) ? bodyProduct.variants.slice(0, 50) : [],
-      rating:
-        typeof bodyProduct.rating === 'number' && Number.isFinite(bodyProduct.rating)
-          ? bodyProduct.rating
-          : 5.0,
-      reviewCount:
-        typeof bodyProduct.reviewCount === 'number' && Number.isFinite(bodyProduct.reviewCount)
-          ? Math.max(0, Math.round(bodyProduct.reviewCount))
-          : 0,
-      soldCount:
-        typeof bodyProduct.soldCount === 'number' && Number.isFinite(bodyProduct.soldCount)
-          ? Math.max(0, Math.round(bodyProduct.soldCount))
-          : 0,
-      ...(Array.isArray(bodyProduct.reviews) ? { reviews: bodyProduct.reviews.slice(0, 50) } : {}),
-      isSpecialOffer: Boolean(bodyProduct.isSpecialOffer),
-      ...(typeof bodyProduct.offerExpiresAt === 'string' && bodyProduct.offerExpiresAt.trim()
-        ? { offerExpiresAt: bodyProduct.offerExpiresAt.trim() }
-        : {}),
-      isFeatured: Boolean(bodyProduct.isFeatured),
-      isNewArrival: Boolean(bodyProduct.isNewArrival),
-      isBestSeller: Boolean(bodyProduct.isBestSeller),
-      isPublished: bodyProduct.isPublished !== false,
-      warrantyMonths: n.warrantyMonths,
-      ...(typeof bodyProduct.warrantyTerms === 'string' && bodyProduct.warrantyTerms.trim()
-        ? { warrantyTerms: bodyProduct.warrantyTerms.trim() }
-        : {}),
-      createdAt:
-        typeof bodyProduct.createdAt === 'string' && bodyProduct.createdAt.trim()
-          ? bodyProduct.createdAt.trim()
-          : new Date().toISOString(),
-    };
-
-    const { product: promotedProduct } = promoteProductInlineMediaToDisk(
-      sanitizedProduct,
-      CATALOG_MEDIA_DIR
-    );
-
-    const nextRecord: CatalogOverlayRecord = {
-      product: promotedProduct,
-      updatedAtMs: Date.now(),
-      syncedToFirestore: Boolean(req.body?.syncedToFirestore),
-    };
-
-    const idx = catalogStore.records.findIndex((r) => r.product.id === sanitizedProduct.id);
-    if (idx >= 0) {
-      catalogStore.records[idx] = nextRecord;
-    } else {
-      catalogStore.records.unshift(nextRecord);
-    }
-    catalogStore.deletedIds = catalogStore.deletedIds.filter((id) => id !== sanitizedProduct.id);
-
-    if (!saveCatalogStore(catalogStore)) {
-      res.status(500).json({
-        success: false,
-        error: 'Failed to write catalog product to server disk storage.',
-      });
-      return;
-    }
-
-    res.status(200).json({
-      success: true,
-      record: nextRecord,
-    });
   };
 
   const handleDeleteCatalogProduct = (req: Request, res: Response) => {
@@ -3904,6 +4462,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
           '/offers',
           '/videos',
           '/services',
+          '/warranty',
           '/track-order',
           '/contact',
           '/wishlist',
@@ -3977,21 +4536,55 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
     }
   }
 
-  // Final Express error middleware returning JSON for /api/* routes
+  // Final Express error middleware returning JSON for /api/* routes (including rewritten Vercel URLs)
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
-    console.error('Unhandled server error:', err);
+    const errObj = err as { status?: unknown; statusCode?: unknown; type?: unknown; code?: unknown };
+    console.error('Unhandled server error:', {
+      method: req.method,
+      path: req.path,
+      originalUrl: req.originalUrl,
+      type: errObj?.type,
+      code: errObj?.code,
+      error: err,
+    });
     if (res.headersSent) {
       return;
     }
-    const status =
-      typeof (err as { status?: unknown })?.status === 'number'
-        ? Number((err as { status?: number }).status)
+    const isPayloadTooLarge =
+      errObj?.type === 'entity.too.large' || errObj?.status === 413 || errObj?.statusCode === 413;
+    const isBadJson =
+      err instanceof SyntaxError && errObj?.status === 400 && errObj?.type === 'entity.parse.failed';
+    const rawStatus =
+      typeof errObj?.status === 'number'
+        ? errObj.status
+        : typeof errObj?.statusCode === 'number'
+        ? errObj.statusCode
         : 500;
-    if (req.path.startsWith('/api/')) {
+    const status = isPayloadTooLarge ? 413 : isBadJson ? 400 : rawStatus;
+    const isApiRequest =
+      req.path.startsWith('/api/') ||
+      (req.originalUrl || '').startsWith('/api/') ||
+      (req.url || '').startsWith('/api/');
+
+    if (isApiRequest) {
+      const code = isPayloadTooLarge
+        ? 'PAYLOAD_TOO_LARGE'
+        : isBadJson
+        ? 'INVALID_JSON_PAYLOAD'
+        : typeof errObj?.code === 'string' && errObj.code.trim()
+        ? errObj.code.trim()
+        : 'INTERNAL_SERVER_ERROR';
+      const message = isPayloadTooLarge
+        ? 'Request payload exceeds server size limit. Please reduce image sizes or upload fewer images at once.'
+        : isBadJson
+        ? 'Request body contains malformed JSON.'
+        : err instanceof Error && err.message
+        ? err.message
+        : 'Internal server error.';
       res.status(status).json({
         success: false,
-        code: 'INTERNAL_SERVER_ERROR',
-        error: err instanceof Error ? err.message : 'Internal server error.',
+        code,
+        error: message,
       });
       return;
     }

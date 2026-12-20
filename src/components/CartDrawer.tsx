@@ -1,10 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, useAnimationControls, useReducedMotion } from 'motion/react';
 import { useShop } from '../context/ShopContext';
 import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck } from 'lucide-react';
 import { WhatsApp3DIcon } from './icons/ThreeDIcons';
 import { LazyImage } from './LazyImage';
 import { openExternalUrl } from '../utils/navigation';
 import { resolveCartItemImage, resolveCartItemUnitPrice } from '../utils/checkoutHelpers';
+import { resolveCartDrawerScaleConfig } from '../utils/cartBadgeMotionHelpers';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -21,6 +23,12 @@ export const CartDrawer: React.FC = () => {
     generateWhatsAppOrderUrl,
   } = useShop();
 
+  const prefersReducedMotion = useReducedMotion();
+  const badgeControls = useAnimationControls();
+  const prevCountRef = useRef<number | null>(null);
+  const scaleTimerRef = useRef<number | null>(null);
+  const [isCountScaling, setIsCountScaling] = useState<boolean>(false);
+
   useEffect(() => {
     if (!isCartOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -31,6 +39,60 @@ export const CartDrawer: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isCartOpen, setIsCartOpen]);
+
+  // Smoothly scale and bounce the drawer count badge whenever cart items are updated while open
+  useEffect(() => {
+    if (!isCartOpen) {
+      prevCountRef.current = null;
+      setIsCountScaling(false);
+      if (scaleTimerRef.current !== null) {
+        window.clearTimeout(scaleTimerRef.current);
+        scaleTimerRef.current = null;
+      }
+      return;
+    }
+
+    const prevCount = prevCountRef.current;
+    prevCountRef.current = cartCount;
+
+    if (prevCount === null || cartCount === prevCount) {
+      return;
+    }
+
+    const scaleConfig = resolveCartDrawerScaleConfig(prefersReducedMotion);
+    if (!scaleConfig.enabled) {
+      return;
+    }
+
+    setIsCountScaling(true);
+    if (scaleTimerRef.current !== null) {
+      window.clearTimeout(scaleTimerRef.current);
+    }
+
+    badgeControls.stop();
+    void badgeControls.start({
+      scale: scaleConfig.scale,
+      y: scaleConfig.y,
+      transition: {
+        duration: scaleConfig.duration,
+        times: scaleConfig.times,
+        ease: [0.22, 1, 0.36, 1],
+      },
+    });
+
+    scaleTimerRef.current = window.setTimeout(() => {
+      setIsCountScaling(false);
+      scaleTimerRef.current = null;
+    }, scaleConfig.durationMs);
+  }, [isCartOpen, cartCount, prefersReducedMotion, badgeControls]);
+
+  useEffect(() => {
+    return () => {
+      if (scaleTimerRef.current !== null) {
+        window.clearTimeout(scaleTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!isCartOpen) return null;
 
@@ -61,13 +123,36 @@ export const CartDrawer: React.FC = () => {
         >
           {/* Header */}
           <div className="p-5 border-b border-[#DCE5F0] dark:border-[#1E293B] flex items-center justify-between bg-[#F5F8FC] dark:bg-[#111A2E]">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#EAF3FF] dark:bg-[#1E293B] flex items-center justify-center text-[#007AFF] dark:text-[#38BDF8]">
                 <ShoppingBag className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
-                {lang === 'ar' ? 'سلة المشتريات' : 'Shopping Cart'} ({cartCount})
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
+                  {lang === 'ar' ? 'سلة المشتريات' : 'Shopping Cart'}
+                </h2>
+                <motion.span
+                  data-testid="cart-drawer-count-badge"
+                  data-cart-drawer-scaling={isCountScaling ? 'true' : 'false'}
+                  aria-label={
+                    lang === 'ar'
+                      ? `${cartCount} منتجات في السلة`
+                      : `${cartCount} ${cartCount === 1 ? 'item' : 'items'} in cart`
+                  }
+                  animate={badgeControls}
+                  className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-extrabold tabular-nums leading-none will-change-transform transition-all duration-200 ${
+                    cartCount > 0
+                      ? 'bg-[#007AFF] dark:bg-[#00BAF2] text-white dark:text-[#0B1117]'
+                      : 'bg-slate-200 dark:bg-[#1E293B] text-[#64748B] dark:text-slate-400'
+                  } ${
+                    isCountScaling
+                      ? 'shadow-[0_0_0_4px_rgba(0,122,255,0.28),0_4px_14px_rgba(0,122,255,0.4)] dark:shadow-[0_0_0_4px_rgba(0,186,242,0.32),0_4px_14px_rgba(0,186,242,0.5)]'
+                      : 'shadow-xs'
+                  }`}
+                >
+                  {cartCount}
+                </motion.span>
+              </div>
             </div>
 
             <button

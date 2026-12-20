@@ -4,6 +4,7 @@ import type { Product } from '../types';
 import {
   executeCatalogProductDeleteTransport,
   executeCatalogProductSaveTransport,
+  serializeCatalogSaveRequestBody,
 } from './catalogProductTransport';
 
 const SAMPLE_PRODUCT: Product = {
@@ -166,4 +167,72 @@ test('delete transport sends POST /:id/delete and falls back to /delete if 405',
     { url: '/api/catalog/products/prod-1795957805013/delete', method: 'POST' },
     { url: '/api/catalog/products/delete', method: 'POST' },
   ]);
+});
+
+test('save transport surfaces non-JSON 500 error snippet and JSON code/errors array', async () => {
+  const plain500 = await executeCatalogProductSaveTransport({
+    product: SAMPLE_PRODUCT,
+    syncedToFirestore: false,
+    hasAdminToken: () => true,
+    ensureAdminSession: async () => ({ authenticated: true }),
+    onSessionExpired: () => {},
+    getHeaders: (extra) => ({ ...(extra || {}) }),
+    fetchFn: (async () =>
+      new Response('FUNCTION_INVOCATION_FAILED: Read-only filesystem', {
+        status: 500,
+        headers: { 'Content-Type': 'text/plain' },
+      })) as typeof fetch,
+  });
+
+  assert.equal(plain500.ok, false);
+  assert.match(plain500.errorMessage || '', /Server returned status 500: FUNCTION_INVOCATION_FAILED/);
+
+  const codeOnly500 = await executeCatalogProductSaveTransport({
+    product: SAMPLE_PRODUCT,
+    syncedToFirestore: false,
+    hasAdminToken: () => true,
+    ensureAdminSession: async () => ({ authenticated: true }),
+    onSessionExpired: () => {},
+    getHeaders: (extra) => ({ ...(extra || {}) }),
+    fetchFn: (async () =>
+      new Response(JSON.stringify({ success: false, code: 'EROFS' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch,
+  });
+
+  assert.equal(codeOnly500.ok, false);
+  assert.equal(codeOnly500.errorMessage, 'Server returned status 500 (EROFS)');
+
+  const errorsArray400 = await executeCatalogProductSaveTransport({
+    product: SAMPLE_PRODUCT,
+    syncedToFirestore: false,
+    hasAdminToken: () => true,
+    ensureAdminSession: async () => ({ authenticated: true }),
+    onSessionExpired: () => {},
+    getHeaders: (extra) => ({ ...(extra || {}) }),
+    fetchFn: (async () =>
+      new Response(JSON.stringify({ success: false, errors: ['Selling price must be valid.'] }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch,
+  });
+
+  assert.equal(errorsArray400.ok, false);
+  assert.equal(errorsArray400.errorMessage, 'Selling price must be valid.');
+});
+
+test('serializeCatalogSaveRequestBody compacts oversized multi-image payloads below limit', () => {
+  const largeBase64 = `data:image/jpeg;base64,${'A'.repeat(250_000)}`;
+  const heavyProduct: Product = {
+    ...SAMPLE_PRODUCT,
+    images: [largeBase64, largeBase64, largeBase64, largeBase64, largeBase64],
+  };
+
+  const result = serializeCatalogSaveRequestBody(heavyProduct, false, 1_000_000);
+  assert.equal(result.wasCompacted, true);
+  assert.ok(result.byteLength < 1_000_000);
+
+  const normal = serializeCatalogSaveRequestBody(SAMPLE_PRODUCT, false, 1_000_000);
+  assert.equal(normal.wasCompacted, false);
 });

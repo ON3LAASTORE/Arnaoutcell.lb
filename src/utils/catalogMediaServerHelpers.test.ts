@@ -314,3 +314,26 @@ test('attachment helpers parse, validate, persist, and safely resolve PDF and TX
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('promoteProductInlineMediaToDisk skips failed disk writes without throwing', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onalaa-readonly-'));
+  const fileAsDir = path.join(tmpDir, 'not-a-directory');
+  fs.writeFileSync(fileAsDir, 'blocking file');
+  try {
+    const jpgDataUrl = `data:image/jpeg;base64,${TINY_JPG.toString('base64')}`;
+    const product = {
+      id: 'prod-d30-test',
+      images: [jpgDataUrl],
+      colorImages: { Black: jpgDataUrl },
+      colors: [{ name: 'Black', imageUrl: jpgDataUrl }],
+      variants: [{ id: 'v1', image: jpgDataUrl }],
+    };
+
+    const result = promoteProductInlineMediaToDisk(product, fileAsDir);
+    assert.equal(result.convertedCount, 0);
+    assert.equal(result.failedCount, 4);
+    assert.deepEqual(result.product.images, [jpgDataUrl]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

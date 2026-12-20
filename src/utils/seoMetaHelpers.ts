@@ -196,6 +196,7 @@ const KNOWN_DIRECT_PATH_VIEWS = new Set([
   'offers',
   'videos',
   'services',
+  'warranty',
   'track-order',
   'contact',
   'wishlist',
@@ -1264,6 +1265,20 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
         `Official telecom and Whish Money support at ${storeName} (Chouf): Touch & Alfa line renewal and digital wallet help open 10:00 AM – 10:00 PM.`
       );
       canonicalUrl = `${cleanOrigin}/services`;
+      twitterLabels = defaultCatalogTwitterLabels;
+      break;
+
+    case 'warranty':
+      pageTitle =
+        params.lang === 'ar'
+          ? `التحقق من الكفالة الرسمية عبر IMEI والرقم التسلسلي | ${storeName}`
+          : `Official Warranty Verification — IMEI & Serial Checker | ${storeName}`;
+      metaDescription = truncateMetaDescription(
+        params.lang === 'ar'
+          ? `تحقق من صحة رقم IMEI أو الرقم التسلسلي وحالة كفالة جهازك الرسمية لدى ${storeName} في الشوف ولكل مناطق لبنان.`
+          : `Verify your device IMEI checksum, serial number, SKU, or order ID to check official warranty coverage status at ${storeName} across Lebanon.`
+      );
+      canonicalUrl = `${cleanOrigin}/warranty`;
       twitterLabels = defaultCatalogTwitterLabels;
       break;
 

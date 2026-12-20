@@ -263,6 +263,24 @@ export interface WarrantyClaimInfo {
   claimedProductIds?: string[];
 }
 
+export interface SimulatedSmsNotification {
+  id: string;
+  orderId: string;
+  recipientName: string;
+  recipientPhone: string;
+  previousStatus: OrderStatus;
+  newStatus: OrderStatus;
+  channel: 'sms_simulation';
+  deliveryStatus: 'simulated_sent';
+  messageEn: string;
+  messageAr: string;
+  enCharCount: number;
+  enSegments: number;
+  arCharCount: number;
+  arSegments: number;
+  sentAtIso: string;
+}
+
 export interface Order {
   id: string; // e.g. "OAA-2027-1042"
   customer: CustomerDetails;
@@ -281,6 +299,7 @@ export interface Order {
     timestamp: string;
     note?: string;
   }[];
+  smsNotifications?: SimulatedSmsNotification[];
   warrantyClaim?: WarrantyClaimInfo;
   adminNotes?: string;
 }

@@ -1,5 +1,6 @@
 import type { Product } from '../types';
 import { getApiFetchCredentials, resolveApiUrl } from './apiUrlHelpers';
+import { enforceFirestoreProductPayloadLimit, getUtf8ByteLength } from './firestorePayloadHelpers';
 
 export interface CatalogServerMutationResult {
   ok: boolean;
@@ -23,10 +24,20 @@ export interface DeleteCatalogProductTransportDeps extends CatalogProductTranspo
   productId: string;
 }
 
+const SERVER_SAFE_SAVE_PAYLOAD_BYTES = 4_000_000;
+
 interface ParsedMutationJson {
   success?: boolean;
+  code?: string;
   error?: string;
   message?: string;
+  errors?: string[];
+}
+
+function summarizeNonJsonBody(raw: string): string {
+  const collapsed = raw.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  return collapsed.length > 180 ? `${collapsed.slice(0, 177)}...` : collapsed;
 }
 
 async function parseMutationResponse(
@@ -59,12 +70,18 @@ async function parseMutationResponse(
     }
   }
 
+  const jsonErrorMessage =
+    payload?.error ||
+    payload?.message ||
+    (Array.isArray(payload?.errors) && typeof payload.errors[0] === 'string'
+      ? payload.errors[0]
+      : '');
+
   if (response.status === 404 || response.status === 405) {
     return {
       kind: 'retry_route',
       errorMessage:
-        payload?.error ||
-        payload?.message ||
+        jsonErrorMessage ||
         `Server returned status ${response.status}`,
     };
   }
@@ -79,19 +96,22 @@ async function parseMutationResponse(
         errorMessage: `Endpoint returned HTML instead of JSON (HTTP ${response.status}).`,
       };
     }
+    const snippet = summarizeNonJsonBody(trimmedBody);
     return {
       kind: 'error',
-      errorMessage: `Server returned status ${response.status}`,
+      errorMessage: snippet
+        ? `Server returned status ${response.status}: ${snippet}`
+        : `Server returned status ${response.status}`,
     };
   }
 
   if (!response.ok || payload.success !== true) {
+    const codeSuffix = payload.code && !jsonErrorMessage ? ` (${payload.code})` : '';
     return {
       kind: 'error',
       errorMessage:
-        payload.error ||
-        payload.message ||
-        `Server returned status ${response.status}`,
+        jsonErrorMessage ||
+        `Server returned status ${response.status}${codeSuffix}`,
     };
   }
 
@@ -168,6 +188,41 @@ async function executeWithAuthAndRouteFallback(
 }
 
 /**
+ * Serializes the save request payload and compacts oversized inline media copies
+ * if needed so serverless hosts (e.g., Vercel's 4.5 MB body limit) accept multi-image saves.
+ */
+export function serializeCatalogSaveRequestBody(
+  product: Product,
+  syncedToFirestore: boolean,
+  maxBytes: number = SERVER_SAFE_SAVE_PAYLOAD_BYTES
+): { body: string; wasCompacted: boolean; byteLength: number } {
+  const initialBody = JSON.stringify({
+    id: product.id,
+    product,
+    syncedToFirestore,
+  });
+  const initialBytes = getUtf8ByteLength(initialBody);
+  if (initialBytes <= maxBytes) {
+    return { body: initialBody, wasCompacted: false, byteLength: initialBytes };
+  }
+
+  const compacted = enforceFirestoreProductPayloadLimit(
+    product as unknown as Record<string, unknown>,
+    Math.max(450_000, Math.floor(maxBytes * 0.65))
+  );
+  const compactedBody = JSON.stringify({
+    id: product.id,
+    product: compacted.payload,
+    syncedToFirestore,
+  });
+  return {
+    body: compactedBody,
+    wasCompacted: true,
+    byteLength: getUtf8ByteLength(compactedBody),
+  };
+}
+
+/**
  * Persists a product record using POST endpoints first so reverse proxies / gateways
  * that reject HTTP PUT with 405 Method Not Allowed still succeed seamlessly.
  */
@@ -175,11 +230,15 @@ export async function executeCatalogProductSaveTransport(
   deps: SaveCatalogProductTransportDeps
 ): Promise<CatalogServerMutationResult> {
   const encodedId = encodeURIComponent(deps.product.id);
-  const jsonBody = JSON.stringify({
-    id: deps.product.id,
-    product: deps.product,
-    syncedToFirestore: deps.syncedToFirestore,
-  });
+  const { body: jsonBody, wasCompacted, byteLength } = serializeCatalogSaveRequestBody(
+    deps.product,
+    deps.syncedToFirestore
+  );
+  if (wasCompacted) {
+    console.warn(
+      `[CatalogSave] Compacted oversized inline media payload for "${deps.product.id}" to ${byteLength} bytes before sending to server.`
+    );
+  }
 
   return executeWithAuthAndRouteFallback(
     [

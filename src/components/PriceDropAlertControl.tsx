@@ -9,6 +9,8 @@ import {
   formatPriceDropUsd,
   formatVariantSummary,
 } from '../utils/priceDropAlertHelpers';
+import { WhatsApp3DIcon } from './icons/ThreeDIcons';
+import { WhatsAppPriceAlertModal } from './WhatsAppPriceAlertModal';
 
 interface PriceDropAlertControlProps {
   product: Product;
@@ -21,6 +23,7 @@ interface PriceDropAlertControlProps {
   activeImageUrl?: string;
   lang: Language;
   source?: 'product_page' | 'quick_view';
+  storeWhatsapp?: string;
 }
 
 export const PriceDropAlertControl: React.FC<PriceDropAlertControlProps> = ({
@@ -34,11 +37,13 @@ export const PriceDropAlertControl: React.FC<PriceDropAlertControlProps> = ({
   activeImageUrl,
   lang,
   source = 'product_page',
+  storeWhatsapp,
 }) => {
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [feedback, setFeedback] = useState('');
+  const [isWaModalOpen, setIsWaModalOpen] = useState(false);
 
   useEffect(() => {
     setStatus('idle');
@@ -231,6 +236,40 @@ export const PriceDropAlertControl: React.FC<PriceDropAlertControlProps> = ({
           )}
         </form>
       )}
+
+      {/* WhatsApp Sale Alert Modal Trigger */}
+      <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] text-[#64748B] dark:text-slate-400">
+          {lang === 'ar'
+            ? 'تفضّل استلام تنبيهات التخفيضات عبر واتساب؟'
+            : 'Prefer instant WhatsApp alerts on sales?'}
+        </span>
+        <button
+          type="button"
+          data-testid="pdp-whatsapp-alert-trigger"
+          onClick={() => setIsWaModalOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ECFDF5] hover:bg-[#DCFCE7] dark:bg-emerald-950/50 dark:hover:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700/80 text-[#14532D] dark:text-emerald-200 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <WhatsApp3DIcon size={15} />
+          <span>
+            {lang === 'ar' ? 'تنبيه واتساب للتخفيضات' : 'WhatsApp Sale Alert'}
+          </span>
+        </button>
+      </div>
+
+      <WhatsAppPriceAlertModal
+        isOpen={isWaModalOpen}
+        onClose={() => setIsWaModalOpen(false)}
+        product={product}
+        activePrice={activePrice}
+        selectedVariantId={selectedVariantId}
+        selectedVariantLabel={variantLabel}
+        activeSku={activeSku}
+        activeImageUrl={activeImageUrl}
+        storeWhatsapp={storeWhatsapp}
+        lang={lang}
+        source={source === 'quick_view' ? 'quick_view_modal' : 'product_page_modal'}
+      />
     </section>
   );
 };
