@@ -16,7 +16,14 @@ import {
   PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   validateImageFile,
 } from '../../utils/imageUploadHelpers';
-import { optimizeUploadedImage } from '../../utils/imageCompression';
+import { compressAndResizeProductImage, optimizeUploadedImage } from '../../utils/imageCompression';
+import {
+  GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+  GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+  GALLERY_IMAGE_MAX_DIMENSION,
+  GALLERY_IMAGE_TARGET_MAX_BYTES,
+  formatCompressionSummary,
+} from '../../utils/imageCompressionHelpers';
 import { uploadProductImageFile } from '../../services/storageService';
 import {
   DirectFirebaseUploadResult,
@@ -97,6 +104,7 @@ export default function ProductImageUploader({
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string>('');
   const [fileName, setFileName] = useState<string>('');
   const [fileSizeLabel, setFileSizeLabel] = useState<string>('');
+  const [compressionSummary, setCompressionSummary] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [errorCode, setErrorCode] = useState<string>('');
   const [uploadSuccess, setUploadSuccess] = useState<string>('');
@@ -205,6 +213,7 @@ export default function ProductImageUploader({
 
     setFileName(file.name);
     setFileSizeLabel(formatFileSize(file.size));
+    setCompressionSummary('');
     setTotalBytes(file.size);
     setBytesTransferred(0);
     setProgressPercent(0);
@@ -218,22 +227,50 @@ export default function ProductImageUploader({
       setImagePreviewUrl(instantPreview);
     }
 
+    // Automatically resize & compress before staging/uploading to prevent Vercel 4.5MB and Firestore 1MB overruns
+    const isInlineMode = mode === 'base64';
+    const prepared = await compressAndResizeProductImage(
+      file,
+      isInlineMode
+        ? {
+            maxDimension: GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+            maxDataUrlLength: GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+            initialQuality: 0.8,
+          }
+        : {
+            maxDimension: GALLERY_IMAGE_MAX_DIMENSION,
+            targetMaxBytes: GALLERY_IMAGE_TARGET_MAX_BYTES,
+          }
+    );
+    const uploadFile = prepared.file;
+    const summaryText = formatCompressionSummary(prepared, isAr ? 'ar' : 'en');
+    setFileName(uploadFile.name);
+    setFileSizeLabel(formatFileSize(uploadFile.size));
+    setTotalBytes(uploadFile.size);
+    if (summaryText) {
+      setCompressionSummary(summaryText);
+    }
+
     let persistedUrl = '';
     let uploadedPath = '';
     let uploadedBucket = bucketName;
     let resolvedSource: 'firebase' | 'server' | 'base64' = mode;
-    let resolvedContentType = file.type || 'image/jpeg';
-    let resolvedSizeBytes = file.size;
+    let resolvedContentType = uploadFile.type || prepared.contentType || 'image/jpeg';
+    let resolvedSizeBytes = uploadFile.size;
 
     const runServerFallbackUpload = async () => {
       setActiveTransferTarget('server');
       setStage('uploading');
-      const initialProgress = computeUploadProgress(Math.round(file.size * 0.05), file.size);
+      const initialProgress = computeUploadProgress(
+        Math.round(uploadFile.size * 0.05),
+        uploadFile.size
+      );
       setProgressPercent(Math.max(5, initialProgress.percent));
       setBytesTransferred(initialProgress.bytesTransferred);
       setTotalBytes(initialProgress.totalBytes);
 
-      const uploaded = await uploadProductImageFile(file, {
+      const uploaded = await uploadProductImageFile(uploadFile, {
+        skipCompression: true,
         onProgress: (ev) => {
           setProgressPercent(ev.percent);
           setBytesTransferred(ev.loaded);
@@ -263,9 +300,10 @@ export default function ProductImageUploader({
         try {
           setActiveTransferTarget('firebase');
           const firebaseResult = await uploadProductImageToFirebaseStorage({
-            file,
+            file: uploadFile,
             productId,
             maxSizeBytes,
+            skipCompression: true,
             onProgress: (ev) => {
               setStage(ev.stage);
               setProgressPercent(ev.percent);
@@ -318,16 +356,19 @@ export default function ProductImageUploader({
       setActiveTransferTarget('base64');
       setStage('uploading');
       setProgressPercent(50);
-      persistedUrl = await optimizeUploadedImage(file, {
-        maxDimension: 1400,
-        maxDataUrlLength: 180_000,
-        initialQuality: 0.85,
-        preserveOriginal: false,
-      });
-      resolvedContentType = 'image/webp';
+      persistedUrl =
+        prepared.dataUrl ||
+        (await optimizeUploadedImage(uploadFile, {
+          maxDimension: GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+          maxDataUrlLength: GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+          initialQuality: 0.8,
+          preserveOriginal: false,
+        }));
+      resolvedContentType = uploadFile.type || prepared.contentType || 'image/webp';
+      resolvedSizeBytes = persistedUrl.length;
       setStage('mapping');
       setProgressPercent(100);
-      setBytesTransferred(file.size);
+      setBytesTransferred(uploadFile.size);
     }
 
     if (batchCancelRequestedRef.current || !isMountedRef.current) {
@@ -347,7 +388,7 @@ export default function ProductImageUploader({
     }
 
     if (onImageConverted) {
-      await onImageConverted(persistedUrl, file.name, {
+      await onImageConverted(persistedUrl, uploadFile.name, {
         setAsPrimary: promotePrimary,
         storagePath: uploadedPath || undefined,
         source: resolvedSource,
@@ -568,6 +609,7 @@ export default function ProductImageUploader({
     setImagePreviewUrl('');
     setFileName('');
     setFileSizeLabel('');
+    setCompressionSummary('');
     setError('');
     setErrorCode('');
     setBatchFailures([]);
@@ -798,6 +840,14 @@ export default function ProductImageUploader({
                 : fileSizeLabel}
             </span>
           </div>
+          {compressionSummary && (
+            <p
+              data-testid="product-image-compression-summary"
+              className="text-[11px] text-[#0369A1] dark:text-sky-300 font-medium tabular-nums"
+            >
+              {compressionSummary}
+            </p>
+          )}
         </div>
       )}
 
@@ -884,6 +934,14 @@ export default function ProductImageUploader({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span className="truncate">{uploadSuccess}</span>
           </div>
+          {compressionSummary && (
+            <p
+              data-testid="product-image-compression-summary"
+              className="text-[11px] text-[#15803D] dark:text-emerald-300 font-medium tabular-nums"
+            >
+              {compressionSummary}
+            </p>
+          )}
 
           {mappedUrl && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/40 text-[11px]">

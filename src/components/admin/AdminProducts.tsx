@@ -88,6 +88,12 @@ import {
   PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   validateImageFile,
 } from '../../utils/imageUploadHelpers';
+import { compressAndResizeProductImage } from '../../utils/imageCompression';
+import {
+  GALLERY_IMAGE_MAX_DIMENSION,
+  GALLERY_IMAGE_TARGET_MAX_BYTES,
+  formatCompressionSummary,
+} from '../../utils/imageCompressionHelpers';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 interface AdminProductsProps {
@@ -732,6 +738,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     setIsUploadingImage(true);
     try {
       const targetColor = formColorVariants[index]?.color?.trim() || `Color ${index + 1}`;
+      const prepared = await compressAndResizeProductImage(file, {
+        maxDimension: GALLERY_IMAGE_MAX_DIMENSION,
+        targetMaxBytes: GALLERY_IMAGE_TARGET_MAX_BYTES,
+      });
+      const uploadFile = prepared.file;
+      const compressionNote = formatCompressionSummary(prepared, lang === 'ar' ? 'ar' : 'en');
       let uploadedUrl = '';
       let uploadedPath = '';
       let uploadedBucket = '';
@@ -739,7 +751,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
 
       const uploadColorToServer = async () => {
         setColorUploadProgress({ index, percent: 25 });
-        const serverUploaded = await uploadProductImageFile(file, {
+        const serverUploaded = await uploadProductImageFile(uploadFile, {
+          skipCompression: true,
           onProgress: (ev) => {
             if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
               setColorUploadProgress({ index, percent: ev.percent });
@@ -765,8 +778,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       } else {
         try {
           const fbRes = await uploadProductImageToFirebaseStorage({
-            file,
+            file: uploadFile,
             productId: activeProductId,
+            skipCompression: true,
             onProgress: (ev) => {
               if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {
                 setColorUploadProgress({ index, percent: ev.percent });
@@ -835,9 +849,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         id: `media-color-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         url: uploadedUrl,
         storagePath: uploadedPath || extractStoragePathFromFirebaseUrl(uploadedUrl),
-        fileName: file.name,
-        contentType: file.type || 'image/jpeg',
-        sizeBytes: file.size,
+        fileName: uploadFile.name,
+        contentType: uploadFile.type || prepared.contentType || 'image/jpeg',
+        sizeBytes: uploadFile.size,
         ...(uploadedBucket ? { bucket: uploadedBucket } : {}),
         role: 'color',
         colorName: targetColor,
@@ -848,9 +862,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       syncGalleryMediaState(nextGallery, updatedColors, colorMediaEntry);
 
       setPhotoActionNotice(
-        lang === 'ar'
+        (lang === 'ar'
           ? 'تم رفع صورة اللون وإرفاقها ببيانات المنتج. اضغط حفظ المنتج لتأكيد الحفظ في Firestore.'
-          : 'Color photo uploaded and staged on product. Click Save Product to persist to Firestore.'
+          : 'Color photo uploaded and staged on product. Click Save Product to persist to Firestore.') +
+          (compressionNote ? ` (${compressionNote})` : '')
       );
     } catch (err) {
       if (!uploadRegistryRef.current.isStale(sessionToken) && isMountedRef.current) {

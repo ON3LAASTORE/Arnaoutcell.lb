@@ -55,7 +55,13 @@ import {
   LEGACY_EVICTABLE_KEYS,
   SafeStorageSetResult,
 } from '../utils/storageQuotaHelpers';
-import { optimizeUploadedImage } from '../utils/imageCompression';
+import { compressAndResizeProductImage, optimizeUploadedImage } from '../utils/imageCompression';
+import {
+  GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+  GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+  GALLERY_IMAGE_MAX_DIMENSION,
+  GALLERY_IMAGE_TARGET_MAX_BYTES,
+} from '../utils/imageCompressionHelpers';
 import {
   DEFAULT_FULL_RES_FALLBACK_IMAGE,
   resolveFullResolutionImageUrl,
@@ -426,22 +432,6 @@ async function persistProductToServer(
 
 export type UploadedCatalogImageResult = UploadTransportResult;
 
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  try {
-    const mime = match[1];
-    const binary = atob(match[2]);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mime });
-  } catch {
-    return null;
-  }
-}
-
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -462,6 +452,7 @@ export async function uploadProductImageFile(
   options?: {
     onProgress?: (event: ProductImageUploadProgressEvent) => void;
     onAbortReady?: (abortFn: () => void) => void;
+    skipCompression?: boolean;
   }
 ): Promise<UploadedCatalogImageResult> {
   const validation = validateImageFile(file, PRODUCT_UPLOAD_MAX_IMAGE_SIZE);
@@ -472,29 +463,13 @@ export async function uploadProductImageFile(
   let uploadBlob: Blob = file;
   let uploadFileName = file.name || 'product-image.jpg';
 
-  // Downscale images larger than 800KB client-side cleanly for fast, proxy-resilient uploads
-  if (file.size > 800 * 1024 && typeof document !== 'undefined') {
-    try {
-      const optimizedDataUrl = await optimizeUploadedImage(file, {
-        maxDimension: 1800,
-        maxDataUrlLength: 900_000,
-        initialQuality: 0.88,
-        preserveOriginal: false,
-      });
-      const converted = dataUrlToBlob(optimizedDataUrl);
-      if (converted && converted.size > 0 && converted.size < file.size) {
-        uploadBlob = converted;
-        if (
-          converted.type === 'image/jpeg' &&
-          !uploadFileName.toLowerCase().endsWith('.jpg') &&
-          !uploadFileName.toLowerCase().endsWith('.jpeg')
-        ) {
-          uploadFileName = uploadFileName.replace(/\.[^.]+$/, '') + '.jpg';
-        }
-      }
-    } catch {
-      // Fall back to uploading original File bytes directly
-    }
+  if (!options?.skipCompression) {
+    const prepared = await compressAndResizeProductImage(file, {
+      maxDimension: GALLERY_IMAGE_MAX_DIMENSION,
+      targetMaxBytes: GALLERY_IMAGE_TARGET_MAX_BYTES,
+    });
+    uploadBlob = prepared.file;
+    uploadFileName = prepared.file.name || uploadFileName;
   }
 
   return executeProductImageUploadTransport({
@@ -508,14 +483,21 @@ export async function uploadProductImageFile(
     getHeaders: getAdminApiHeaders,
     blobToDataUrl,
     buildOfflineInlineFallback: async () => {
-      const compactDataUrl = await optimizeUploadedImage(file, {
-        maxDimension: 1200,
-        maxDataUrlLength: 160_000,
-        initialQuality: 0.82,
-        preserveOriginal: false,
+      const compactResult = await compressAndResizeProductImage(file, {
+        maxDimension: GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+        maxDataUrlLength: GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+        initialQuality: 0.8,
       });
+      const compactDataUrl =
+        compactResult.dataUrl ||
+        (await optimizeUploadedImage(file, {
+          maxDimension: GALLERY_IMAGE_INLINE_MAX_DIMENSION,
+          maxDataUrlLength: GALLERY_IMAGE_INLINE_MAX_DATA_URL_CHARS,
+          initialQuality: 0.8,
+          preserveOriginal: false,
+        }));
       const mimeMatch = compactDataUrl.match(/^data:([^;]+);base64,/);
-      const mimeType = mimeMatch?.[1] || 'image/jpeg';
+      const mimeType = mimeMatch?.[1] || compactResult.contentType || 'image/webp';
       console.warn(
         'Server media upload unreachable; using compacted Firestore-safe inline image fallback.'
       );
@@ -523,7 +505,7 @@ export async function uploadProductImageFile(
         url: compactDataUrl,
         path: '',
         storagePath: '',
-        fileName: uploadFileName,
+        fileName: compactResult.file.name || uploadFileName,
         mimeType,
         sizeBytes: compactDataUrl.length,
         storageMode: 'inline_fallback',

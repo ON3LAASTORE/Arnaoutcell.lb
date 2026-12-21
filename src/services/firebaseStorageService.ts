@@ -7,7 +7,11 @@ import {
   UploadTaskSnapshot,
 } from 'firebase/storage';
 import { getFirebaseStorageBucket, storage } from '../firebase';
-import { optimizeUploadedImage } from '../utils/imageCompression';
+import { compressAndResizeProductImage } from '../utils/imageCompression';
+import {
+  GALLERY_IMAGE_MAX_DIMENSION,
+  GALLERY_IMAGE_TARGET_MAX_BYTES,
+} from '../utils/imageCompressionHelpers';
 import {
   PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
   validateImageFile,
@@ -57,6 +61,7 @@ export interface DirectFirebaseUploadOptions {
   productId?: string | null;
   maxSizeBytes?: number;
   optimizeLargeImages?: boolean;
+  skipCompression?: boolean;
   onProgress?: (event: FirebaseStorageUploadProgressEvent) => void;
   onTaskCreated?: (cancelUpload: () => void) => void;
 }
@@ -107,22 +112,6 @@ export function validateAttachmentFile(
     };
   }
   return { valid: true };
-}
-
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  try {
-    const mime = match[1];
-    const binary = atob(match[2]);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mime });
-  } catch {
-    return null;
-  }
 }
 
 let cachedBucketAvailability: { bucket: string; available: boolean; checkedAt: number } | null =
@@ -290,6 +279,7 @@ export async function uploadProductImageToFirebaseStorage(
     productId,
     maxSizeBytes = PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
     optimizeLargeImages = true,
+    skipCompression = false,
     onProgress,
     onTaskCreated,
   } = options;
@@ -322,29 +312,13 @@ export async function uploadProductImageToFirebaseStorage(
     storagePath: preliminaryPath,
   });
 
-  // Optionally optimize very large images (> 1.5MB) while retaining crisp high-resolution clarity
-  if (optimizeLargeImages && file.size > 1500 * 1024 && typeof document !== 'undefined') {
-    try {
-      const optimizedDataUrl = await optimizeUploadedImage(file, {
-        maxDimension: 2400,
-        maxDataUrlLength: 2_000_000,
-        initialQuality: 0.9,
-        preserveOriginal: false,
-      });
-      const converted = dataUrlToBlob(optimizedDataUrl);
-      if (converted && converted.size > 0 && converted.size < file.size) {
-        uploadBlob = converted;
-        if (
-          converted.type === 'image/jpeg' &&
-          !uploadFileName.toLowerCase().endsWith('.jpg') &&
-          !uploadFileName.toLowerCase().endsWith('.jpeg')
-        ) {
-          uploadFileName = uploadFileName.replace(/\.[^.]+$/, '') + '.jpg';
-        }
-      }
-    } catch {
-      // Fall back to uploading original File bytes directly
-    }
+  if (optimizeLargeImages && !skipCompression) {
+    const prepared = await compressAndResizeProductImage(file, {
+      maxDimension: GALLERY_IMAGE_MAX_DIMENSION,
+      targetMaxBytes: GALLERY_IMAGE_TARGET_MAX_BYTES,
+    });
+    uploadBlob = prepared.file;
+    uploadFileName = prepared.file.name || uploadFileName;
   }
 
   const storagePath = buildProductStoragePath(productId, uploadFileName);
