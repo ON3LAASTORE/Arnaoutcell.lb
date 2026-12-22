@@ -108,6 +108,7 @@ describe('priceDropAlertHelpers', () => {
   it('formats USD price labels and bilingual confirmations accurately', () => {
     assert.equal(formatPriceDropUsd(129), '$129');
     assert.equal(formatPriceDropUsd(129.95), '$129.95');
+    assert.equal(formatPriceDropUsd(1124.1), '$1,124.10');
 
     const freshMsg = formatPriceDropConfirmation({
       email: 'test@example.com',

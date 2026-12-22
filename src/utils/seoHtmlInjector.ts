@@ -210,6 +210,20 @@ export function injectRouteSeoIntoHtml(
   if (seo.productMeta) {
     html = upsertMetaTagInHead(html, 'property', 'product:price:amount', seo.productMeta.priceAmount);
     html = upsertMetaTagInHead(html, 'property', 'product:price:currency', seo.productMeta.priceCurrency);
+    if (seo.productMeta.salePriceAmount && seo.productMeta.salePriceCurrency) {
+      html = upsertMetaTagInHead(html, 'property', 'product:sale_price:amount', seo.productMeta.salePriceAmount);
+      html = upsertMetaTagInHead(html, 'property', 'product:sale_price:currency', seo.productMeta.salePriceCurrency);
+    } else {
+      html = removeMetaTagFromHead(html, 'property', 'product:sale_price:amount');
+      html = removeMetaTagFromHead(html, 'property', 'product:sale_price:currency');
+    }
+    if (seo.productMeta.originalPriceAmount && seo.productMeta.originalPriceCurrency) {
+      html = upsertMetaTagInHead(html, 'property', 'product:original_price:amount', seo.productMeta.originalPriceAmount);
+      html = upsertMetaTagInHead(html, 'property', 'product:original_price:currency', seo.productMeta.originalPriceCurrency);
+    } else {
+      html = removeMetaTagFromHead(html, 'property', 'product:original_price:amount');
+      html = removeMetaTagFromHead(html, 'property', 'product:original_price:currency');
+    }
     html = upsertMetaTagInHead(html, 'property', 'product:availability', seo.productMeta.availability);
     html = upsertMetaTagInHead(html, 'property', 'product:brand', seo.productMeta.brand);
     html = upsertMetaTagInHead(html, 'property', 'product:category', seo.productMeta.category);
@@ -219,14 +233,24 @@ export function injectRouteSeoIntoHtml(
     } else {
       html = removeMetaTagFromHead(html, 'property', 'product:retailer_item_id');
     }
+    if (seo.productMeta.itemGroupId) {
+      html = upsertMetaTagInHead(html, 'property', 'product:item_group_id', seo.productMeta.itemGroupId);
+    } else {
+      html = removeMetaTagFromHead(html, 'property', 'product:item_group_id');
+    }
   } else {
     html = removeMetaTagFromHead(html, 'property', 'product:price:amount');
     html = removeMetaTagFromHead(html, 'property', 'product:price:currency');
+    html = removeMetaTagFromHead(html, 'property', 'product:sale_price:amount');
+    html = removeMetaTagFromHead(html, 'property', 'product:sale_price:currency');
+    html = removeMetaTagFromHead(html, 'property', 'product:original_price:amount');
+    html = removeMetaTagFromHead(html, 'property', 'product:original_price:currency');
     html = removeMetaTagFromHead(html, 'property', 'product:availability');
     html = removeMetaTagFromHead(html, 'property', 'product:brand');
     html = removeMetaTagFromHead(html, 'property', 'product:category');
     html = removeMetaTagFromHead(html, 'property', 'product:condition');
     html = removeMetaTagFromHead(html, 'property', 'product:retailer_item_id');
+    html = removeMetaTagFromHead(html, 'property', 'product:item_group_id');
   }
 
   html = upsertCanonicalLinkInHead(html, seo.canonicalUrl);
@@ -236,6 +260,7 @@ export function injectRouteSeoIntoHtml(
     ? (structuredDataGraph['@graph'] as Array<Record<string, unknown>>)
     : [];
   const productNode = graphNodes.find((node) => node && node['@type'] === 'Product');
+  const breadcrumbNode = graphNodes.find((node) => node && node['@type'] === 'BreadcrumbList');
   if (seo.productMeta && productNode) {
     html = upsertJsonLdScriptInHead(html, 'product-json-ld-schema', {
       '@context': 'https://schema.org',
@@ -244,6 +269,15 @@ export function injectRouteSeoIntoHtml(
     });
   } else {
     html = removeScriptFromHead(html, 'product-json-ld-schema');
+  }
+  if (seo.productMeta && breadcrumbNode) {
+    html = upsertJsonLdScriptInHead(html, 'product-breadcrumb-json-ld-schema', {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      ...breadcrumbNode,
+    });
+  } else {
+    html = removeScriptFromHead(html, 'product-breadcrumb-json-ld-schema');
   }
 
   return html;

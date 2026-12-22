@@ -7,6 +7,7 @@ import { LazyImage } from './LazyImage';
 import { openExternalUrl } from '../utils/navigation';
 import { resolveCartItemImage, resolveCartItemUnitPrice } from '../utils/checkoutHelpers';
 import { resolveCartDrawerScaleConfig } from '../utils/cartBadgeMotionHelpers';
+import { formatUsdPrice } from '../utils/bundleHelpers';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -197,7 +198,7 @@ export const CartDrawer: React.FC = () => {
                       <h4 className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC] line-clamp-1">
                         {lang === 'ar' ? item.product.nameAr || item.product.name : item.product.name}
                       </h4>
-                      {(item.selectedColor || capacityLabel) && (
+                      {(item.selectedColor || capacityLabel || (item.bundleDiscountPct && item.bundleDiscountPct > 0)) && (
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold mt-0.5">
                           {item.selectedColor && (
                             <span className="text-[#007AFF] dark:text-[#38BDF8]">
@@ -209,12 +210,29 @@ export const CartDrawer: React.FC = () => {
                               {capacityLabel}
                             </span>
                           )}
+                          {item.bundleDiscountPct && item.bundleDiscountPct > 0 && (
+                            <span className="text-emerald-700 dark:text-emerald-400">
+                              {lang === 'ar'
+                                ? `باقة · خصم ${item.bundleDiscountPct}%`
+                                : `Bundle · ${item.bundleDiscountPct}% off`}
+                            </span>
+                          )}
                         </div>
                       )}
                       <div className="flex items-center justify-between mt-2">
-                        <span className="text-sm font-black text-[#007AFF] dark:text-[#38BDF8]">
-                          ${lineTotal}
-                        </span>
+                        <div className="flex items-baseline gap-1.5 tabular-nums">
+                          <span className="text-sm font-black text-[#007AFF] dark:text-[#38BDF8]">
+                            {formatUsdPrice(lineTotal)}
+                          </span>
+                          {item.bundleDiscountPct && item.bundleDiscountPct > 0 && (
+                            <span className="text-[10px] text-[#64748B] dark:text-slate-400 line-through">
+                              {formatUsdPrice(
+                                resolveCartItemUnitPrice({ ...item, bundleDiscountPct: undefined }) *
+                                  item.quantity
+                              )}
+                            </span>
+                          )}
+                        </div>
 
                         {/* Quantity controls */}
                         <div className="flex items-center bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] rounded-lg overflow-hidden">
@@ -225,7 +243,8 @@ export const CartDrawer: React.FC = () => {
                                 item.product.id,
                                 item.quantity - 1,
                                 item.selectedColor,
-                                item.selectedVariant?.id
+                                item.selectedVariant?.id,
+                                item.bundleId
                               )
                             }
                             aria-label={`Decrease quantity for ${item.product.name}`}
@@ -244,7 +263,8 @@ export const CartDrawer: React.FC = () => {
                                 item.product.id,
                                 item.quantity + 1,
                                 item.selectedColor,
-                                item.selectedVariant?.id
+                                item.selectedVariant?.id,
+                                item.bundleId
                               )
                             }
                             aria-label={`Increase quantity for ${item.product.name}`}
@@ -259,7 +279,12 @@ export const CartDrawer: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        removeFromCart(item.product.id, item.selectedColor, item.selectedVariant?.id)
+                        removeFromCart(
+                          item.product.id,
+                          item.selectedColor,
+                          item.selectedVariant?.id,
+                          item.bundleId
+                        )
                       }
                       aria-label={`Remove ${item.product.name} from cart`}
                       className="p-1.5 text-[#64748B] dark:text-slate-400 hover:text-[#DC2626] dark:hover:text-rose-400 transition-colors cursor-pointer"
@@ -299,7 +324,9 @@ export const CartDrawer: React.FC = () => {
             >
               <div className="flex items-center justify-between text-sm">
                 <span className="text-[#64748B] dark:text-slate-400 font-medium">{t.subtotal}</span>
-                <span className="text-xl font-black text-[#007AFF] dark:text-[#38BDF8]">${cartSubtotal} USD</span>
+                <span className="text-xl font-black text-[#007AFF] dark:text-[#38BDF8] tabular-nums">
+                  {formatUsdPrice(cartSubtotal)} USD
+                </span>
               </div>
 
               <div className="space-y-2">

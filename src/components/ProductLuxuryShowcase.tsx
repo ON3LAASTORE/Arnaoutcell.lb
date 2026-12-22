@@ -1355,23 +1355,22 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
             )}
           </div>
 
-          {mode === 'page' && (
-            <div className="pt-1">
-              <PriceDropAlertControl
-                product={product}
-                activePrice={activePrice}
-                selectedVariantId={selectedVariant?.id}
-                selectedColor={selectedColor}
-                selectedCapacityLabel={activeCapacityOption?.label}
-                variantName={selectedVariant?.name}
-                activeSku={activeSku}
-                activeImageUrl={activeHeroImageUrl}
-                lang={lang}
-                source="product_page"
-                storeWhatsapp={whatsappNumber}
-              />
-            </div>
-          )}
+          <div className="pt-1">
+            <PriceDropAlertControl
+              product={product}
+              activePrice={activePrice}
+              selectedVariantId={selectedVariant?.id}
+              selectedColor={selectedColor}
+              selectedCapacityLabel={activeCapacityOption?.label}
+              variantName={selectedVariant?.name}
+              activeSku={activeSku}
+              activeImageUrl={activeHeroImageUrl}
+              lang={lang}
+              source={mode === 'modal' ? 'quick_view' : 'product_page'}
+              variant={mode === 'modal' ? 'compact' : 'card'}
+              storeWhatsapp={whatsappNumber}
+            />
+          </div>
         </div>
       </div>
     </div>

@@ -213,6 +213,9 @@ export interface CartItem {
   selectedColorImage?: string;
   colorPriceAdjustment?: number;
   selectedVariant?: ProductVariant;
+  bundleId?: string;
+  bundleTitle?: string;
+  bundleDiscountPct?: number;
 }
 
 export type OrderStatus =

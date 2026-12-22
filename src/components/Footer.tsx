@@ -4,6 +4,7 @@ import { Phone, MapPin, ShieldCheck, ChevronRight } from 'lucide-react';
 import { StoreLogo } from './StoreLogo';
 import { NewsletterFooterSection } from './NewsletterFooterSection';
 import { StoreHoursWidget } from './StoreHoursWidget';
+import { WinterAccent } from './WinterAccent';
 import {
   getFooterPhones,
   getFooterLocations,
@@ -29,7 +30,7 @@ export const Footer: React.FC = () => {
     <footer
       data-testid="site-footer"
       dir={isArabic ? 'rtl' : 'ltr'}
-      className="bg-[#161A1D] text-[#9CA3AF] pt-[60px] pb-28 md:pb-[40px] border-t border-white/[0.08]"
+      className="bg-[#161A1D] text-[#9CA3AF] pt-[60px] pb-28 md:pb-[40px] border-t border-[#7DD3FC]/20"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Newsletter Subscription Bar */}
@@ -156,10 +157,13 @@ export const Footer: React.FC = () => {
 
         {/* Bottom Copyright & Utility Strip */}
         <div className="mt-10 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#9CA3AF]">
-          <p className="text-center sm:text-left rtl:sm:text-right">
-            {isArabic
-              ? `© 2027 ${storeSettings.storeNameAr || 'أون علاء ستور'} (${storeSettings.storeName || 'ON ALAA STORE'}). جميع الحقوق محفوظة.`
-              : `© 2027 ${storeSettings.storeName || 'ON ALAA STORE'}. Chouf, Lebanon. All rights reserved.`}
+          <p className="text-center sm:text-left rtl:sm:text-right inline-flex items-center gap-1.5 flex-wrap justify-center sm:justify-start">
+            <WinterAccent size="xs" />
+            <span>
+              {isArabic
+                ? `© 2027 ${storeSettings.storeNameAr || 'أون علاء ستور'} (${storeSettings.storeName || 'ON ALAA STORE'}). جميع الحقوق محفوظة.`
+                : `© 2027 ${storeSettings.storeName || 'ON ALAA STORE'}. Chouf, Lebanon. All rights reserved.`}
+            </span>
           </p>
 
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">

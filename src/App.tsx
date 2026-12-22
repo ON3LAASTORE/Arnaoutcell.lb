@@ -13,6 +13,12 @@ import { getDirectionTransitionClass } from './utils/languageToggleHelpers';
 import { recordStorefrontTrafficEvent } from './services/trafficAnalyticsService';
 import { PermissionDeniedModal } from './components/PermissionDeniedModal';
 import { resolveSnowfallThemeColor } from './utils/snowfallHelpers';
+import {
+  SNOWFALL_PREF_STORAGE_KEY,
+  WINTER_THEME_ENABLED,
+  parseStoredSnowfallPref,
+} from './utils/winterThemeHelpers';
+import { WinterThemeBanner } from './components/WinterThemeBanner';
 import { PageTransitionShell } from './components/animations/PageTransitionShell';
 
 const EmptyOverlayFallback: React.FC = () => null;
@@ -132,6 +138,25 @@ const AppContent: React.FC = () => {
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
   const [mountScrollLines, setMountScrollLines] = useState(false);
   const [hasOpenedQrScanner, setHasOpenedQrScanner] = useState(false);
+  const [snowfallEnabled, setSnowfallEnabled] = useState<boolean>(() => {
+    try {
+      return parseStoredSnowfallPref(window.localStorage.getItem(SNOWFALL_PREF_STORAGE_KEY));
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleSnowfall = () => {
+    setSnowfallEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SNOWFALL_PREF_STORAGE_KEY, next ? 'true' : 'false');
+      } catch {
+        // Ignore storage write errors in restricted contexts
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (isQrScannerOpen) {
@@ -217,15 +242,17 @@ const AppContent: React.FC = () => {
               />
             </React.Suspense>
           </ChunkErrorBoundary>
-          <ChunkErrorBoundary silent label="snowfall-overlay">
-            <React.Suspense fallback={null}>
-              <SnowfallOverlay
-                density={55}
-                color={resolveSnowfallThemeColor(isDarkMode)}
-                speed={1}
-              />
-            </React.Suspense>
-          </ChunkErrorBoundary>
+          {WINTER_THEME_ENABLED && snowfallEnabled && (
+            <ChunkErrorBoundary silent label="snowfall-overlay">
+              <React.Suspense fallback={null}>
+                <SnowfallOverlay
+                  density={typeof window !== 'undefined' && window.innerWidth < 768 ? 22 : 48}
+                  color={resolveSnowfallThemeColor(isDarkMode)}
+                  speed={0.9}
+                />
+              </React.Suspense>
+            </ChunkErrorBoundary>
+          )}
           <ChunkErrorBoundary silent label="smooth-scroll">
             <React.Suspense fallback={null}>
               <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !isCompareModalOpen && !isQrScannerOpen} resetKey={currentView} />
@@ -233,6 +260,11 @@ const AppContent: React.FC = () => {
           </ChunkErrorBoundary>
         </>
       )}
+      <WinterThemeBanner
+        lang={lang}
+        snowfallEnabled={snowfallEnabled}
+        onToggleSnowfall={handleToggleSnowfall}
+      />
       <AnnouncementBar />
       <Navbar />
 

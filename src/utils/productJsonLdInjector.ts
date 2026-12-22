@@ -1,16 +1,20 @@
-import { Language, Product } from '../types';
+import { Category, Language, Product } from '../types';
 import {
+  buildProductBreadcrumbSchema,
   buildProductSchema,
   ProductSchemaBuildOptions,
 } from './seoSchemaHelpers';
 
 export const PRODUCT_JSONLD_SCRIPT_ID = 'product-json-ld-schema';
+export const PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID = 'product-breadcrumb-json-ld-schema';
 
 export interface ProductJsonLdInjectOptions {
   origin?: string;
   storeName?: string;
   lang?: Language;
   fallbackImage?: string;
+  categories?: readonly Category[];
+  activeCategory?: Category;
   selectedVariantId?: string | null;
   selectedColor?: string | null;
   scriptId?: string;
@@ -20,6 +24,11 @@ export interface ProductJsonLdInjectOptions {
 export interface ProductJsonLdDocument extends Record<string, unknown> {
   '@context': 'https://schema.org';
   '@type': 'Product';
+}
+
+export interface ProductBreadcrumbJsonLdDocument extends Record<string, unknown> {
+  '@context': 'https://schema.org';
+  '@type': 'BreadcrumbList';
 }
 
 /**
@@ -151,6 +160,79 @@ export function injectProductJsonLdSchema(
   } else {
     scriptEl.removeAttribute('data-color');
   }
+  scriptEl.textContent = serialized;
+
+  return () => {
+    const activeEl = doc.getElementById(scriptId);
+    if (activeEl && activeEl.getAttribute('data-product-id') === product.id) {
+      activeEl.remove();
+    }
+  };
+}
+
+/**
+ * Generates a standalone Schema.org `BreadcrumbList` JSON-LD payload for Google Lebanon
+ * rich breadcrumb snippets on product detail pages. Shares the exact `@id` with the
+ * page `@graph` node so search engines unify them without duplicate entities.
+ */
+export function buildProductBreadcrumbJsonLdMarkup(
+  product: Product,
+  options: ProductJsonLdInjectOptions = {}
+): ProductBreadcrumbJsonLdDocument {
+  const origin = resolveInjectorOrigin(options.origin);
+  const storeName = (options.storeName || 'ON ALAA STORE').trim();
+  const lang: Language = options.lang === 'ar' ? 'ar' : 'en';
+
+  const breadcrumbNode = buildProductBreadcrumbSchema(product, {
+    origin,
+    storeName,
+    lang,
+    categories: options.categories,
+    activeCategory: options.activeCategory,
+  });
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    ...breadcrumbNode,
+  };
+}
+
+/**
+ * Dynamically creates or updates a `<script id="product-breadcrumb-json-ld-schema" type="application/ld+json">`
+ * tag in `document.head` with the active product's localized `BreadcrumbList` hierarchy.
+ */
+export function injectProductBreadcrumbJsonLdSchema(
+  product: Product | null | undefined,
+  options: ProductJsonLdInjectOptions = {}
+): () => void {
+  const doc =
+    options.targetDocument !== undefined
+      ? options.targetDocument
+      : typeof document !== 'undefined'
+      ? document
+      : null;
+  const scriptId = options.scriptId || PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID;
+
+  if (!doc || !doc.head || !product || !product.id) {
+    removeProductJsonLdSchema(doc, scriptId);
+    return () => {};
+  }
+
+  const payload = buildProductBreadcrumbJsonLdMarkup(product, options);
+  const serialized = serializeJsonLdSafe(payload);
+
+  let scriptEl = doc.getElementById(scriptId) as HTMLScriptElement | null;
+  if (!scriptEl) {
+    scriptEl = doc.createElement('script');
+    scriptEl.id = scriptId;
+    scriptEl.type = 'application/ld+json';
+    doc.head.appendChild(scriptEl);
+  } else if (scriptEl.type !== 'application/ld+json') {
+    scriptEl.type = 'application/ld+json';
+  }
+
+  scriptEl.setAttribute('data-product-id', product.id);
   scriptEl.textContent = serialized;
 
   return () => {

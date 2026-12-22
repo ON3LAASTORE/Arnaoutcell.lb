@@ -9,7 +9,10 @@ import { ProductLuxuryShowcase, ProductShareTriggerContext } from '../components
 import { ProductDetailTabs } from '../components/ProductDetailTabs';
 import { ProductFaqAccordion } from '../components/ProductFaqAccordion';
 import { Product, ProductVariant } from '../types';
-import { injectProductJsonLdSchema } from '../utils/productJsonLdInjector';
+import {
+  injectProductBreadcrumbJsonLdSchema,
+  injectProductJsonLdSchema,
+} from '../utils/productJsonLdInjector';
 import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 import { resolveCatalogProductAliasId } from '../utils/catalogMergeHelpers';
@@ -133,19 +136,27 @@ export const ProductDetailPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.id]);
 
-  // Dynamically inject Schema.org Product JSON-LD markup for Google Search Rich Results
+  // Dynamically inject Schema.org Product and BreadcrumbList JSON-LD markup for Google Search Rich Results
   useEffect(() => {
     if (!product?.id || typeof window === 'undefined') return undefined;
-    return injectProductJsonLdSchema(product, {
+    const sharedOptions = {
       origin: window.location.origin,
       storeName: storeSettings.storeName || 'ON ALAA STORE',
       lang,
       fallbackImage: resolveStoreLogoUrl(storeSettings.logoUrl),
+      categories,
       selectedVariantId,
       selectedColor: selectedProductColor,
-    });
+    };
+    const cleanupProduct = injectProductJsonLdSchema(product, sharedOptions);
+    const cleanupBreadcrumb = injectProductBreadcrumbJsonLdSchema(product, sharedOptions);
+    return () => {
+      cleanupProduct();
+      cleanupBreadcrumb();
+    };
   }, [
     product,
+    categories,
     storeSettings.storeName,
     storeSettings.logoUrl,
     lang,

@@ -9,6 +9,7 @@ interface StoreLogoProps {
   onClick?: () => void;
   adminMode?: boolean;
   inverted?: boolean;
+  forceLight?: boolean;
 }
 
 export const StoreLogo: React.FC<StoreLogoProps> = ({
@@ -18,6 +19,7 @@ export const StoreLogo: React.FC<StoreLogoProps> = ({
   onClick,
   adminMode = false,
   inverted = false,
+  forceLight = false,
 }) => {
   const { storeSettings, lang } = useShop();
 
@@ -78,7 +80,13 @@ export const StoreLogo: React.FC<StoreLogoProps> = ({
     >
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
         {/* Official Circular Profile Emblem on deep dark backing so neon glow and metallic outer ring never clip */}
-        <div className="shrink-0 overflow-hidden rounded-full bg-[#000000] p-[1.5px] border border-[#1E3A5F]/85 dark:border-[#38BDF8]/45 ring-1 ring-[#007AFF]/30 shadow-[0_0_12px_rgba(0,122,255,0.24)] flex items-center justify-center transition-transform group-hover:scale-105">
+        <div
+          className={`shrink-0 overflow-hidden rounded-full bg-[#000000] p-[1.5px] border ring-1 ring-[#007AFF]/30 shadow-[0_0_12px_rgba(0,122,255,0.24)] flex items-center justify-center transition-transform group-hover:scale-105 ${
+            forceLight
+              ? 'border-[#1E3A5F]/85'
+              : 'border-[#1E3A5F]/85 dark:border-[#38BDF8]/45'
+          }`}
+        >
           <div className={`${sizeClasses.image} rounded-full overflow-hidden bg-[#000000] flex items-center justify-center`}>
             <img
               src={logoUrl}
@@ -102,12 +110,22 @@ export const StoreLogo: React.FC<StoreLogoProps> = ({
         <div className="leading-tight min-w-0">
           <span
             className={`font-black tracking-tight block whitespace-nowrap truncate group-hover:text-[#007AFF] transition-colors ${
-              inverted ? 'text-white' : 'text-[#172033] dark:text-[#F8FAFC]'
+              inverted
+                ? 'text-white'
+                : forceLight
+                ? 'text-[#172033]'
+                : 'text-[#172033] dark:text-[#F8FAFC]'
             } ${sizeClasses.title}`}
           >
             {firstWord} <span className="text-[#007AFF]">{restWords}</span>
               {adminMode && (
-                <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-slate-700 rounded-md tracking-normal">
+                <span
+                  className={`ml-1.5 px-1.5 py-0.5 text-[10px] font-bold border rounded-md tracking-normal ${
+                    forceLight
+                      ? 'bg-[#EAF3FF] text-[#007AFF] border-[#BAE6FD]'
+                      : 'bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] border-[#BAE6FD] dark:border-slate-700'
+                  }`}
+                >
                   ADMIN
                 </span>
               )}
@@ -115,7 +133,11 @@ export const StoreLogo: React.FC<StoreLogoProps> = ({
             {showTagline && tagline && (
               <span
                 className={`font-medium block truncate max-w-[115px] sm:max-w-[290px] lg:max-w-[340px] ${
-                  inverted ? 'text-[#9CA3AF]' : 'text-[#64748B] dark:text-slate-400'
+                  inverted
+                    ? 'text-[#9CA3AF]'
+                    : forceLight
+                    ? 'text-[#64748B]'
+                    : 'text-[#64748B] dark:text-slate-400'
                 } ${sizeClasses.tagline}`}
               >
                 {tagline}

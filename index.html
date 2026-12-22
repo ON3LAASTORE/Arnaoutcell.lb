@@ -27,7 +27,7 @@
     <meta property="og:url" content="https://onalaastore.com/" />
     <meta property="og:title" content="ON ALAA STORE | Flagship Tech &amp; Mobile Catalog Lebanon" />
     <meta property="og:description" content="Explore the ON ALAA STORE catalog in Lebanon: flagship smartphones, MacBooks, GaN chargers &amp; audio gear with official warranty and all-Lebanon delivery." />
-    <meta property="og:image" content="/images/on-alaa-store-catalog-og.jpg" />
+    <meta property="og:image" content="https://onalaastore.com/images/on-alaa-store-catalog-og.jpg" />
     <meta property="og:image:alt" content="ON ALAA STORE Brand Catalog — Flagship Smartphones, MacBooks, GaN Chargers &amp; Audio Gear in Lebanon" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1376" />
@@ -43,7 +43,7 @@
     <meta name="twitter:url" content="https://onalaastore.com/" />
     <meta name="twitter:title" content="ON ALAA STORE | Flagship Tech &amp; Mobile Catalog Lebanon" />
     <meta name="twitter:description" content="Explore the ON ALAA STORE catalog in Lebanon: flagship smartphones, MacBooks, GaN chargers &amp; audio gear with official warranty and all-Lebanon delivery." />
-    <meta name="twitter:image" content="/images/on-alaa-store-catalog-og.jpg" />
+    <meta name="twitter:image" content="https://onalaastore.com/images/on-alaa-store-catalog-og.jpg" />
     <meta name="twitter:image:alt" content="ON ALAA STORE Brand Catalog — Flagship Smartphones, MacBooks, GaN Chargers &amp; Audio Gear in Lebanon" />
     <meta name="twitter:label1" content="Featured Brands" />
     <meta name="twitter:data1" content="Apple, Samsung, Xiaomi, Anker, JBL &amp; Baseus" />
@@ -54,14 +54,27 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "WebSite",
+            "@id": "https://onalaastore.com/#website",
+            "url": "https://onalaastore.com/",
+            "name": "ON ALAA STORE",
+            "inLanguage": ["en", "ar"],
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "https://onalaastore.com/?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            }
+          },
+          {
             "@type": "ElectronicsStore",
-            "@id": "/#organization",
+            "@id": "https://onalaastore.com/#organization",
+            "url": "https://onalaastore.com/",
             "name": "ON ALAA STORE",
             "alternateName": "متجر ON ALAA STORE",
             "description": "ON ALAA STORE — Online Tech Store based in Chouf with fast delivery available to all Lebanon. Authentic smartphones, laptops, gaming gear, and tech accessories.",
             "telephone": "+96170773067",
             "priceRange": "$$",
-            "image": "/on-alaa-store-profile.png",
+            "image": "https://onalaastore.com/on-alaa-store-profile.png",
             "address": {
               "@type": "PostalAddress",
               "addressLocality": "Chouf",
@@ -77,7 +90,7 @@
                 "@type": "OpeningHoursSpecification",
                 "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
                 "opens": "10:00",
-                "closes": "01:00"
+                "closes": "22:00"
               }
             ],
             "paymentAccepted": "Cash on Delivery, Whish Money",

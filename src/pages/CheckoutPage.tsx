@@ -22,6 +22,7 @@ import {
   validateAndCalculatePromoDiscount,
   validateCartBeforeCheckout,
 } from '../utils/checkoutHelpers';
+import { formatUsdPrice } from '../utils/bundleHelpers';
 
 export const CheckoutPage: React.FC = () => {
   const {
@@ -470,15 +471,20 @@ export const CheckoutPage: React.FC = () => {
                             <span className="font-semibold text-[#172033] dark:text-[#F8FAFC] block truncate">
                               {lang === 'ar' ? item.product.nameAr || item.product.name : item.product.name}
                             </span>
-                            <span className="text-[10px] text-[#64748B] dark:text-slate-400">
+                            <span className="text-[10px] text-[#64748B] dark:text-slate-400 tabular-nums">
                               x{item.quantity}
                               {item.selectedColor ? ` • ${item.selectedColor}` : ''}
                               {capacityLabel ? ` • ${capacityLabel}` : ''}
+                              {item.bundleDiscountPct && item.bundleDiscountPct > 0
+                                ? lang === 'ar'
+                                  ? ` • باقة خصم ${item.bundleDiscountPct}%`
+                                  : ` • Bundle ${item.bundleDiscountPct}% off`
+                                : ''}
                             </span>
                           </div>
                         </div>
-                        <span className="font-black text-[#007AFF] dark:text-[#38BDF8] flex-shrink-0">
-                          ${lineTotal}
+                        <span className="font-black text-[#007AFF] dark:text-[#38BDF8] flex-shrink-0 tabular-nums">
+                          {formatUsdPrice(lineTotal)}
                         </span>
                       </div>
                     );
@@ -549,7 +555,7 @@ export const CheckoutPage: React.FC = () => {
                 <div className="space-y-2 pt-3 border-t border-[#DCE5F0] dark:border-[#1E293B] text-xs">
                   <div className="flex justify-between text-[#172033] dark:text-[#F8FAFC]">
                     <span>{t.subtotal}</span>
-                    <span className="font-bold">${cartSubtotal} USD</span>
+                    <span className="font-bold tabular-nums">{formatUsdPrice(cartSubtotal)} USD</span>
                   </div>
 
                   {appliedDiscount > 0 && (
@@ -561,14 +567,14 @@ export const CheckoutPage: React.FC = () => {
                         {lang === 'ar' ? 'الخصم' : 'Promo Discount'}
                         {promoCode ? ` (${promoCode})` : ''}:
                       </span>
-                      <span>-${appliedDiscount} USD</span>
+                      <span className="tabular-nums">-{formatUsdPrice(appliedDiscount)} USD</span>
                     </div>
                   )}
 
                   <div className="flex justify-between text-[#172033] dark:text-[#F8FAFC]">
                     <span>{t.deliveryFee} ({selectedZone ? (lang === 'ar' ? selectedZone.nameAr : selectedZone.nameEn) : ''})</span>
-                    <span className="font-bold text-[#007AFF] dark:text-[#38BDF8]">
-                      {deliveryFee === 0 ? (lang === 'ar' ? 'مجاني' : 'FREE') : `$${deliveryFee} USD`}
+                    <span className="font-bold text-[#007AFF] dark:text-[#38BDF8] tabular-nums">
+                      {deliveryFee === 0 ? (lang === 'ar' ? 'مجاني' : 'FREE') : `${formatUsdPrice(deliveryFee)} USD`}
                     </span>
                   </div>
 
@@ -576,9 +582,9 @@ export const CheckoutPage: React.FC = () => {
                     <span className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">{t.total}</span>
                     <span
                       data-testid="checkout-grand-total"
-                      className="text-2xl font-black text-[#007AFF] dark:text-[#38BDF8]"
+                      className="text-2xl font-black text-[#007AFF] dark:text-[#38BDF8] tabular-nums"
                     >
-                      ${grandTotal} USD
+                      {formatUsdPrice(grandTotal)} USD
                     </span>
                   </div>
                 </div>

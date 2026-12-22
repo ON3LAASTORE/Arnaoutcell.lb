@@ -45,7 +45,7 @@ import {
   removeCategoryFromCloud,
 } from './categoryFirestoreService';
 import { db } from '../firebase';
-import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { resolveStoreLogoUrl } from '../utils/storeSettingsHelpers';
 import { hasLegacyScheduleText, migrateOpeningSchedule } from '../utils/storeSchedule';
 import {
@@ -70,8 +70,9 @@ import {
   extractAllProductMediaTargets,
   MediaCleanupTarget,
 } from '../utils/productMediaHelpers';
-import { commitStorageUploads } from '../utils/storageCleanupHelpers';
+import { commitStorageUploads, getCleanupTargetKey } from '../utils/storageCleanupHelpers';
 import {
+  cleanupProductMediaTargets,
   ProductMediaCleanupDeps,
   rollbackUploadedMediaOnWriteFailure,
 } from './productMediaService';
@@ -904,6 +905,26 @@ export async function deleteProductAsync(productId: string): Promise<DeleteProdu
     };
   }
 
+  if (deleted) {
+    const remainingKeys = new Set<string>();
+    for (const remainingProduct of products) {
+      for (const target of extractAllProductMediaTargets(remainingProduct)) {
+        const key = getCleanupTargetKey(target);
+        if (key) remainingKeys.add(key);
+      }
+    }
+    const orphanTargets = extractAllProductMediaTargets(deleted).filter((target) => {
+      const key = getCleanupTargetKey(target);
+      return Boolean(key) && !remainingKeys.has(key);
+    });
+    if (orphanTargets.length > 0) {
+      void cleanupProductMediaTargets(orphanTargets, {
+        productId: safeId,
+        reason: 'failed_cleanup',
+      }).catch(() => {});
+    }
+  }
+
   recordAdminActivity({
     action: 'product_deleted',
     titleEn: `Deleted product: ${deleted?.name || safeId}`,
@@ -1268,6 +1289,9 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
   }
 
   currentOrder.status = newStatus;
+  if (!Array.isArray(currentOrder.statusHistory)) {
+    currentOrder.statusHistory = [];
+  }
   currentOrder.statusHistory.push({
     status: newStatus,
     timestamp: nowIso,
@@ -1303,6 +1327,7 @@ export function updateOrderStatus(orderId: string, newStatus: OrderStatus, note?
     updateDoc(doc(db, 'orders', orderId), {
       status: newStatus,
       statusHistory: currentOrder.statusHistory,
+      updatedAt: serverTimestamp(),
     }).catch((err) => {
       if (isFirestoreQuotaExceededError(err)) {
         markFirestoreQuotaExceeded();

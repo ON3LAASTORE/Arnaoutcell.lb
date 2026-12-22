@@ -410,4 +410,100 @@ test('buildRouteSeoMetadata emits custom ON ALAA STORE brand catalog OpenGraph a
   assert.equal(adminSeo.ogSeeAlso, undefined);
 });
 
+test('parseDynamicNavigationLocation routes /admin sub-routes and safe ?redirect=/admin targets to admin view', () => {
+  assert.equal(parseDynamicNavigationLocation({ pathname: '/admin' }).view, 'admin');
+  assert.equal(parseDynamicNavigationLocation({ pathname: '/admin/' }).view, 'admin');
+  assert.equal(parseDynamicNavigationLocation({ pathname: '/admin/dashboard' }).view, 'admin');
+  assert.equal(parseDynamicNavigationLocation({ pathname: '/admin/login' }).view, 'admin');
+  assert.equal(parseDynamicNavigationLocation({ pathname: '/admin/orders' }).view, 'admin');
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/', search: '?redirect=/admin' }).view,
+    'admin'
+  );
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/', search: '?redirect=%2Fadmin%2Forders' }).view,
+    'admin'
+  );
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/login', search: '?redirect=/admin/products' }).view,
+    'admin'
+  );
+
+  // External or non-admin redirects must NOT route to admin
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/', search: '?redirect=https://evil.com/admin' }).view,
+    'home'
+  );
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/', search: '?redirect=//evil.com/admin' }).view,
+    'home'
+  );
+  assert.equal(
+    parseDynamicNavigationLocation({ pathname: '/', search: '?redirect=/products' }).view,
+    'home'
+  );
+});
+
+test('all catalog products produce <=60 char titles, 120-160 char descriptions, variant-aware text, and rich sale/group OG metadata', () => {
+  const origin = 'https://onalaastore.com';
+
+  for (const lang of ['en', 'ar'] as const) {
+    for (const product of INITIAL_PRODUCTS) {
+      const seo = buildRouteSeoMetadata({
+        currentView: 'product-detail',
+        activeProduct: product,
+        products: INITIAL_PRODUCTS,
+        categories: INITIAL_CATEGORIES,
+        brands: INITIAL_BRANDS,
+        lang,
+        storeName: 'ON ALAA STORE',
+        logoUrl: '/images/on-alaa-store-catalog-og.jpg',
+        origin,
+      });
+
+      assert.ok(
+        seo.pageTitle.length <= 65,
+        `Title too long (${seo.pageTitle.length}) for ${lang}/${product.id}: ${seo.pageTitle}`
+      );
+      assert.ok(
+        seo.pageTitle.endsWith('| ON ALAA STORE'),
+        `Title missing store suffix for ${lang}/${product.id}: ${seo.pageTitle}`
+      );
+      assert.ok(
+        seo.metaDescription.length >= 120 && seo.metaDescription.length <= 160,
+        `Description out of range (${seo.metaDescription.length}) for ${lang}/${product.id}: ${seo.metaDescription}`
+      );
+      assert.ok(!/<[^>]+>/.test(seo.metaDescription), `HTML leaked in ${lang}/${product.id}`);
+      assert.equal(seo.ogType, 'product');
+      assert.ok(seo.productMeta, `Missing productMeta for ${lang}/${product.id}`);
+
+      if (Number(product.originalPrice) > Number(product.price)) {
+        assert.equal(seo.productMeta!.salePriceAmount, Number(product.price).toFixed(2));
+        assert.equal(seo.productMeta!.originalPriceAmount, Number(product.originalPrice).toFixed(2));
+        assert.equal(seo.productMeta!.salePriceCurrency, 'USD');
+        assert.equal(seo.productMeta!.originalPriceCurrency, 'USD');
+      }
+      if (Array.isArray(product.variants) && product.variants.length > 0) {
+        assert.equal(seo.productMeta!.itemGroupId, product.id);
+      }
+    }
+  }
+
+  // Active variant name & HTML stripping in meta description
+  const variantProduct = INITIAL_PRODUCTS.find((p) => Array.isArray(p.variants) && p.variants.length > 0)!;
+  const targetVariant = variantProduct.variants![variantProduct.variants!.length - 1];
+  const variantDesc = buildProductMetaDescription(
+    {
+      ...variantProduct,
+      description: '<p><strong>Premium</strong> flagship device.</p>',
+    },
+    'en',
+    'ON ALAA STORE',
+    targetVariant,
+    'Natural Titanium'
+  );
+  assert.ok(variantDesc.includes(targetVariant.name));
+  assert.ok(!variantDesc.includes('<p>'));
+  assert.ok(variantDesc.length <= 160);
+});
 

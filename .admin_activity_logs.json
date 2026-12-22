@@ -1,5 +1,23 @@
 [
   {
+    "id": "audit-1797941191717-e76pox",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: Tecno Spark 50C - 4GB Ram - 128GB Storage",
+    "titleAr": "تم حذف المنتج: تكنو سبارك 50C - رام 4 جيجابايت - سعة 128 جيجابايت",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "Tecno Spark 50C - 4GB Ram - 128GB Storage (prod-tecno-spark-50c)",
+    "details": "Removed Tecno item ($190) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-22T12:06:31.717Z"
+  },
+  {
     "id": "audit-1797776514211-70ex4n",
     "action": "product_updated",
     "titleEn": "Updated product: Apple iPhone Duo",

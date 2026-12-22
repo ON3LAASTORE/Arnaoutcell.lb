@@ -3,9 +3,10 @@ import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { saveProductAsync } from '../../services/storageService';
 import { Product } from '../../types';
-import { Flame, Search, Share2 } from 'lucide-react';
+import { Flame, Package, Search, Share2 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE } from '../../utils/imageResolutionHelpers';
+import { AdminBundlesSection } from './AdminBundlesSection';
 
 interface AdminOffersProps {
   onShareProduct?: (productId: string) => void;
@@ -14,6 +15,7 @@ interface AdminOffersProps {
 export const AdminOffers: React.FC<AdminOffersProps> = ({ onShareProduct }) => {
   const { lang, products, refreshData } = useShop();
   const { requirePermission } = useAdmin();
+  const [activeTab, setActiveTab] = useState<'offers' | 'bundles'>('offers');
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState('');
   const [offerError, setOfferError] = useState('');
@@ -101,6 +103,49 @@ export const AdminOffers: React.FC<AdminOffersProps> = ({ onShareProduct }) => {
           {offerProducts.length} {lang === 'ar' ? 'عروض نشطة' : 'Active Offers'}
         </span>
       </div>
+
+      {/* Segmented Tabs */}
+      <div
+        role="tablist"
+        aria-label={lang === 'ar' ? 'أقسام العروض' : 'Promotions sections'}
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F5F8FC] border border-[#DCE5F0]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'offers'}
+          data-testid="admin-tab-flash-offers"
+          onClick={() => setActiveTab('offers')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+            activeTab === 'offers'
+              ? 'bg-white text-[#172033] shadow-xs border border-[#DCE5F0]'
+              : 'text-[#64748B] hover:text-[#172033]'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5 text-[#DC2626]" />
+          <span>{lang === 'ar' ? 'العروض الخاصة' : 'Flash Offers'}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'bundles'}
+          data-testid="admin-tab-bundles"
+          onClick={() => setActiveTab('bundles')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+            activeTab === 'bundles'
+              ? 'bg-white text-[#007AFF] shadow-xs border border-[#DCE5F0]'
+              : 'text-[#64748B] hover:text-[#172033]'
+          }`}
+        >
+          <Package className="w-3.5 h-3.5 text-[#007AFF]" />
+          <span>{lang === 'ar' ? 'باقات التوفير' : 'Bundle & Save Packs'}</span>
+        </button>
+      </div>
+
+      {activeTab === 'bundles' ? (
+        <AdminBundlesSection />
+      ) : (
+        <>
 
       {feedback && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#16A34A] text-xs font-semibold">
@@ -236,6 +281,8 @@ export const AdminOffers: React.FC<AdminOffersProps> = ({ onShareProduct }) => {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

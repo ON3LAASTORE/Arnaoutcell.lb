@@ -16,23 +16,46 @@ export interface CatalogMediaFileItem {
   sizeBytes: number;
   uploadedAtMs: number;
   mimeType: string;
+  source?: 'media' | 'attachment';
+  kind?: 'image' | 'file';
+  displayName?: string;
 }
 
 const MIN_REAL_MEDIA_BYTES = 500;
 const MEDIA_FILENAME_PATTERN = /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i;
+const ATTACHMENT_FILENAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
+
+const ATTACHMENT_EXT_TO_MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.csv': 'text/csv',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.zip': 'application/zip',
+  '.json': 'application/json',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
 
 function getMimeTypeFromFilename(fileName: string): string {
   const ext = path.extname(fileName).toLowerCase();
-  if (ext === '.png') return 'image/png';
-  if (ext === '.webp') return 'image/webp';
-  return 'image/jpeg';
+  return ATTACHMENT_EXT_TO_MIME[ext] || 'image/jpeg';
 }
 
 function extractUploadTimestampFromFilename(fileName: string, fallbackMs: number): number {
-  const match = fileName.match(/^prod-img-(\d{10,16})-/i);
+  const match = fileName.match(/^prod-(?:img|att)-(\d{10,16})-/i);
   if (!match) return fallbackMs;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs;
+}
+
+function extractAttachmentDisplayName(fileName: string): string {
+  const stripped = fileName.replace(/^prod-att-\d{10,16}-[a-f0-9]+-/i, '');
+  return stripped || fileName;
 }
 
 /**
@@ -72,6 +95,66 @@ export function listCatalogMediaFiles(mediaDir: string): CatalogMediaFileItem[] 
       sizeBytes: stat.size,
       uploadedAtMs: extractUploadTimestampFromFilename(entry.name, Math.round(stat.mtimeMs)),
       mimeType: getMimeTypeFromFilename(entry.name),
+      source: 'media',
+      kind: 'image',
+    });
+  }
+
+  return items.sort((a, b) => b.uploadedAtMs - a.uploadedAtMs);
+}
+
+/**
+ * Lists valid user-uploaded files (images and documents) from `attachmentsDir`,
+ * filtering out hidden/unsafe names, unsupported extensions, and tiny test fixtures (<=500B),
+ * returning entries sorted newest-first.
+ */
+export function listCatalogAttachmentFiles(attachmentsDir: string): CatalogMediaFileItem[] {
+  if (!attachmentsDir || !fs.existsSync(attachmentsDir)) {
+    return [];
+  }
+
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(attachmentsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const items: CatalogMediaFileItem[] = [];
+  for (const entry of entries) {
+    if (
+      !entry.isFile() ||
+      entry.name.startsWith('.') ||
+      entry.name.includes('..') ||
+      !ATTACHMENT_FILENAME_PATTERN.test(entry.name)
+    ) {
+      continue;
+    }
+    const ext = path.extname(entry.name).toLowerCase();
+    const mimeType = ATTACHMENT_EXT_TO_MIME[ext];
+    if (!mimeType) {
+      continue;
+    }
+    const fullPath = path.join(attachmentsDir, entry.name);
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(fullPath);
+    } catch {
+      continue;
+    }
+    if (stat.size <= MIN_REAL_MEDIA_BYTES) {
+      continue;
+    }
+    const isImage = mimeType.startsWith('image/');
+    items.push({
+      fileName: entry.name,
+      url: `/api/catalog/attachments/${entry.name}`,
+      sizeBytes: stat.size,
+      uploadedAtMs: extractUploadTimestampFromFilename(entry.name, Math.round(stat.mtimeMs)),
+      mimeType,
+      source: 'attachment',
+      kind: isImage ? 'image' : 'file',
+      displayName: extractAttachmentDisplayName(entry.name),
     });
   }
 

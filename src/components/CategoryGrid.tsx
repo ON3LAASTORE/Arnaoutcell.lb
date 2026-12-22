@@ -9,6 +9,7 @@ import {
 import { resolveFullResolutionImageUrl } from '../utils/imageResolutionHelpers';
 import { ScrollReveal } from './animations/ScrollReveal';
 import { SpatialTiltCard } from './animations/SpatialTiltCard';
+import { WinterAccent } from './WinterAccent';
 
 import phonesBannerImg from '../assets/images/cat_banner_phones_1794926015025.jpg';
 import laptopsBannerImg from '../assets/images/cat_banner_laptops_1794926015514.jpg';
@@ -80,10 +81,13 @@ export const CategoryGrid: React.FC<CategoryGridProps> = ({
         <ScrollReveal>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0070F3] dark:text-[#38BDF8] mb-2">
-              {lang === 'ar'
-                ? `${categories.length} قسماً متخصصاً`
-                : `${categories.length} Specialized Departments`}
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0070F3] dark:text-[#38BDF8] mb-2 inline-flex items-center gap-1.5">
+              <span>
+                {lang === 'ar'
+                  ? `${categories.length} قسماً متخصصاً`
+                  : `${categories.length} Specialized Departments`}
+              </span>
+              <WinterAccent size="xs" />
             </p>
             <h2
               id="category-showcase-heading"

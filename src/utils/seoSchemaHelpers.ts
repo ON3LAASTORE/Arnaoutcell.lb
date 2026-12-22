@@ -23,6 +23,7 @@ export interface StructuredDataGraphParams {
   selectedVariantId?: string | null;
   selectedColor?: string | null;
   products: Product[];
+  categories?: Category[];
   activeCategory?: Category;
   selectedBrandName?: string | null;
   lang: Language;
@@ -31,6 +32,15 @@ export interface StructuredDataGraphParams {
   metaDescription: string;
   canonicalUrl: string;
   logoUrl: string;
+}
+
+export interface ProductBreadcrumbBuildOptions {
+  origin: string;
+  storeName: string;
+  lang: Language;
+  categories?: readonly Category[];
+  activeCategory?: Category;
+  canonicalUrl?: string;
 }
 
 const VALID_GTIN_REGEX = /^\d{8}(\d{4,6})?$/;
@@ -274,28 +284,19 @@ export function buildProductSchema(
     }));
   }
 
-  const storedReviews = Array.isArray(product.reviews) ? product.reviews : [];
-  const effectiveReviewCount = Math.max(
-    Number(product.reviewCount) || 0,
-    storedReviews.length
-  );
-
-  if (effectiveReviewCount > 0) {
-    schema.aggregateRating = {
-      '@type': 'AggregateRating',
-      ratingValue: Number(Number(product.rating || 5).toFixed(1)),
-      reviewCount: effectiveReviewCount,
-      bestRating: 5,
-      worstRating: 1,
-    };
+  const aggregateRating = buildAggregateRatingSchema(product);
+  if (aggregateRating) {
+    schema.aggregateRating = aggregateRating;
   }
 
+  const storedReviews = Array.isArray(product.reviews) ? product.reviews : [];
   if (storedReviews.length > 0) {
+    const defaultAuthor = options.lang === 'ar' ? 'عميل موثق' : 'Verified Customer';
     schema.review = storedReviews.slice(0, 10).map((rev) => ({
       '@type': 'Review',
       author: {
         '@type': 'Person',
-        name: rev.userName || 'Verified Customer',
+        name: (rev.userName || '').trim() || defaultAuthor,
       },
       datePublished: rev.date,
       reviewBody: rev.comment,
@@ -309,6 +310,142 @@ export function buildProductSchema(
   }
 
   return schema;
+}
+
+/**
+ * Builds a Google-compliant Schema.org `AggregateRating` object strictly from real
+ * review counts / stored reviews, clamped to `[1, 5]`. Returns `undefined` when no
+ * verified ratings or reviews exist to avoid synthetic review-snippet spam.
+ */
+export function buildAggregateRatingSchema(
+  product: Pick<Product, 'rating' | 'reviewCount' | 'reviews'>
+): Record<string, unknown> | undefined {
+  const storedReviews = Array.isArray(product.reviews) ? product.reviews : [];
+  const validReviewRatings = storedReviews
+    .map((rev) => Number(rev?.rating))
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+
+  const declaredReviewCount = Number(product.reviewCount);
+  const safeDeclaredCount =
+    Number.isFinite(declaredReviewCount) && declaredReviewCount > 0
+      ? Math.floor(declaredReviewCount)
+      : 0;
+  const effectiveReviewCount = Math.max(safeDeclaredCount, storedReviews.length);
+
+  if (effectiveReviewCount <= 0) {
+    return undefined;
+  }
+
+  const rawProductRating = Number(product.rating);
+  let resolvedRating: number;
+  if (Number.isFinite(rawProductRating) && rawProductRating > 0) {
+    resolvedRating = rawProductRating;
+  } else if (validReviewRatings.length > 0) {
+    const sum = validReviewRatings.reduce((acc, n) => acc + n, 0);
+    resolvedRating = sum / validReviewRatings.length;
+  } else {
+    return undefined;
+  }
+
+  const clampedRating = Number(Math.min(5, Math.max(1, resolvedRating)).toFixed(1));
+
+  return {
+    '@type': 'AggregateRating',
+    ratingValue: clampedRating,
+    reviewCount: effectiveReviewCount,
+    ratingCount: effectiveReviewCount,
+    bestRating: 5,
+    worstRating: 1,
+  };
+}
+
+/**
+ * Builds a clean, non-hash, localized Schema.org `BreadcrumbList` for product detail pages:
+ * Store Home → Products → Category (by real slug) → Brand (when distinct) → Product.
+ */
+export function buildProductBreadcrumbSchema(
+  product: Product,
+  options: ProductBreadcrumbBuildOptions
+): Record<string, unknown> {
+  const cleanOrigin = options.origin.replace(/\/+$/, '');
+  const productUrl =
+    options.canonicalUrl && /^https?:\/\//i.test(options.canonicalUrl) && !options.canonicalUrl.includes('#/')
+      ? options.canonicalUrl
+      : `${cleanOrigin}/product/${encodeURIComponent(product.id)}`;
+  const isArabic = options.lang === 'ar';
+  const productCategoryRaw = (product.category || '').trim();
+  const productCategoryLower = productCategoryRaw.toLowerCase();
+
+  const matchedCategory =
+    options.activeCategory ||
+    (Array.isArray(options.categories) && productCategoryLower
+      ? options.categories.find(
+          (cat) =>
+            cat.name.trim().toLowerCase() === productCategoryLower ||
+            cat.slug.trim().toLowerCase() === productCategoryLower ||
+            (cat.nameAr || '').trim().toLowerCase() === productCategoryLower
+        )
+      : undefined);
+
+  const items: Array<{ '@type': 'ListItem'; position: number; name: string; item: string }> = [
+    {
+      '@type': 'ListItem',
+      position: 1,
+      name: options.storeName || 'ON ALAA STORE',
+      item: `${cleanOrigin}/`,
+    },
+    {
+      '@type': 'ListItem',
+      position: 2,
+      name: isArabic ? 'المنتجات' : 'Products',
+      item: `${cleanOrigin}/products`,
+    },
+  ];
+
+  const categoryName = matchedCategory
+    ? isArabic
+      ? matchedCategory.nameAr || matchedCategory.name
+      : matchedCategory.name
+    : productCategoryRaw;
+
+  if (categoryName) {
+    const categoryUrl = matchedCategory?.slug
+      ? `${cleanOrigin}/category/${encodeURIComponent(matchedCategory.slug.trim())}`
+      : `${cleanOrigin}/products`;
+    items.push({
+      '@type': 'ListItem',
+      position: items.length + 1,
+      name: categoryName,
+      item: categoryUrl,
+    });
+  }
+
+  const brandName = (product.brand || '').trim();
+  if (brandName && brandName.toLowerCase() !== categoryName.toLowerCase()) {
+    items.push({
+      '@type': 'ListItem',
+      position: items.length + 1,
+      name: brandName,
+      item: `${cleanOrigin}/brand/${encodeURIComponent(brandName)}`,
+    });
+  }
+
+  const localizedProductName = isArabic
+    ? product.nameAr || product.name
+    : product.name;
+
+  items.push({
+    '@type': 'ListItem',
+    position: items.length + 1,
+    name: localizedProductName,
+    item: productUrl,
+  });
+
+  return {
+    '@type': 'BreadcrumbList',
+    '@id': `${productUrl}#breadcrumb`,
+    itemListElement: items,
+  };
 }
 
 export function selectInventoryProductsForSchema(
@@ -434,7 +571,7 @@ export function buildStructuredDataGraph(
       '@type': 'SearchAction',
       target: {
         '@type': 'EntryPoint',
-        urlTemplate: `${cleanOrigin}/#/products?q={search_term_string}`,
+        urlTemplate: `${cleanOrigin}/products?q={search_term_string}`,
       },
       'query-input': 'required name=search_term_string',
     },
@@ -455,32 +592,16 @@ export function buildStructuredDataGraph(
     const productNode = buildProductSchema(params.activeProduct, schemaOptions);
     graph.push(productNode);
 
-    graph.push({
-      '@type': 'BreadcrumbList',
-      itemListElement: [
-        {
-          '@type': 'ListItem',
-          position: 1,
-          name: storeName,
-          item: `${cleanOrigin}/`,
-        },
-        {
-          '@type': 'ListItem',
-          position: 2,
-          name: params.activeProduct.category,
-          item: `${cleanOrigin}/#/products`,
-        },
-        {
-          '@type': 'ListItem',
-          position: 3,
-          name:
-            params.lang === 'ar'
-              ? params.activeProduct.nameAr || params.activeProduct.name
-              : params.activeProduct.name,
-          item: params.canonicalUrl,
-        },
-      ],
-    });
+    graph.push(
+      buildProductBreadcrumbSchema(params.activeProduct, {
+        origin: cleanOrigin,
+        storeName,
+        lang: params.lang,
+        categories: params.categories,
+        activeCategory: params.activeCategory,
+        canonicalUrl: params.canonicalUrl,
+      })
+    );
   } else {
     const inventorySlice = selectInventoryProductsForSchema(params.products, {
       currentView: params.currentView,

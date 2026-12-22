@@ -16,6 +16,7 @@ import {
 import { buildStructuredDataGraph } from './seoSchemaHelpers';
 import {
   injectProductJsonLdSchema,
+  PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID,
   removeProductJsonLdSchema,
   serializeJsonLdSafe,
 } from './productJsonLdInjector';
@@ -152,11 +153,16 @@ export interface SeoMetaManagerOptions {
 const PRODUCT_OG_PROPERTY_KEYS = [
   'product:price:amount',
   'product:price:currency',
+  'product:sale_price:amount',
+  'product:sale_price:currency',
+  'product:original_price:amount',
+  'product:original_price:currency',
   'product:availability',
   'product:brand',
   'product:category',
   'product:condition',
   'product:retailer_item_id',
+  'product:item_group_id',
 ] as const;
 
 const BUSINESS_CONTACT_OG_KEYS = [
@@ -290,14 +296,21 @@ export function syncDynamicNavigationHistory(
 
   if (!loc || !hist) return null;
 
-  // Never clobber security recovery or auth callback tokens in URL
+  // Never clobber security recovery, auth callback tokens, or active /admin deep links
   const currentSearch = loc.search || '';
+  const currentPathLower = (loc.pathname || '/').toLowerCase();
   if (
     currentSearch.includes('reset_token=') ||
     currentSearch.includes('oobCode=') ||
     currentSearch.includes('mode=resetPassword')
   ) {
     return null;
+  }
+  if (
+    params.currentView === 'admin' &&
+    (currentPathLower.startsWith('/admin/') || /[?&]redirect=%2fadmin|[?&]redirect=\/admin/i.test(currentSearch))
+  ) {
+    return `${loc.pathname || '/admin'}${currentSearch}`;
   }
 
   const nextUrl = buildDynamicNavigationPath({
@@ -556,6 +569,20 @@ export class SeoMetaManager {
         const pm = normalizedMeta.productMeta;
         this.setMetaTag(doc, 'property', 'product:price:amount', pm.priceAmount);
         this.setMetaTag(doc, 'property', 'product:price:currency', pm.priceCurrency);
+        if (pm.salePriceAmount && pm.salePriceCurrency) {
+          this.setMetaTag(doc, 'property', 'product:sale_price:amount', pm.salePriceAmount);
+          this.setMetaTag(doc, 'property', 'product:sale_price:currency', pm.salePriceCurrency);
+        } else {
+          this.removeMetaTag(doc, 'property', 'product:sale_price:amount');
+          this.removeMetaTag(doc, 'property', 'product:sale_price:currency');
+        }
+        if (pm.originalPriceAmount && pm.originalPriceCurrency) {
+          this.setMetaTag(doc, 'property', 'product:original_price:amount', pm.originalPriceAmount);
+          this.setMetaTag(doc, 'property', 'product:original_price:currency', pm.originalPriceCurrency);
+        } else {
+          this.removeMetaTag(doc, 'property', 'product:original_price:amount');
+          this.removeMetaTag(doc, 'property', 'product:original_price:currency');
+        }
         this.setMetaTag(doc, 'property', 'product:availability', pm.availability);
         this.setMetaTag(doc, 'property', 'product:brand', pm.brand);
         this.setMetaTag(doc, 'property', 'product:category', pm.category);
@@ -564,6 +591,11 @@ export class SeoMetaManager {
           this.setMetaTag(doc, 'property', 'product:retailer_item_id', pm.sku);
         } else {
           this.removeMetaTag(doc, 'property', 'product:retailer_item_id');
+        }
+        if (pm.itemGroupId) {
+          this.setMetaTag(doc, 'property', 'product:item_group_id', pm.itemGroupId);
+        } else {
+          this.removeMetaTag(doc, 'property', 'product:item_group_id');
         }
       } else {
         for (const key of PRODUCT_OG_PROPERTY_KEYS) {
@@ -575,6 +607,7 @@ export class SeoMetaManager {
 
       if (options.clearStandaloneProductSchema ?? normalizedMeta.ogType !== 'product') {
         removeProductJsonLdSchema(doc as unknown as Document);
+        removeProductJsonLdSchema(doc as unknown as Document, PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID);
       }
 
       if (options.structuredData) {
@@ -678,6 +711,7 @@ export class SeoMetaManager {
             selectedVariantId: input.selectedVariantId,
             selectedColor: input.selectedColor,
             products,
+            categories,
             activeCategory,
             selectedBrandName: input.selectedBrandName,
             lang,

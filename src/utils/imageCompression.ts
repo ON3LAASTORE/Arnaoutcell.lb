@@ -306,9 +306,9 @@ export async function compressAndResizeProductImage(
           if (
             encodedBytes > 0 &&
             (encodedBytes < bestBytes ||
-              (bestW > maxDimension || bestH > maxDimension) &&
+              ((bestW > maxDimension || bestH > maxDimension) &&
                 target.width <= maxDimension &&
-                target.height <= maxDimension)
+                target.height <= maxDimension))
           ) {
             bestDataUrl = encoded;
             bestBytes = encodedBytes;

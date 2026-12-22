@@ -83,7 +83,7 @@ export const GsapScrollLines: React.FC<GsapScrollLinesProps> = ({
       {/* Top GSAP Scroll Progress Line */}
       {showTopIndicator && (
         <div
-          className="fixed top-0 left-0 right-0 h-[3px] z-[999] pointer-events-none bg-slate-200/20 dark:bg-slate-800/20 backdrop-blur-[1px]"
+          className="fixed top-0 left-0 right-0 h-[3px] z-40 pointer-events-none bg-slate-200/20 dark:bg-slate-800/20 backdrop-blur-[1px]"
           aria-hidden="true"
         >
           {/* Animated line fill */}
@@ -103,7 +103,7 @@ export const GsapScrollLines: React.FC<GsapScrollLinesProps> = ({
           {/* Small percentage badge on top right */}
           <div
             ref={badgeRef}
-            className={`fixed top-2.5 right-3 z-[999] px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider backdrop-blur-md border transition-all duration-300 pointer-events-none hidden sm:flex items-center gap-1.5 ${
+            className={`fixed top-2.5 right-3 z-40 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider backdrop-blur-md border transition-all duration-300 pointer-events-none hidden sm:flex items-center gap-1.5 ${
               scrollPercent > 2
                 ? 'opacity-85 translate-y-0 bg-white/80 dark:bg-[#0E1726]/80 text-[#007AFF] dark:text-[#38BDF8] border-[#007AFF]/20 shadow-sm'
                 : 'opacity-0 -translate-y-2'

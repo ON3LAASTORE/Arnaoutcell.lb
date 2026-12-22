@@ -124,8 +124,24 @@ interface ShopContextType {
     colorPriceAdjustment?: number,
     openDrawer?: boolean
   ) => void;
-  removeFromCart: (productId: string, color?: string, variantId?: string) => void;
-  updateCartQuantity: (productId: string, quantity: number, color?: string, variantId?: string) => void;
+  addBundleToCart: (
+    baseProduct: Product,
+    accessories: Array<{
+      product: Product;
+      bundleId: string;
+      bundleTitle: string;
+      bundleDiscountPct: number;
+    }>,
+    openDrawer?: boolean
+  ) => void;
+  removeFromCart: (productId: string, color?: string, variantId?: string, bundleId?: string) => void;
+  updateCartQuantity: (
+    productId: string,
+    quantity: number,
+    color?: string,
+    variantId?: string,
+    bundleId?: string
+  ) => void;
   clearCart: () => void;
   cartCount: number;
   cartActivitySeq: number;
@@ -963,7 +979,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         (item) =>
           item.product.id === product.id &&
           item.selectedColor === color &&
-          item.selectedVariant?.id === variant?.id
+          item.selectedVariant?.id === variant?.id &&
+          !item.bundleId
       );
 
       const hasAdj =
@@ -1004,27 +1021,118 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const removeFromCart = (productId: string, color?: string, variantId?: string) => {
+  const addBundleToCart = (
+    baseProduct: Product,
+    accessories: Array<{
+      product: Product;
+      bundleId: string;
+      bundleTitle: string;
+      bundleDiscountPct: number;
+    }>,
+    openDrawer = true
+  ) => {
+    const safeBaseQty = sanitizeCartQuantity(1, baseProduct.stock);
+    if (safeBaseQty <= 0) {
+      return;
+    }
+
+    setCart((prev) => {
+      const updated = [...prev];
+
+      const baseIndex = updated.findIndex(
+        (item) =>
+          item.product.id === baseProduct.id &&
+          !item.selectedColor &&
+          !item.selectedVariant?.id &&
+          !item.bundleId
+      );
+
+      if (baseIndex > -1) {
+        const nextQty = sanitizeCartQuantity(updated[baseIndex].quantity + 1, baseProduct.stock);
+        if (nextQty > 0) {
+          updated[baseIndex] = { ...updated[baseIndex], quantity: nextQty };
+        }
+      } else {
+        updated.push({
+          product: baseProduct,
+          quantity: safeBaseQty,
+        });
+      }
+
+      for (const acc of accessories) {
+        const safeAccQty = sanitizeCartQuantity(1, acc.product.stock);
+        if (safeAccQty <= 0) continue;
+        const accIndex = updated.findIndex(
+          (item) =>
+            item.product.id === acc.product.id &&
+            !item.selectedColor &&
+            !item.selectedVariant?.id &&
+            item.bundleId === acc.bundleId
+        );
+        if (accIndex > -1) {
+          const nextQty = sanitizeCartQuantity(updated[accIndex].quantity + 1, acc.product.stock);
+          if (nextQty > 0) {
+            updated[accIndex] = {
+              ...updated[accIndex],
+              quantity: nextQty,
+              bundleDiscountPct: acc.bundleDiscountPct,
+              bundleTitle: acc.bundleTitle,
+            };
+          }
+        } else {
+          updated.push({
+            product: acc.product,
+            quantity: safeAccQty,
+            bundleId: acc.bundleId,
+            bundleTitle: acc.bundleTitle,
+            bundleDiscountPct: acc.bundleDiscountPct,
+          });
+        }
+      }
+
+      return updated;
+    });
+
+    setCartActivitySeq((seq) => seq + 1);
+    if (openDrawer) {
+      setIsCartOpen(true);
+    }
+  };
+
+  const removeFromCart = (
+    productId: string,
+    color?: string,
+    variantId?: string,
+    bundleId?: string
+  ) => {
     setCart((prev) =>
       prev.filter(
         (item) =>
           !(
             item.product.id === productId &&
             item.selectedColor === color &&
-            item.selectedVariant?.id === variantId
+            item.selectedVariant?.id === variantId &&
+            item.bundleId === bundleId
           )
       )
     );
     setCartActivitySeq((seq) => seq + 1);
   };
 
-  const updateCartQuantity = (productId: string, quantity: number, color?: string, variantId?: string) => {
+  const updateCartQuantity = (
+    productId: string,
+    quantity: number,
+    color?: string,
+    variantId?: string,
+    bundleId?: string
+  ) => {
     setCart((prev) => {
       const target = prev.find(
         (item) =>
           item.product.id === productId &&
           item.selectedColor === color &&
-          item.selectedVariant?.id === variantId
+          item.selectedVariant?.id === variantId &&
+          item.bundleId === bundleId
       );
       if (!target) return prev;
       const maxStock = target.selectedVariant ? target.selectedVariant.stock : target.product.stock;
@@ -1035,7 +1143,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             !(
               item.product.id === productId &&
               item.selectedColor === color &&
-              item.selectedVariant?.id === variantId
+              item.selectedVariant?.id === variantId &&
+              item.bundleId === bundleId
             )
         );
       }
@@ -1043,7 +1152,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (
           item.product.id === productId &&
           item.selectedColor === color &&
-          item.selectedVariant?.id === variantId
+          item.selectedVariant?.id === variantId &&
+          item.bundleId === bundleId
         ) {
           return { ...item, quantity: clampedQty };
         }
@@ -1324,6 +1434,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         refreshData,
         cart,
         addToCart,
+        addBundleToCart,
         removeFromCart,
         updateCartQuantity,
         clearCart,

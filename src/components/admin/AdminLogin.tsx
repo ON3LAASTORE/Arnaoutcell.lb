@@ -24,8 +24,15 @@ import { StoreLogo } from '../StoreLogo';
 type AdminAuthViewMode = 'login' | 'forgot';
 
 export const AdminLogin: React.FC = () => {
-  const { login, loginWithGoogle, sendPasswordReset, logoutReason, dismissLogoutReason } =
-    useAdmin();
+  const {
+    login,
+    loginWithGoogle,
+    sendPasswordReset,
+    logoutReason,
+    dismissLogoutReason,
+    redirectAuthError,
+    clearRedirectAuthError,
+  } = useAdmin();
   const { lang, setCurrentView } = useShop();
   const isAr = lang === 'ar';
 
@@ -35,6 +42,7 @@ export const AdminLogin: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
   const [error, setError] = useState('');
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
   const [successNotice, setSuccessNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -144,7 +152,7 @@ export const AdminLogin: React.FC = () => {
 
         <div className="bg-white border border-[#DCE5F0] rounded-3xl p-6 sm:p-8 shadow-[0_10px_30px_-5px_rgba(0,122,255,0.08)] space-y-6">
           <div className="text-center space-y-3 flex flex-col items-center">
-            <StoreLogo size="lg" adminMode={true} showTagline={false} />
+            <StoreLogo size="lg" adminMode={true} showTagline={false} forceLight={true} />
             <h1 className="text-xs font-medium text-[#64748B]">
               {mode === 'login'
                 ? isAr
@@ -196,12 +204,40 @@ export const AdminLogin: React.FC = () => {
             </div>
           )}
 
-          {error && (
+          {(error || redirectAuthError) && (
             <div
               role="alert"
-              className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] text-xs text-center font-medium"
+              className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] text-xs text-center font-medium space-y-2"
             >
-              {error}
+              <p>{error || (isAr ? redirectAuthError?.ar : redirectAuthError?.en)}</p>
+              {showRedirectFallback && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    setLoading(true);
+                    setError('');
+                    clearRedirectAuthError();
+                    const res = await loginWithGoogle({ useRedirect: true });
+                    if (!res.success && !res.denied) {
+                      setError(
+                        (isAr ? res.errorAr : res.errorEn) ||
+                          (isAr
+                            ? 'تعذر بدء تسجيل الدخول عبر إعادة التوجيه.'
+                            : 'Unable to start redirect sign-in.')
+                      );
+                      setLoading(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <span>
+                    {isAr
+                      ? 'المتابعة عبر إعادة التوجيه'
+                      : 'Continue with Redirect Sign-In'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
@@ -316,17 +352,24 @@ export const AdminLogin: React.FC = () => {
               <button
                 type="button"
                 disabled={loading}
+                data-testid="admin-google-signin-btn"
                 onClick={async () => {
                   setLoading(true);
                   setError('');
+                  setShowRedirectFallback(false);
+                  clearRedirectAuthError();
+                  dismissLogoutReason();
                   const res = await loginWithGoogle();
-                  if (!res.success) {
+                  if (!res.success && !res.denied) {
                     setError(
                       (isAr ? res.errorAr : res.errorEn) ||
                         (isAr
                           ? 'تعذر تسجيل الدخول عبر Google'
                           : 'Google Sign-In was cancelled or failed.')
                     );
+                    if (res.popupBlocked) {
+                      setShowRedirectFallback(true);
+                    }
                   }
                   setLoading(false);
                 }}
@@ -351,7 +394,7 @@ export const AdminLogin: React.FC = () => {
                   />
                 </svg>
                 <span>
-                  {isAr ? 'تسجيل الدخول عبر Google' : 'Sign in with Google (Firebase)'}
+                  {isAr ? 'تسجيل الدخول عبر Google' : 'Sign in with Google'}
                 </span>
               </button>
             </form>

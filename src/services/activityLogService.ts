@@ -20,6 +20,8 @@ import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
   markFirestoreQuotaExceeded,
+  probeFirestoreAvailability,
+  withTimeout,
 } from '../utils/firestoreQuotaHelpers';
 import { safeStorageSetItem } from '../utils/storageQuotaHelpers';
 import { getAdminApiHeaders } from './authService';
@@ -113,11 +115,11 @@ function canSyncToAdminFirestore(): boolean {
   if (!currentUser) return false;
   const emailLower = (currentUser.email || '').toLowerCase();
   return (
-    emailLower === 'alaa@onalaastore.com' ||
-    ((emailLower === 'optimatech.lb@gmail.com' ||
+    currentUser.emailVerified &&
+    (emailLower === 'alaa@onalaastore.com' ||
+      emailLower === 'optimatech.lb@gmail.com' ||
       emailLower === 'admin@arnaoutcell.com' ||
-      emailLower === 'admin@onalaastore.com') &&
-      currentUser.emailVerified)
+      emailLower === 'admin@onalaastore.com')
   );
 }
 
@@ -190,10 +192,17 @@ export async function recordAdminActivity(
   // 3. Mirror immutable record to Firestore /admin_activity_logs when Firebase Admin SSO is active
   if (canSyncToAdminFirestore()) {
     try {
-      await setDoc(
-        doc(db, ADMIN_ACTIVITY_COLLECTION, entry.id),
-        buildFirestoreActivityDoc(entry)
-      );
+      const availability = await probeFirestoreAvailability();
+      if (availability.available && !isFirestoreInQuotaCooldown()) {
+        await withTimeout(
+          setDoc(
+            doc(db, ADMIN_ACTIVITY_COLLECTION, entry.id),
+            buildFirestoreActivityDoc(entry)
+          ),
+          3500,
+          'Activity log Firestore write timed out.'
+        );
+      }
     } catch (err) {
       if (isFirestoreQuotaExceededError(err)) {
         markFirestoreQuotaExceeded();
@@ -236,20 +245,27 @@ export async function fetchAdminActivityLogs(): Promise<ActivityLogEntry[]> {
 
   if (canSyncToAdminFirestore()) {
     try {
-      const snap = await getDocs(
-        query(
-          collection(db, ADMIN_ACTIVITY_COLLECTION),
-          orderBy('timestamp', 'desc'),
-          limit(250)
-        )
-      );
-      firestoreLogs = snap.docs.map((d) =>
-        sanitizeActivityLogEntry({
-          ...(d.data() as CreateActivityLogInput),
-          id: d.id,
-          source: 'firestore',
-        })
-      );
+      const availability = await probeFirestoreAvailability();
+      if (availability.available && !isFirestoreInQuotaCooldown()) {
+        const snap = await withTimeout(
+          getDocs(
+            query(
+              collection(db, ADMIN_ACTIVITY_COLLECTION),
+              orderBy('timestamp', 'desc'),
+              limit(250)
+            )
+          ),
+          3500,
+          'Activity log Firestore fetch timed out.'
+        );
+        firestoreLogs = snap.docs.map((d) =>
+          sanitizeActivityLogEntry({
+            ...(d.data() as CreateActivityLogInput),
+            id: d.id,
+            source: 'firestore',
+          })
+        );
+      }
     } catch (err) {
       if (isFirestoreQuotaExceededError(err)) {
         markFirestoreQuotaExceeded();

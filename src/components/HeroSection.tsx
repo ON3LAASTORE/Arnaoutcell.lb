@@ -16,6 +16,7 @@ import { openExternalUrl } from '../utils/navigation';
 import { Product } from '../types';
 import { ReactBitsPicture } from './animations/ReactBitsPicture';
 import { SpatialTiltCard } from './animations/SpatialTiltCard';
+import { WinterAccent } from './WinterAccent';
 import { safeLazy } from '../utils/lazyImportHelpers';
 
 const EmptyHero3DFallback: React.FC<{ className?: string }> = () => null;
@@ -189,6 +190,7 @@ export const HeroSection: React.FC = () => {
                     ? 'هاتف الذكاء الاصطناعي • COLOROS 16'
                     : 'OPPO AI PHONE • POWERED BY COLOROS 16'}
                 </span>
+                <WinterAccent size="xs" />
               </div>
 
               {/* Main Heading */}

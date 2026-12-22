@@ -116,30 +116,45 @@ export function calculateOrderGrandTotal(
  * Computes exact cart line unit price factoring selected capacity variant and color priceAdjustment.
  */
 export function resolveCartItemUnitPrice(
-  item: Pick<CartItem, 'product' | 'selectedColor' | 'colorPriceAdjustment' | 'selectedVariant'>
+  item: Pick<
+    CartItem,
+    'product' | 'selectedColor' | 'colorPriceAdjustment' | 'selectedVariant' | 'bundleDiscountPct'
+  >
 ): number {
   const basePrice = item.selectedVariant
     ? Number(item.selectedVariant.price) || 0
     : Number(item.product.price) || 0;
 
+  let resolvedPrice = Math.max(0, Math.round(basePrice * 100) / 100);
+
   if (
     typeof item.colorPriceAdjustment === 'number' &&
     Number.isFinite(item.colorPriceAdjustment)
   ) {
-    return calculateVariantUnitPrice(basePrice, undefined, item.colorPriceAdjustment);
-  }
-
-  if (item.selectedColor) {
+    resolvedPrice = calculateVariantUnitPrice(basePrice, undefined, item.colorPriceAdjustment);
+  } else if (item.selectedColor) {
     const colorOpts = getProductColorOptions(item.product);
     const matchedColor = colorOpts.find(
       (opt) => opt.name.trim().toLowerCase() === item.selectedColor!.trim().toLowerCase()
     );
     if (matchedColor && (!item.selectedVariant || !item.selectedVariant.id.startsWith('var-color-'))) {
-      return calculateVariantUnitPrice(basePrice, matchedColor);
+      resolvedPrice = calculateVariantUnitPrice(basePrice, matchedColor);
     }
   }
 
-  return Math.max(0, Math.round(basePrice * 100) / 100);
+  if (
+    typeof item.bundleDiscountPct === 'number' &&
+    Number.isFinite(item.bundleDiscountPct) &&
+    item.bundleDiscountPct > 0 &&
+    item.bundleDiscountPct <= 50
+  ) {
+    resolvedPrice = Math.max(
+      0,
+      Math.round(resolvedPrice * (1 - item.bundleDiscountPct / 100) * 100) / 100
+    );
+  }
+
+  return resolvedPrice;
 }
 
 /**

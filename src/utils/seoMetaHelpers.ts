@@ -7,6 +7,7 @@ import {
   selectInventoryProductsForSchema,
 } from './seoSchemaHelpers';
 import { parseSharedWishlistLocation } from './wishlistHelpers';
+import { extractAdminRedirectTarget } from './firebaseAuthHelpers';
 
 export interface RouteSeoMetadataParams {
   currentView: string;
@@ -53,11 +54,16 @@ export interface ResolvedOgImage {
 export interface ProductOgMetaFields {
   priceAmount: string;
   priceCurrency: string;
+  salePriceAmount?: string;
+  salePriceCurrency?: string;
+  originalPriceAmount?: string;
+  originalPriceCurrency?: string;
   availability: 'in stock' | 'out of stock';
   brand: string;
   category: string;
   condition: 'new';
   sku?: string;
+  itemGroupId?: string;
 }
 
 export interface BusinessContactOgFields {
@@ -390,6 +396,25 @@ export function parseDynamicNavigationLocation(locationLike: {
   const sharedItemsJoined =
     sharedWishlist.fallbackItemIds.length > 0 ? sharedWishlist.fallbackItemIds.join(',') : null;
 
+  // Support `/admin`, `/admin/dashboard`, `/admin/login`, `/admin/:tab`, and `?redirect=/admin...`
+  const explicitAdminRedirect = extractAdminRedirectTarget(getParam('redirect'));
+  const isAdminSubRoute =
+    normalizedPath.toLowerCase() === '/admin' ||
+    normalizedPath.toLowerCase().startsWith('/admin/');
+  if (isAdminSubRoute || explicitAdminRedirect) {
+    return {
+      view: 'admin',
+      productId: null,
+      variantId: null,
+      color: null,
+      categorySlug: null,
+      brandName: null,
+      searchQuery: '',
+      collectionPreset: 'all',
+      ...(lang ? { lang } : {}),
+    };
+  }
+
   const rawSegment = normalizedPath.replace(/^\//, '').toLowerCase();
   const singleSegment =
     rawSegment === 'policy-shipping' || rawSegment === 'policies'
@@ -505,8 +530,83 @@ function formatUsdPrice(price: number): string {
   return Number.isInteger(numeric) ? `$${numeric}` : `$${numeric.toFixed(2)}`;
 }
 
+const MAX_PRODUCT_TITLE_LENGTH = 65;
+
+const BRAND_AR_ALIASES: Record<string, readonly string[]> = {
+  apple: ['أبل', 'ابل', 'آبل'],
+  samsung: ['سامسونج', 'سامسونغ'],
+  xiaomi: ['شاومي'],
+  sony: ['سوني'],
+  tecno: ['تكنو'],
+  anker: ['أنكر', 'انكر'],
+  jbl: ['جيه بي ال', 'جي بي ال', 'جيه بي إل'],
+  baseus: ['بيسوس', 'باسوس'],
+  huawei: ['هواوي'],
+  honor: ['هونر'],
+  oppo: ['أوبو', 'اوبو'],
+  vivo: ['فيفو'],
+  infinix: ['إنفينكس', 'انفنكس', 'إنفينيكس'],
+  'green lion': ['غرين ليون', 'جرين ليون'],
+  ugreen: ['يوجرين', 'يوغرين'],
+  hoco: ['هوكو'],
+  oraimo: ['أورايمو', 'اورايمو'],
+  logitech: ['لوجيتك', 'لوجيتيك'],
+  razer: ['ريزر'],
+  hyperx: ['هايبر إكس', 'هايبر اكس'],
+  dji: ['دي جي آي', 'دي جي اي'],
+  kingston: ['كينغستون', 'كينجستون'],
+  sandisk: ['سانديسك'],
+  'tp-link': ['تي بي لينك'],
+  doogee: ['دوجي'],
+  acefast: ['إيسفاست', 'ايسفاست'],
+  foneng: ['فونينج', 'فونينغ'],
+  yesido: ['يسيدو'],
+  lito: ['ليتو'],
+};
+
+function stripHtmlAndNormalize(raw: string | undefined | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function titleContainsBrand(text: string, brand: string | undefined | null): boolean {
+  const cleanBrand = (brand || '').trim().toLowerCase();
+  if (!cleanBrand) return true;
+  const lowerText = text.toLowerCase();
+  if (lowerText.includes(cleanBrand)) return true;
+  const aliases = BRAND_AR_ALIASES[cleanBrand];
+  if (aliases && aliases.some((alias) => lowerText.includes(alias.toLowerCase()))) {
+    return true;
+  }
+  return false;
+}
+
+function extractFirstCleanSentence(text: string): string {
+  const clean = stripHtmlAndNormalize(text);
+  if (!clean) return '';
+  const match = clean.match(/^(.+?[.!؟!])(?:\s|$)/);
+  return (match?.[1] || clean).trim();
+}
+
+function compactTitleSubject(subject: string, maxLength: number): string {
+  const normalized = stripHtmlAndNormalize(subject);
+  if (normalized.length <= maxLength) return normalized;
+  const sliceLimit = Math.max(12, maxLength - 1);
+  const sliced = normalized.slice(0, sliceLimit);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const trimmed =
+    lastSpace >= Math.floor(sliceLimit * 0.55) ? sliced.slice(0, lastSpace) : sliced;
+  return `${trimmed.replace(/[,:;.\-–—·/|\s]+$/, '')}…`;
+}
+
 /**
- * Generates an SEO-friendly product page title while avoiding duplicate brand repetition.
+ * Generates an SEO-friendly product page title within 60 characters while avoiding
+ * duplicate EN/AR brand repetition and preserving the full `| {storeName}` suffix.
  */
 export function buildProductPageTitle(
   product: Product,
@@ -515,30 +615,48 @@ export function buildProductPageTitle(
   activeVariant?: ProductVariant,
   selectedColor?: string | null
 ): string {
-  const baseName = lang === 'ar' ? product.nameAr || product.name : product.name;
+  const cleanStoreName = (storeName || 'ON ALAA STORE').replace(/\s+/g, ' ').trim();
+  const baseName = (lang === 'ar' ? product.nameAr || product.name : product.name)
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cleanVariantName = (activeVariant?.name || '').replace(/\s+/g, ' ').trim();
   const variantLabel =
-    activeVariant?.name &&
-    !baseName.toLowerCase().includes(activeVariant.name.trim().toLowerCase())
-      ? activeVariant.name.trim()
+    cleanVariantName && !baseName.toLowerCase().includes(cleanVariantName.toLowerCase())
+      ? cleanVariantName
       : undefined;
+  const cleanColor = (selectedColor || '').replace(/\s+/g, ' ').trim();
   const colorLabel =
-    selectedColor &&
-    !baseName.toLowerCase().includes(selectedColor.trim().toLowerCase()) &&
-    selectedColor.trim().toLowerCase() !== (variantLabel || '').toLowerCase()
-      ? selectedColor.trim()
+    cleanColor &&
+    !baseName.toLowerCase().includes(cleanColor.toLowerCase()) &&
+    cleanColor.toLowerCase() !== (variantLabel || '').toLowerCase()
+      ? cleanColor
       : undefined;
 
   const descriptorParts = [baseName, variantLabel, colorLabel].filter(Boolean);
-  const fullSubject = descriptorParts.join(' – ');
+  let fullSubject = descriptorParts.join(' – ');
+  const includesBrand = titleContainsBrand(fullSubject, product.brand);
 
-  const includesBrand =
-    Boolean(product.brand) &&
-    fullSubject.toLowerCase().includes(product.brand.trim().toLowerCase());
+  const suffix = ` | ${cleanStoreName}`;
+  const brandedSuffix = ` | ${stripHtmlAndNormalize(product.brand)} – ${cleanStoreName}`;
+  const chosenSuffix =
+    !includesBrand && fullSubject.length + brandedSuffix.length <= MAX_PRODUCT_TITLE_LENGTH
+      ? brandedSuffix
+      : suffix;
 
-  if (includesBrand) {
-    return `${fullSubject} | ${storeName}`;
+  const maxSubjectLen = Math.max(16, MAX_PRODUCT_TITLE_LENGTH - chosenSuffix.length);
+  if (fullSubject.length > maxSubjectLen) {
+    // Drop verbose color suffix before truncating core model/variant name
+    const withoutColor = [baseName, variantLabel].filter(Boolean).join(' – ');
+    if (withoutColor.length <= maxSubjectLen) {
+      fullSubject = withoutColor;
+    } else if (baseName.length <= maxSubjectLen) {
+      fullSubject = baseName;
+    } else {
+      fullSubject = compactTitleSubject(withoutColor, maxSubjectLen);
+    }
   }
-  return `${fullSubject} | ${product.brand} – ${storeName}`;
+
+  return `${fullSubject}${chosenSuffix}`;
 }
 
 /**
@@ -553,11 +671,15 @@ export function buildProductMetaDescription(
   activeVariant?: ProductVariant,
   selectedColor?: string | null
 ): string {
-  const localizedName = lang === 'ar' ? product.nameAr || product.name : product.name;
-  const localizedDesc =
+  const cleanStoreName = stripHtmlAndNormalize(storeName) || 'ON ALAA STORE';
+  const localizedName = stripHtmlAndNormalize(
+    lang === 'ar' ? product.nameAr || product.name : product.name
+  );
+  const localizedDesc = stripHtmlAndNormalize(
     lang === 'ar'
       ? product.descriptionAr || product.description || ''
-      : product.description || '';
+      : product.description || ''
+  );
 
   const effectivePrice =
     activeVariant && Number.isFinite(activeVariant.price) && activeVariant.price >= 0
@@ -567,7 +689,7 @@ export function buildProductMetaDescription(
     activeVariant && typeof activeVariant.stock === 'number' && Number.isFinite(activeVariant.stock)
       ? activeVariant.stock
       : product.stock;
-  const effectiveSku = (activeVariant?.sku || product.sku || '').trim();
+  const effectiveSku = stripHtmlAndNormalize(activeVariant?.sku || product.sku || '');
 
   const priceLabel = formatUsdPrice(effectivePrice);
   const hasDiscount = Number(product.originalPrice) > Number(effectivePrice);
@@ -578,13 +700,35 @@ export function buildProductMetaDescription(
 
   const firstSpec =
     Array.isArray(product.specifications) && product.specifications.length > 0
-      ? `${product.specifications[0].label}: ${product.specifications[0].value}`
+      ? stripHtmlAndNormalize(
+          `${product.specifications[0].label}: ${product.specifications[0].value}`
+        )
       : '';
+  const firstSentence = extractFirstCleanSentence(localizedDesc);
 
-  const variantOrColorSuffix =
-    selectedColor && !localizedName.toLowerCase().includes(selectedColor.trim().toLowerCase())
-      ? ` (${selectedColor.trim()})`
-      : '';
+  const cleanVariantName = stripHtmlAndNormalize(activeVariant?.name);
+  const cleanColor = stripHtmlAndNormalize(selectedColor);
+  const extraOptionParts: string[] = [];
+  if (cleanVariantName && !localizedName.toLowerCase().includes(cleanVariantName.toLowerCase())) {
+    extraOptionParts.push(cleanVariantName);
+  }
+  if (
+    cleanColor &&
+    !localizedName.toLowerCase().includes(cleanColor.toLowerCase()) &&
+    cleanColor.toLowerCase() !== cleanVariantName.toLowerCase()
+  ) {
+    extraOptionParts.push(cleanColor);
+  }
+  const optionSuffix = extraOptionParts.length > 0 ? ` (${extraOptionParts.join(', ')})` : '';
+  const hasBrand = titleContainsBrand(localizedName, product.brand);
+
+  const appendIfFits = (base: string, addition: string): string => {
+    const cleanAdd = stripHtmlAndNormalize(addition);
+    if (!cleanAdd) return base;
+    const punct = /[.!?؟…]$/.test(cleanAdd) ? cleanAdd : `${cleanAdd}.`;
+    const candidate = `${base} ${punct}`;
+    return candidate.length <= MAX_META_DESCRIPTION_LENGTH ? candidate : base;
+  };
 
   if (lang === 'ar') {
     const stockLabel = effectiveStock > 0 ? 'متوفر' : 'غير متوفر حالياً';
@@ -592,16 +736,25 @@ export function buildProductMetaDescription(
       product.warrantyMonths > 0 ? `كفالة ${product.warrantyMonths} شهر` : 'منتج أصلي';
     const discountPart = discountPct > 0 ? ` (خصم ${discountPct}%)` : '';
     const skuPart = effectiveSku ? ` · SKU: ${effectiveSku}` : '';
-    const base = `${localizedName}${variantOrColorSuffix} من ${product.brand} بسعر ${priceLabel}${discountPart} — ${stockLabel} مع ${warrantyLabel}${skuPart} في ${storeName}.`;
+    const brandSegment = hasBrand || !product.brand ? '' : ` من ${product.brand.trim()}`;
+    let candidate = `${localizedName}${optionSuffix}${brandSegment} بسعر ${priceLabel}${discountPart} — ${stockLabel} مع ${warrantyLabel}${skuPart}.`;
 
-    if (base.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
-      const extra = localizedDesc || `اطلب الآن مع توصيل سريع لجميع المناطق في لبنان.`;
-      return truncateMetaDescription(`${base} ${extra}`);
+    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+      candidate = appendIfFits(candidate, `اطلب الآن من ${cleanStoreName} مع توصيل سريع في لبنان`);
     }
-    if (base.length <= 135 && localizedDesc) {
-      return truncateMetaDescription(`${base} ${localizedDesc}`);
+    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+      candidate = appendIfFits(candidate, `توصيل سريع لجميع مناطق لبنان`);
     }
-    return truncateMetaDescription(base);
+    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+      candidate = appendIfFits(candidate, `متوفر في ${cleanStoreName} لبنان`);
+    }
+    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+      candidate = appendIfFits(candidate, firstSentence);
+    }
+    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+      candidate = appendIfFits(candidate, firstSpec);
+    }
+    return truncateMetaDescription(candidate, MAX_META_DESCRIPTION_LENGTH);
   }
 
   const stockLabel = effectiveStock > 0 ? 'In Stock' : 'Out of Stock';
@@ -609,30 +762,37 @@ export function buildProductMetaDescription(
     product.warrantyMonths > 0 ? `${product.warrantyMonths}-mo warranty` : 'Genuine stock';
   const discountPart = discountPct > 0 ? ` (${discountPct}% off)` : '';
   const skuPart = effectiveSku ? ` · SKU ${effectiveSku}` : '';
-  const detailSnippet = firstSpec || localizedDesc;
+  const brandPrefix = hasBrand || !product.brand ? '' : `${product.brand.trim()} `;
 
-  const brandPrefix =
-    product.brand && !localizedName.toLowerCase().includes(product.brand.trim().toLowerCase())
-      ? `${product.brand.trim()} `
-      : '';
-  const core = `${brandPrefix}${localizedName}${variantOrColorSuffix} — ${priceLabel}${discountPart}, ${stockLabel}, ${warrantyLabel}${skuPart}.`;
+  let candidate = `${brandPrefix}${localizedName}${optionSuffix} — ${priceLabel}${discountPart}, ${stockLabel}, ${warrantyLabel}${skuPart}.`;
 
-  let candidate = core;
+  // Prefer complete phrases/CTAs over mid-word truncated tails
   if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
-    if (detailSnippet && candidate.length + detailSnippet.length + 1 <= MAX_META_DESCRIPTION_LENGTH) {
-      candidate = `${candidate} ${detailSnippet}`;
-    }
-    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
-      candidate = `${candidate} Order genuine tech online at ${storeName} with fast Lebanon delivery.`;
-    }
-    if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH && product.category) {
-      candidate = `${candidate} Genuine ${product.category}.`;
-    }
-  } else if (detailSnippet && core.length + detailSnippet.length + 1 <= MAX_META_DESCRIPTION_LENGTH) {
-    candidate = `${core} ${detailSnippet}`;
+    candidate = appendIfFits(candidate, `Shop ${cleanStoreName} Lebanon`);
+  }
+  if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+    candidate = appendIfFits(candidate, firstSpec);
+  }
+  if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+    candidate = appendIfFits(candidate, firstSentence);
+  }
+  if (
+    candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH &&
+    !candidate.toLowerCase().includes('lebanon')
+  ) {
+    candidate = appendIfFits(candidate, `Fast Lebanon delivery`);
+  }
+  if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH && product.category) {
+    candidate = appendIfFits(candidate, `Genuine ${product.category}`);
+  }
+  if (candidate.length < MIN_TARGET_META_DESCRIPTION_LENGTH) {
+    candidate = appendIfFits(candidate, `Official brand warranty & genuine stock`);
+  }
+  if (candidate.length <= 132 && !candidate.toLowerCase().includes('lebanon')) {
+    candidate = appendIfFits(candidate, `Fast Lebanon delivery`);
   }
 
-  return truncateMetaDescription(candidate);
+  return truncateMetaDescription(candidate, MAX_META_DESCRIPTION_LENGTH);
 }
 
 /**
@@ -964,14 +1124,26 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
         );
         canonicalUrl = buildCanonicalProductUrl(cleanOrigin, params.activeProduct.id);
         ogType = 'product';
+        const hasVariants =
+          Array.isArray(params.activeProduct.variants) &&
+          params.activeProduct.variants.length > 0;
         productMeta = {
           priceAmount: Number(effectivePrice).toFixed(2),
           priceCurrency: 'USD',
+          ...(hasDiscount
+            ? {
+                salePriceAmount: Number(effectivePrice).toFixed(2),
+                salePriceCurrency: 'USD',
+                originalPriceAmount: Number(params.activeProduct.originalPrice).toFixed(2),
+                originalPriceCurrency: 'USD',
+              }
+            : {}),
           availability: effectiveStock > 0 ? 'in stock' : 'out of stock',
           brand: params.activeProduct.brand,
           category: params.activeProduct.category,
           condition: 'new',
           ...(effectiveSku ? { sku: effectiveSku } : {}),
+          ...(hasVariants ? { itemGroupId: params.activeProduct.id } : {}),
         };
         twitterLabels = isArabic
           ? [

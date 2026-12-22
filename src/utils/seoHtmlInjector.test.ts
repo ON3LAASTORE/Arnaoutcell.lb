@@ -56,6 +56,7 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
     currentView: 'product-detail',
     activeProduct: customProduct,
     products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
     lang: 'en',
     storeSettings: INITIAL_STORE_SETTINGS,
     origin,
@@ -86,10 +87,16 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
   );
   assert.ok(rendered.includes('<meta property="product:price:amount"'));
   assert.ok(rendered.includes('<meta property="product:price:currency" content="USD" />'));
+  if (Number(customProduct.originalPrice) > Number(customProduct.price)) {
+    assert.ok(rendered.includes('<meta property="product:sale_price:amount"'));
+    assert.ok(rendered.includes('<meta property="product:original_price:amount"'));
+  }
   assert.ok(rendered.includes('<meta property="product:availability" content="in stock" />'));
   assert.ok(rendered.includes(`<meta name="twitter:image" content="${origin}/images/flagship_phone_studio_1796822590299.jpg" />`));
   assert.ok(rendered.includes('"@type":"Product"'));
   assert.ok(rendered.includes('<script id="product-json-ld-schema" type="application/ld+json">'));
+  assert.ok(rendered.includes('<script id="product-breadcrumb-json-ld-schema" type="application/ld+json">'));
+  assert.ok(rendered.includes('"@type":"BreadcrumbList"'));
   assert.ok(rendered.includes('"@context":"https://schema.org"'));
 
   // External image URLs are blocked and fall back to the store's own local OG image endpoint
@@ -126,8 +133,12 @@ test('injectRouteSeoIntoHtml injects product meta description, OG image, canonic
   const homeHtml = injectRouteSeoIntoHtml(rendered, homeSeo, {}, 'ON ALAA STORE', 'en');
   assert.ok(homeHtml.includes('<meta property="og:type" content="website" />'));
   assert.ok(!homeHtml.includes('product:price:amount'));
+  assert.ok(!homeHtml.includes('product:sale_price:amount'));
+  assert.ok(!homeHtml.includes('product:original_price:amount'));
+  assert.ok(!homeHtml.includes('product:item_group_id'));
   assert.ok(!homeHtml.includes('product:availability'));
   assert.ok(!homeHtml.includes('id="product-json-ld-schema"'));
+  assert.ok(!homeHtml.includes('id="product-breadcrumb-json-ld-schema"'));
 });
 
 test('extractInlineProductDataImage decodes base64 data URI photos cleanly and returns null when absent', () => {

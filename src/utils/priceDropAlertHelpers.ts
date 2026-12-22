@@ -87,7 +87,9 @@ export function normalizeSubscribedPrice(price: unknown): number {
 export function formatPriceDropUsd(price: number): string {
   const normalized = normalizeSubscribedPrice(price);
   const hasDecimals = Math.round((normalized % 1) * 100) !== 0;
-  return hasDecimals ? `$${normalized.toFixed(2)}` : `$${Math.round(normalized).toLocaleString('en-US')}`;
+  return hasDecimals
+    ? `$${normalized.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `$${Math.round(normalized).toLocaleString('en-US')}`;
 }
 
 export function formatVariantSummary(options: {

@@ -99,10 +99,16 @@ import {
   validateUploadedImageBuffer,
 } from './src/utils/catalogMediaServerHelpers';
 import {
+  listCatalogAttachmentFiles,
   listCatalogMediaFiles,
   reconcileCatalogStoreWithDiskMedia,
   resolveCatalogProductAliasId,
 } from './src/utils/catalogRecoveryHelpers';
+import {
+  type BundleDefinition,
+  CURATED_BUNDLES,
+  validateAndSanitizeBundleDefinitions,
+} from './src/utils/bundleHelpers';
 import {
   buildRouteSeoMetadata,
   parseDynamicNavigationLocation,
@@ -652,10 +658,49 @@ async function dispatchOrderStatusTwilioSms(params: {
 }
 
 const CATALOG_PRODUCTS_FILE = path.resolve(RUNTIME_DATA_DIR, '.catalog_products.json');
+const CATALOG_BUNDLES_FILE = path.resolve(RUNTIME_DATA_DIR, '.catalog_bundles.json');
 const CATALOG_MEDIA_DIR = path.resolve(RUNTIME_DATA_DIR, '.catalog_media');
 const BUNDLED_CATALOG_MEDIA_DIR = path.resolve(__dirname, '.catalog_media');
 const CATALOG_ATTACHMENTS_DIR = path.resolve(RUNTIME_DATA_DIR, '.catalog_attachments');
 const BUNDLED_CATALOG_ATTACHMENTS_DIR = path.resolve(__dirname, '.catalog_attachments');
+
+function loadCatalogBundlesStore(): BundleDefinition[] {
+  try {
+    const readablePath = resolveReadableSeedFile('.catalog_bundles.json');
+    if (fs.existsSync(readablePath)) {
+      const parsed = JSON.parse(fs.readFileSync(readablePath, 'utf-8')) as unknown;
+      const rawList = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && 'bundles' in parsed
+          ? (parsed as { bundles?: unknown }).bundles
+          : null;
+      const check = validateAndSanitizeBundleDefinitions(rawList);
+      if (check.ok) {
+        return check.bundles;
+      }
+    }
+  } catch {
+    // Fall back to curated defaults
+  }
+  return [...CURATED_BUNDLES];
+}
+
+function saveCatalogBundlesStore(bundles: BundleDefinition[]): boolean {
+  try {
+    fs.mkdirSync(path.dirname(CATALOG_BUNDLES_FILE), { recursive: true });
+    fs.writeFileSync(
+      CATALOG_BUNDLES_FILE,
+      JSON.stringify({ bundles, updatedAtMs: Date.now() }, null, 2),
+      'utf-8'
+    );
+    return true;
+  } catch (err) {
+    console.error('Failed to persist catalog bundles store:', err);
+    return false;
+  }
+}
+
+let catalogBundlesStore: BundleDefinition[] = loadCatalogBundlesStore();
 
 interface CatalogStoreState {
   records: CatalogOverlayRecord[];
@@ -3175,7 +3220,8 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
   app.get('/api/firestore/status', async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const now = Date.now();
-    if (cachedFirestoreStatus && now - cachedFirestoreStatus.checkedAt < 60_000) {
+    const cacheTtlMs = cachedFirestoreStatus?.quotaExceeded ? 15 * 60_000 : 60_000;
+    if (cachedFirestoreStatus && now - cachedFirestoreStatus.checkedAt < cacheTtlMs) {
       res.json({ success: true, ...cachedFirestoreStatus, cached: true });
       return;
     }
@@ -3406,14 +3452,25 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       CATALOG_MEDIA_DIR !== BUNDLED_CATALOG_MEDIA_DIR
         ? listCatalogMediaFiles(BUNDLED_CATALOG_MEDIA_DIR)
         : [];
-    const mergedByName = new Map<string, (typeof primaryFiles)[number]>();
-    for (const f of bundledFiles) mergedByName.set(f.fileName, f);
-    for (const f of primaryFiles) mergedByName.set(f.fileName, f);
+    const primaryAttachmentFiles = listCatalogAttachmentFiles(CATALOG_ATTACHMENTS_DIR);
+    const bundledAttachmentFiles =
+      CATALOG_ATTACHMENTS_DIR !== BUNDLED_CATALOG_ATTACHMENTS_DIR
+        ? listCatalogAttachmentFiles(BUNDLED_CATALOG_ATTACHMENTS_DIR)
+        : [];
+    const mergedByUrl = new Map<string, (typeof primaryFiles)[number]>();
+    for (const f of bundledFiles) mergedByUrl.set(f.url, f);
+    for (const f of bundledAttachmentFiles) mergedByUrl.set(f.url, f);
+    for (const f of primaryFiles) mergedByUrl.set(f.url, f);
+    for (const f of primaryAttachmentFiles) mergedByUrl.set(f.url, f);
+
+    const sortedFiles = Array.from(mergedByUrl.values()).sort(
+      (a, b) => b.uploadedAtMs - a.uploadedAtMs
+    );
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       success: true,
-      files: Array.from(mergedByName.values()),
+      files: sortedFiles,
     });
   });
 
@@ -3726,6 +3783,52 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       });
     }
   );
+
+  app.get('/api/catalog/bundles', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      bundles: catalogBundlesStore,
+    });
+  });
+
+  app.put('/api/catalog/bundles', requireAdminAuth, (req: Request, res: Response) => {
+    const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
+    if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {
+      res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        error: 'Insufficient permissions to modify Bundle & Save packs.',
+      });
+      return;
+    }
+
+    const validated = validateAndSanitizeBundleDefinitions(req.body?.bundles);
+    if (!validated.ok) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_BUNDLES_PAYLOAD',
+        error: validated.error,
+      });
+      return;
+    }
+
+    catalogBundlesStore = validated.bundles;
+    const saved = saveCatalogBundlesStore(catalogBundlesStore);
+    if (!saved && !IS_EPHEMERAL_RUNTIME_FS) {
+      res.status(500).json({
+        success: false,
+        code: 'BUNDLES_DISK_WRITE_FAILED',
+        error: 'Failed to save Bundle & Save packs to server storage.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      bundles: catalogBundlesStore,
+    });
+  });
 
   app.get('/api/catalog/products', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -4183,6 +4286,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       selectedVariantId: options?.variantId || null,
       selectedColor: options?.color || null,
       products: mergedProducts,
+      categories: INITIAL_CATEGORIES,
       lang,
       storeSettings: INITIAL_STORE_SETTINGS,
       origin,
@@ -4400,6 +4504,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
     const schema = buildStructuredDataGraph({
       currentView: parsedRoute.view,
       products: allProducts,
+      categories: INITIAL_CATEGORIES,
       activeCategory,
       selectedBrandName: parsedRoute.brandName,
       lang,
@@ -4470,6 +4575,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
           '/checkout',
           '/order-confirmation',
           '/admin',
+          '/admin/*',
           '/3d-showcase',
           '/policy-terms',
           '/policy-privacy',

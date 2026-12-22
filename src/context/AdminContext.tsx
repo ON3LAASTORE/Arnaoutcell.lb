@@ -14,6 +14,8 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   sendPasswordResetEmail,
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -55,8 +57,11 @@ import {
   PermissionDeniedDetail,
 } from '../utils/permissionDeniedHelpers';
 import {
+  extractAdminRedirectTarget,
+  isUidInAdminAllowlist,
   mapFirebaseAuthError,
   resolveFirebaseAdminLoginEmail,
+  savePendingAdminRedirect,
 } from '../utils/firebaseAuthHelpers';
 import {
   buildAdminUserFromFirebaseUser,
@@ -99,19 +104,32 @@ export const SELECTABLE_ADMIN_BRANDS: string[] = [
   'LITO',
 ];
 
+export interface AdminDeniedAccount {
+  email: string;
+  uid: string;
+  reason: 'unauthorized' | 'deactivated';
+  displayName?: string | null;
+}
+
 export interface AdminLoginResult {
   success: boolean;
+  denied?: boolean;
+  popupBlocked?: boolean;
   errorEn?: string;
   errorAr?: string;
 }
 
 interface AdminContextType {
   user: AdminUser | null;
+  deniedAccount: AdminDeniedAccount | null;
   isAuthenticated: boolean;
   loading: boolean;
   permissions: AdminPermission[];
+  redirectAuthError: { en: string; ar: string } | null;
+  clearRedirectAuthError: () => void;
   login: (usernameOrEmail: string, password: string) => Promise<AdminLoginResult>;
-  loginWithGoogle: () => Promise<AdminLoginResult>;
+  loginWithGoogle: (options?: { useRedirect?: boolean }) => Promise<AdminLoginResult>;
+  switchAccount: () => Promise<void>;
   sendPasswordReset: (
     emailOrUsername: string
   ) => Promise<{ success: boolean; messageEn: string; messageAr: string }>;
@@ -160,6 +178,10 @@ function clearLocalAdminStorage(): void {
 export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   // Never pre-authenticate from localStorage; wait for Firebase Auth state listener.
   const [user, setUser] = useState<AdminUser | null>(null);
+  const [deniedAccount, setDeniedAccount] = useState<AdminDeniedAccount | null>(null);
+  const [redirectAuthError, setRedirectAuthError] = useState<{ en: string; ar: string } | null>(
+    null
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [sessionRemainingMs, setSessionRemainingMs] = useState<number>(ADMIN_SESSION_TIMEOUT_MS);
   const [showTimeoutWarning, setShowTimeoutWarning] = useState<boolean>(false);
@@ -249,6 +271,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     setUser(null);
+    setDeniedAccount(null);
     setLoading(false);
     setShowTimeoutWarning(false);
     setSessionRemainingMs(0);
@@ -264,6 +287,21 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     ]);
   }, []);
 
+  const switchAccount = useCallback(async (): Promise<void> => {
+    authEpochRef.current += 1;
+    logoutGuardRef.current = false;
+    setUser(null);
+    setDeniedAccount(null);
+    setRedirectAuthError(null);
+    setShowTimeoutWarning(false);
+    setSessionRemainingMs(0);
+    setLogoutReason(null);
+    clearLocalAdminStorage();
+    clearAdminApiToken();
+    await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+    setLoading(false);
+  }, []);
+
   const extendSession = useCallback(() => {
     if (!userRef.current) return;
     stampActivity(Date.now());
@@ -271,6 +309,10 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   const dismissLogoutReason = useCallback(() => {
     setLogoutReason(null);
+  }, []);
+
+  const clearRedirectAuthError = useCallback(() => {
+    setRedirectAuthError(null);
   }, []);
 
   // Automatically clear UI session if backend API reports 401 session expiration
@@ -393,12 +435,20 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   useEffect(() => {
     let isEffectCancelled = false;
 
+    getRedirectResult(auth).catch((err) => {
+      if (!isEffectCancelled) {
+        const mapped = mapFirebaseAuthError(err);
+        setRedirectAuthError({ en: mapped.messageEn, ar: mapped.messageAr });
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       const eventEpoch = authEpochRef.current;
 
       if (!fbUser) {
         if (!isEffectCancelled) {
           setUser(null);
+          setDeniedAccount(null);
           clearAdminApiToken();
           clearLocalAdminStorage();
           setShowTimeoutWarning(false);
@@ -452,12 +502,19 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           : buildAdminUserFromFirebaseUser(fbUser, firestoreProfile);
 
         if (!adminProfile || firestoreProfile?.isActive === false) {
+          const isDeactivated = firestoreProfile?.isActive === false;
           setUser(null);
           clearAdminApiToken();
           clearLocalAdminStorage();
-          await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+          setDeniedAccount({
+            email: fbUser.email || '(no email)',
+            uid: fbUser.uid,
+            reason: isDeactivated ? 'deactivated' : 'unauthorized',
+            displayName: fbUser.displayName,
+          });
+          await Promise.allSettled([logoutAdminSession()]);
 
-          if (firestoreProfile?.isActive === false) {
+          if (isDeactivated) {
             emitPermissionDenied({
               source: 'ui_guard',
               requiredPermissions: ['full_admin'],
@@ -478,9 +535,13 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         }
 
         const isSuperAccount =
-          isBootstrappedAdminEmail(fbUser.email) || adminProfile.role === 'super_admin';
+          isBootstrappedAdminEmail(fbUser.email) ||
+          isUidInAdminAllowlist(fbUser.uid) ||
+          adminProfile.role === 'super_admin';
 
         logoutGuardRef.current = false;
+        setDeniedAccount(null);
+        setRedirectAuthError(null);
         setLogoutReason(null);
         if (!storedActivityTs) {
           stampActivity(Date.now());
@@ -623,11 +684,36 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const loginWithGoogle = async (): Promise<AdminLoginResult> => {
+  const loginWithGoogle = async (options?: {
+    useRedirect?: boolean;
+  }): Promise<AdminLoginResult> => {
     try {
       logoutGuardRef.current = false;
+      setRedirectAuthError(null);
       const attemptEpoch = ++authEpochRef.current;
+
+      // Preserve intended internal /admin redirect target across popup/redirect auth flows
+      if (typeof window !== 'undefined') {
+        const searchParams = new URLSearchParams(window.location.search);
+        const explicitRedirect = extractAdminRedirectTarget(searchParams.get('redirect'));
+        const currentAdminPath = extractAdminRedirectTarget(window.location.pathname);
+        if (explicitRedirect) {
+          savePendingAdminRedirect(explicitRedirect);
+        } else if (currentAdminPath && currentAdminPath !== '/admin/login') {
+          savePendingAdminRedirect(currentAdminPath);
+        } else {
+          savePendingAdminRedirect('/admin/dashboard');
+        }
+      }
+
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      if (options?.useRedirect) {
+        await signInWithRedirect(auth, provider);
+        return { success: true };
+      }
+
       const result = await signInWithPopup(auth, provider);
       const fbUser = result.user;
       if (!fbUser) {
@@ -655,9 +741,16 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         setUser(null);
         clearAdminApiToken();
         clearLocalAdminStorage();
-        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        setDeniedAccount({
+          email: fbUser.email || '(no email)',
+          uid: fbUser.uid,
+          reason: 'deactivated',
+          displayName: fbUser.displayName,
+        });
+        await Promise.allSettled([logoutAdminSession()]);
         return {
           success: false,
+          denied: true,
           errorEn: 'This administrator account is currently deactivated (isActive: false).',
           errorAr: 'تم تعطيل حساب المدير هذا في قاعدة البيانات.',
         };
@@ -671,21 +764,33 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         setUser(null);
         clearAdminApiToken();
         clearLocalAdminStorage();
-        await Promise.allSettled([logoutAdminSession(), signOut(auth)]);
+        setDeniedAccount({
+          email: fbUser.email || '(no email)',
+          uid: fbUser.uid,
+          reason: 'unauthorized',
+          displayName: fbUser.displayName,
+        });
+        await Promise.allSettled([logoutAdminSession()]);
         return {
           success: false,
+          denied: true,
           errorEn: 'This Google account is not authorized for administrator access.',
           errorAr: 'حساب Google هذا غير مصرح له بالدخول إلى لوحة الإدارة.',
         };
       }
 
       logoutGuardRef.current = false;
+      setDeniedAccount(null);
       setLogoutReason(null);
       stampActivity(Date.now());
       setUser(adminProfile);
       setLoading(false);
 
-      if (isBootstrappedAdminEmail(fbUser.email) || adminProfile.role === 'super_admin') {
+      if (
+        isBootstrappedAdminEmail(fbUser.email) ||
+        isUidInAdminAllowlist(fbUser.uid) ||
+        adminProfile.role === 'super_admin'
+      ) {
         await Promise.all([
           exchangeFirebaseIdTokenForAdminSession(() => fbUser.getIdToken()).catch(() => false),
           syncSignedInSuperAdminProfile(fbUser).catch(() => false),
@@ -714,6 +819,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const mapped = mapFirebaseAuthError(err);
       return {
         success: false,
+        popupBlocked: mapped.code === 'auth/popup-blocked',
         errorEn: mapped.messageEn,
         errorAr: mapped.messageAr,
       };
@@ -871,11 +977,15 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     <AdminContext.Provider
       value={{
         user,
+        deniedAccount,
         isAuthenticated: !!user,
         loading,
         permissions,
+        redirectAuthError,
+        clearRedirectAuthError,
         login,
         loginWithGoogle,
+        switchAccount,
         sendPasswordReset,
         logout,
         hasRole,

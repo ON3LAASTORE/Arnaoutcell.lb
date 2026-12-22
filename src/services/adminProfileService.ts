@@ -20,7 +20,11 @@ import {
   resolvePortalUserEmailFromUsername,
   SUPER_ADMIN_PERMISSIONS,
 } from '../utils/adminPermissionHelpers';
-import { readDesignatedAdminEmail } from '../utils/firebaseAuthHelpers';
+import {
+  isEmailInAdminAllowlist,
+  isUidInAdminAllowlist,
+  readDesignatedAdminEmail,
+} from '../utils/firebaseAuthHelpers';
 import {
   isFirestoreInQuotaCooldown,
   isFirestoreQuotaExceededError,
@@ -296,7 +300,7 @@ export function buildAdminUserFromFirebaseUser(
     return null;
   }
 
-  const emailLower = (fbUser.email || '').toLowerCase();
+  const emailLower = (fbUser.email || '').trim().toLowerCase();
   const designatedAdminEmail = readDesignatedAdminEmail();
   const isAlaaEmail =
     emailLower === 'alaa@onalaastore.com' || emailLower === designatedAdminEmail;
@@ -304,6 +308,8 @@ export function buildAdminUserFromFirebaseUser(
     emailLower === 'optimatech.lb@gmail.com' ||
     emailLower === 'admin@arnaoutcell.com' ||
     emailLower === 'admin@onalaastore.com';
+  const isAllowlistedAdmin =
+    isEmailInAdminAllowlist(fbUser.email) || isUidInAdminAllowlist(fbUser.uid);
 
   if (firestoreProfile && firestoreProfile.isActive !== false) {
     return normalizeAdminUserProfile({
@@ -328,11 +334,11 @@ export function buildAdminUserFromFirebaseUser(
     });
   }
 
-  if (isPrimaryOwner) {
+  if (isPrimaryOwner || isAllowlistedAdmin) {
     return normalizeAdminUserProfile({
       id: fbUser.uid,
-      username: 'admin',
-      name: fbUser.displayName || '3Laa Hassan',
+      username: emailLower ? emailLower.split('@')[0] || 'admin' : 'admin',
+      name: fbUser.displayName || 'Authorized Admin',
       role: 'super_admin',
       email: fbUser.email || 'optimatech.lb@gmail.com',
       permissions: [...SUPER_ADMIN_PERMISSIONS],

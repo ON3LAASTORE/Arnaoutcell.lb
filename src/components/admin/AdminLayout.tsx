@@ -78,7 +78,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       {/* Mobile Top Header */}
       <div className="lg:hidden bg-white border-b border-[#DCE5F0] p-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         <div className="flex items-center gap-2">
-          <StoreLogo size="sm" adminMode={true} showTagline={false} />
+          <StoreLogo size="sm" adminMode={true} showTagline={false} forceLight={true} />
         </div>
         <div className="flex items-center gap-2">
           <span
@@ -112,7 +112,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         <div className="space-y-6">
           {/* Logo & Portal title */}
           <div className="pb-4 border-b border-[#DCE5F0]">
-            <StoreLogo size="sm" adminMode={true} showTagline={true} />
+            <StoreLogo size="sm" adminMode={true} showTagline={true} forceLight={true} />
 
             {/* Current user, role & inactivity countdown */}
             {user && (

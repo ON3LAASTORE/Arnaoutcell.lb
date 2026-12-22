@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  listCatalogAttachmentFiles,
   listCatalogMediaFiles,
   reconcileCatalogStoreWithDiskMedia,
   resolveCatalogProductAliasId,
@@ -32,6 +33,45 @@ test('listCatalogMediaFiles filters tiny <=500B test fixtures and sorts newest f
     );
     assert.equal(files[0].url, '/api/catalog/media/prod-img-1796118998987-6cc13c97a26d.jpg');
     assert.equal(files[0].mimeType, 'image/jpeg');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('listCatalogAttachmentFiles lists uploaded image and document attachments newest-first with safe filtering', () => {
+  const dir = makeTempMediaDir();
+  try {
+    fs.writeFileSync(path.join(dir, '.hidden.png'), Buffer.alloc(1200, 1));
+    fs.writeFileSync(path.join(dir, 'tiny-fixture.png'), Buffer.alloc(200, 1));
+    fs.writeFileSync(path.join(dir, 'script.exe'), Buffer.alloc(2000, 1));
+    fs.writeFileSync(
+      path.join(dir, 'prod-att-1797939896722-4a3889ee6b33-product-front.png'),
+      Buffer.alloc(1600, 2)
+    );
+    fs.writeFileSync(
+      path.join(dir, 'prod-att-1797940268707-8b9857c3278b-user-manual.pdf'),
+      Buffer.alloc(2400, 3)
+    );
+
+    const files = listCatalogAttachmentFiles(dir);
+    assert.deepEqual(
+      files.map((f) => f.fileName),
+      [
+        'prod-att-1797940268707-8b9857c3278b-user-manual.pdf',
+        'prod-att-1797939896722-4a3889ee6b33-product-front.png',
+      ]
+    );
+    assert.equal(files[0].url, '/api/catalog/attachments/prod-att-1797940268707-8b9857c3278b-user-manual.pdf');
+    assert.equal(files[0].source, 'attachment');
+    assert.equal(files[0].kind, 'file');
+    assert.equal(files[0].displayName, 'user-manual.pdf');
+    assert.equal(files[0].uploadedAtMs, 1797940268707);
+
+    assert.equal(files[1].url, '/api/catalog/attachments/prod-att-1797939896722-4a3889ee6b33-product-front.png');
+    assert.equal(files[1].source, 'attachment');
+    assert.equal(files[1].kind, 'image');
+    assert.equal(files[1].displayName, 'product-front.png');
+    assert.equal(files[1].uploadedAtMs, 1797939896722);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

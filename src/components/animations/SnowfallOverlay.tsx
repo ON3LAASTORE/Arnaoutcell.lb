@@ -62,34 +62,44 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
     };
 
     let tick = 0;
-    const render = () => {
+    let lastDrawTime = 0;
+    const minFrameMs = 32;
+    const render = (now = 0) => {
       if (!isRunning) return;
-      tick += 0.015;
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = color;
-
-      for (const flake of snowflakes) {
-        stepSnowflake(flake, tick, width, height);
-
-        ctx.beginPath();
-        ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
-        ctx.globalAlpha = flake.opacity;
-        ctx.fill();
+      if (document.hidden) {
+        animationFrameId = 0;
+        return;
       }
+      if (now - lastDrawTime >= minFrameMs) {
+        lastDrawTime = now;
+        tick += 0.03;
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = color;
 
-      ctx.globalAlpha = 1;
+        for (const flake of snowflakes) {
+          stepSnowflake(flake, tick, width, height);
+
+          ctx.beginPath();
+          ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+          ctx.globalAlpha = flake.opacity;
+          ctx.fill();
+        }
+
+        ctx.globalAlpha = 1;
+      }
       animationFrameId = requestAnimationFrame(render);
     };
 
     const startAnimation = () => {
-      if (motionQuery?.matches) {
+      if (motionQuery?.matches || document.hidden) {
         stopAnimation();
         return;
       }
       if (isRunning) return;
       isRunning = true;
+      lastDrawTime = 0;
       syncCanvasDimensions();
-      render();
+      animationFrameId = requestAnimationFrame(render);
     };
 
     const handleResize = () => {
@@ -105,7 +115,16 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopAnimation();
+      } else {
+        startAnimation();
+      }
+    };
+
     window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     if (motionQuery) {
       motionQuery.addEventListener?.('change', handleMotionPreferenceChange);
     }
@@ -115,6 +134,7 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
     return () => {
       stopAnimation();
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (motionQuery) {
         motionQuery.removeEventListener?.('change', handleMotionPreferenceChange);
       }

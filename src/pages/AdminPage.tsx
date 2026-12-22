@@ -2,12 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { useAdmin } from '../context/AdminContext';
 import { useShop } from '../context/ShopContext';
-import { AdminLogin } from '../components/admin/AdminLogin';
+import { AdminGuard } from '../components/admin/AdminGuard';
 import { AdminLayout } from '../components/admin/AdminLayout';
 import { AdminOverview } from '../components/admin/AdminOverview';
 import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 import { safeLazy } from '../utils/lazyImportHelpers';
-import { resolveAdminRouteGate } from '../utils/firebaseAuthHelpers';
+import {
+  buildAdminPathForTab,
+  clearPendingAdminRedirect,
+  extractAdminRedirectTarget,
+  readPendingAdminRedirect,
+  resolveAdminTabFromPath,
+  savePendingAdminRedirect,
+} from '../utils/firebaseAuthHelpers';
 import { firebaseApp } from '../firebase';
 import { getProducts, saveCategories, saveProducts } from '../services/storageService';
 import { flushPendingStorageCleanupQueue } from '../services/productMediaService';
@@ -47,21 +54,49 @@ const AdminTabSpinner: React.FC = () => (
   </div>
 );
 
+function resolveInitialAdminTab(): string {
+  if (typeof window === 'undefined') return 'overview';
+  const searchParams = new URLSearchParams(window.location.search);
+  const redirectTarget = extractAdminRedirectTarget(searchParams.get('redirect'));
+  return (
+    resolveAdminTabFromPath(redirectTarget) ||
+    resolveAdminTabFromPath(window.location.pathname) ||
+    'overview'
+  );
+}
+
 export const AdminPage: React.FC = () => {
-  const { isAuthenticated, loading, hasRole, hasPermission, reportPermissionDenied } = useAdmin();
+  const {
+    isAuthenticated,
+    hasRole,
+    hasPermission,
+    reportPermissionDenied,
+  } = useAdmin();
   const { refreshData } = useShop();
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState<string>(resolveInitialAdminTab);
   const [targetProductId, setTargetProductId] = useState<string | undefined>(undefined);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUserActive, setFirebaseUserActive] = useState<boolean>(() => Boolean(auth.currentUser));
 
-  // Route guard using Firebase Auth state listener: redirects/gates unauthenticated users to Login Portal
+  // Capture intended `/admin` deep-link target (from Gmail, bookmarks, or ?redirect=/admin...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const explicitRedirect = extractAdminRedirectTarget(searchParams.get('redirect'));
+    const pathTarget = extractAdminRedirectTarget(window.location.pathname);
+    if (explicitRedirect && explicitRedirect !== '/admin/login') {
+      savePendingAdminRedirect(explicitRedirect);
+    } else if (pathTarget && pathTarget !== '/admin/login') {
+      savePendingAdminRedirect(pathTarget);
+    }
+  }, []);
+
+  // Route guard using Firebase Auth state listener: waits for hydration before gating route
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUserActive(Boolean(fbUser));
       setAuthReady(true);
       if (!fbUser) {
-        setActiveTab('overview');
         setTargetProductId(undefined);
       }
     });
@@ -69,6 +104,40 @@ export const AdminPage: React.FC = () => {
   }, []);
 
   const fullyAuthenticated = isAuthenticated && firebaseUserActive;
+
+  // Restore saved deep-link target once Firebase Auth verifies an authorized admin
+  useEffect(() => {
+    if (!fullyAuthenticated || typeof window === 'undefined') return;
+    const pendingTarget = readPendingAdminRedirect();
+    const searchParams = new URLSearchParams(window.location.search);
+    const queryTarget = extractAdminRedirectTarget(searchParams.get('redirect'));
+    const currentPath = window.location.pathname.toLowerCase();
+
+    const targetPath =
+      queryTarget && queryTarget !== '/admin/login'
+        ? queryTarget
+        : pendingTarget && pendingTarget !== '/admin/login'
+        ? pendingTarget
+        : currentPath === '/admin' || currentPath === '/admin/login'
+        ? '/admin/dashboard'
+        : null;
+
+    if (targetPath) {
+      const targetTab = resolveAdminTabFromPath(targetPath);
+      if (targetTab) {
+        setActiveTab(targetTab);
+      }
+      const normalizedUrl = targetPath === '/admin' ? '/admin/dashboard' : targetPath;
+      if (`${window.location.pathname}${window.location.search}` !== normalizedUrl) {
+        try {
+          window.history.replaceState({ view: 'admin' }, '', normalizedUrl);
+        } catch {
+          // ignore history errors
+        }
+      }
+      clearPendingAdminRedirect();
+    }
+  }, [fullyAuthenticated]);
 
   const canSeedProducts =
     fullyAuthenticated &&
@@ -130,6 +199,13 @@ export const AdminPage: React.FC = () => {
   const handleShareProduct = (productId: string) => {
     setTargetProductId(productId);
     setActiveTab('social_marketing');
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState({ view: 'admin' }, '', buildAdminPathForTab('social_marketing'));
+      } catch {
+        // ignore history errors
+      }
+    }
   };
 
   const canAccessTab = (tab: string): boolean => {
@@ -178,40 +254,39 @@ export const AdminPage: React.FC = () => {
       return;
     }
     setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState({ view: 'admin' }, '', buildAdminPathForTab(tab));
+      } catch {
+        // ignore history errors
+      }
+    }
   };
-
-  const routeGate = resolveAdminRouteGate(fullyAuthenticated, loading || !authReady);
-
-  if (routeGate === 'loading') {
-    return <AdminTabSpinner />;
-  }
-
-  if (routeGate === 'login') {
-    return <AdminLogin />;
-  }
 
   const resolvedTab = canAccessTab(activeTab) ? activeTab : 'overview';
 
   return (
-    <AdminLayout activeTab={resolvedTab} setActiveTab={handleSelectTab}>
-      <ChunkErrorBoundary resetKey={resolvedTab} label={`admin-${resolvedTab}`}>
-        <React.Suspense fallback={<AdminTabSpinner />}>
-          {resolvedTab === 'overview' && <AdminOverview />}
-          {resolvedTab === 'statistics' && <AdminStatistics />}
-          {resolvedTab === 'products' && <AdminProducts onShareProduct={handleShareProduct} />}
-          {resolvedTab === 'social_marketing' && (
-            <AdminSocialMarketing initialProductId={targetProductId} />
-          )}
-          {resolvedTab === 'offers' && <AdminOffers onShareProduct={handleShareProduct} />}
-          {resolvedTab === 'orders' && <AdminOrders />}
-          {resolvedTab === 'inventory' && <AdminInventory />}
-          {resolvedTab === 'categories' && <AdminCategoriesBrands />}
-          {resolvedTab === 'content' && <AdminContent />}
-          {resolvedTab === 'customers' && <AdminCustomers />}
-          {resolvedTab === 'activity_log' && <AdminActivityLog />}
-          {resolvedTab === 'settings' && <AdminSettings onNavigateTab={handleSelectTab} />}
-        </React.Suspense>
-      </ChunkErrorBoundary>
-    </AdminLayout>
+    <AdminGuard firebaseReady={authReady} firebaseUserActive={firebaseUserActive}>
+      <AdminLayout activeTab={resolvedTab} setActiveTab={handleSelectTab}>
+        <ChunkErrorBoundary resetKey={resolvedTab} label={`admin-${resolvedTab}`}>
+          <React.Suspense fallback={<AdminTabSpinner />}>
+            {resolvedTab === 'overview' && <AdminOverview />}
+            {resolvedTab === 'statistics' && <AdminStatistics />}
+            {resolvedTab === 'products' && <AdminProducts onShareProduct={handleShareProduct} />}
+            {resolvedTab === 'social_marketing' && (
+              <AdminSocialMarketing initialProductId={targetProductId} />
+            )}
+            {resolvedTab === 'offers' && <AdminOffers onShareProduct={handleShareProduct} />}
+            {resolvedTab === 'orders' && <AdminOrders />}
+            {resolvedTab === 'inventory' && <AdminInventory />}
+            {resolvedTab === 'categories' && <AdminCategoriesBrands />}
+            {resolvedTab === 'content' && <AdminContent />}
+            {resolvedTab === 'customers' && <AdminCustomers />}
+            {resolvedTab === 'activity_log' && <AdminActivityLog />}
+            {resolvedTab === 'settings' && <AdminSettings onNavigateTab={handleSelectTab} />}
+          </React.Suspense>
+        </ChunkErrorBoundary>
+      </AdminLayout>
+    </AdminGuard>
   );
 };

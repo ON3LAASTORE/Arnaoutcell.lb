@@ -66,6 +66,7 @@ export interface ProductImageUploaderProps {
     result: DirectFirebaseUploadResult,
     meta: { setAsPrimary: boolean }
   ) => void | Promise<void>;
+  onUploadComplete?: (downloadUrl: string, storagePath: string) => void | Promise<void>;
   onUploadError?: (err: { fileName: string; message: string; code?: string }) => void;
   onUploadingChange?: (uploading: boolean) => void;
   onCancelHandleChange?: (cancelFn: (() => void) | null) => void;
@@ -85,6 +86,7 @@ export interface ProductImageUploaderProps {
 export default function ProductImageUploader({
   onImageConverted,
   onFirebaseUploadComplete,
+  onUploadComplete,
   onUploadError,
   onUploadingChange,
   onCancelHandleChange,
@@ -92,7 +94,7 @@ export default function ProductImageUploader({
   cancelTrigger = 0,
   productId,
   maxSizeBytes = PRODUCT_UPLOAD_MAX_IMAGE_SIZE,
-  uploadMode = 'server',
+  uploadMode = 'firebase',
   multiple = true,
   title,
   className = '',
@@ -397,6 +399,10 @@ export default function ProductImageUploader({
         sizeBytes: resolvedSizeBytes,
         uploadedAt: new Date().toISOString(),
       });
+    }
+
+    if (onUploadComplete && persistedUrl) {
+      await onUploadComplete(persistedUrl, uploadedPath);
     }
 
     revokeActiveObjectUrl();

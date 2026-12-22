@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAggregateRatingSchema,
   buildInventoryItemListSchema,
+  buildProductBreadcrumbSchema,
   buildProductSchema,
   buildStructuredDataGraph,
   collectProductSchemaImages,
   selectInventoryProductsForSchema,
 } from './seoSchemaHelpers';
-import { INITIAL_PRODUCTS, INITIAL_STORE_SETTINGS } from '../data/initialData';
+import { INITIAL_CATEGORIES, INITIAL_PRODUCTS, INITIAL_STORE_SETTINGS } from '../data/initialData';
 
 test('buildProductSchema produces valid Schema.org Product with Offer, shipping, returns, specs, and GTIN', () => {
   const sample = INITIAL_PRODUCTS[0];
@@ -75,6 +77,7 @@ test('buildProductSchema includes aggregateRating and reviews when reviews exist
     '@type': 'AggregateRating',
     ratingValue: 4.8,
     reviewCount: 2,
+    ratingCount: 2,
     bestRating: 5,
     worstRating: 1,
   });
@@ -128,11 +131,12 @@ test('buildStructuredDataGraph outputs Product and BreadcrumbList on product-det
     currentView: 'product-detail',
     activeProduct: INITIAL_PRODUCTS[1],
     products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
     lang: 'ar',
     storeSettings: INITIAL_STORE_SETTINGS,
     origin: 'https://onalaastore.example.com',
     metaDescription: 'Product detail',
-    canonicalUrl: `https://onalaastore.example.com/#/product/${INITIAL_PRODUCTS[1].id}`,
+    canonicalUrl: `https://onalaastore.example.com/product/${INITIAL_PRODUCTS[1].id}`,
     logoUrl: '/on-alaa-store-profile.png',
   });
 
@@ -140,7 +144,74 @@ test('buildStructuredDataGraph outputs Product and BreadcrumbList on product-det
   const productNode = graph.find((node) => node['@type'] === 'Product');
   assert.ok(productNode);
   assert.equal(productNode!.name, INITIAL_PRODUCTS[1].nameAr);
-  assert.ok(graph.some((node) => node['@type'] === 'BreadcrumbList'));
+  const breadcrumbNode = graph.find((node) => node['@type'] === 'BreadcrumbList');
+  assert.ok(breadcrumbNode);
+  const crumbs = breadcrumbNode!.itemListElement as Array<Record<string, unknown>>;
+  assert.ok(crumbs.length >= 4);
+  assert.ok(crumbs.every((c) => !String(c.item).includes('#/')));
+  assert.equal(crumbs[0].position, 1);
+  assert.equal(crumbs[1].name, 'المنتجات');
+  assert.equal(crumbs[1].item, 'https://onalaastore.example.com/products');
+  assert.ok(String(crumbs[2].item).startsWith('https://onalaastore.example.com/category/'));
+  assert.equal(crumbs[crumbs.length - 1].name, INITIAL_PRODUCTS[1].nameAr);
+  assert.equal(
+    crumbs[crumbs.length - 1].item,
+    `https://onalaastore.example.com/product/${INITIAL_PRODUCTS[1].id}`
+  );
+  assert.equal(
+    breadcrumbNode!['@id'],
+    `https://onalaastore.example.com/product/${INITIAL_PRODUCTS[1].id}#breadcrumb`
+  );
+});
+
+test('buildAggregateRatingSchema computes averages from reviews, clamps values, and omits empty review counts', () => {
+  assert.equal(buildAggregateRatingSchema({ rating: 4.9, reviewCount: 0, reviews: [] }), undefined);
+
+  // Computes average directly from stored reviews when product.rating is 0
+  const fromReviews = buildAggregateRatingSchema({
+    rating: 0,
+    reviewCount: 2,
+    reviews: [
+      { id: 'r1', userName: 'A', rating: 5, comment: 'Great', date: '2026-12-01', verifiedPurchase: true },
+      { id: 'r2', userName: 'B', rating: 4, comment: 'Good', date: '2026-12-02', verifiedPurchase: true },
+    ],
+  });
+  assert.deepEqual(fromReviews, {
+    '@type': 'AggregateRating',
+    ratingValue: 4.5,
+    reviewCount: 2,
+    ratingCount: 2,
+    bestRating: 5,
+    worstRating: 1,
+  });
+
+  // Clamps out-of-range rating strictly to [1, 5]
+  const clamped = buildAggregateRatingSchema({ rating: 7.4, reviewCount: 3, reviews: [] });
+  assert.equal(clamped?.ratingValue, 5);
+  assert.equal(clamped?.ratingCount, 3);
+});
+
+test('buildProductBreadcrumbSchema builds English clean URL hierarchy with category slug and brand', () => {
+  const sample = INITIAL_PRODUCTS[0];
+  const node = buildProductBreadcrumbSchema(sample, {
+    origin: 'https://onalaastore.com/',
+    storeName: 'ON ALAA STORE',
+    lang: 'en',
+    categories: INITIAL_CATEGORIES,
+  });
+  assert.equal(node['@type'], 'BreadcrumbList');
+  assert.equal(node['@id'], `https://onalaastore.com/product/${sample.id}#breadcrumb`);
+  const list = node.itemListElement as Array<{ position: number; name: string; item: string }>;
+  assert.equal(list.length, 5);
+  assert.equal(list[0].item, 'https://onalaastore.com/');
+  assert.equal(list[1].name, 'Products');
+  assert.equal(list[1].item, 'https://onalaastore.com/products');
+  assert.equal(list[2].name, 'Phones');
+  assert.equal(list[2].item, 'https://onalaastore.com/category/phones');
+  assert.equal(list[3].name, sample.brand);
+  assert.equal(list[3].item, `https://onalaastore.com/brand/${encodeURIComponent(sample.brand)}`);
+  assert.equal(list[4].name, sample.name);
+  assert.equal(list[4].item, `https://onalaastore.com/product/${sample.id}`);
 });
 
 test('buildStructuredDataGraph reflects selectedVariantId and selectedColor in Product offer and SKU', () => {

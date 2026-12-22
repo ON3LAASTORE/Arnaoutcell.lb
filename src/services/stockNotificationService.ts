@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   query,
   setDoc,
   updateDoc,
@@ -38,6 +39,8 @@ export {
 const COLLECTION_NAME = 'stock_notifications';
 const STORAGE_KEY = 'arnaout_stock_notifications_v1';
 const LOGS_STORAGE_KEY = 'arnaout_restock_dispatch_logs_v1';
+const FIRESTORE_STOCK_NOTIFICATIONS_LIMIT = 200;
+const FIRESTORE_PENDING_RESTOCK_LIMIT = 100;
 
 export interface StockNotificationSubscribeResult {
   success: boolean;
@@ -256,7 +259,12 @@ export async function fetchStockNotificationsOverview(): Promise<{
       const availability = await probeFirestoreAvailability();
       if (availability.available && !isFirestoreInQuotaCooldown()) {
         const snapshot = await withTimeout(
-          getDocs(collection(db, COLLECTION_NAME)),
+          getDocs(
+            query(
+              collection(db, COLLECTION_NAME),
+              limit(FIRESTORE_STOCK_NOTIFICATIONS_LIMIT)
+            )
+          ),
           3500,
           'Stock notifications Firestore fetch timed out.'
         );
@@ -304,7 +312,8 @@ export async function dispatchAutomatedRestockUpdates(
         const q = query(
           collection(db, COLLECTION_NAME),
           where('productId', '==', product.id),
-          where('status', '==', 'pending')
+          where('status', '==', 'pending'),
+          limit(FIRESTORE_PENDING_RESTOCK_LIMIT)
         );
         const snap = await withTimeout(
           getDocs(q),

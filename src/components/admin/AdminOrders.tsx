@@ -1,13 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
+import { onAuthStateChanged } from 'firebase/auth';
+import { collection, limit, onSnapshot, query } from 'firebase/firestore';
+import { auth, db } from '../../firebase';
 import {
   getOrders,
+  saveOrders,
   updateOrderStatus,
   getSimulatedSmsLog,
   recordSimulatedSms,
   clearSimulatedSmsLog,
 } from '../../services/storageService';
+import {
+  isFirestoreInQuotaCooldown,
+  isFirestoreQuotaExceededError,
+  markFirestoreQuotaExceeded,
+} from '../../utils/firestoreQuotaHelpers';
 import { Order, OrderStatus, SimulatedSmsNotification } from '../../types';
 import { downloadSalesOrdersCsvReport } from '../../services/csvReportService';
 import { SmsSimulationModal } from './SmsSimulationModal';
@@ -47,6 +56,90 @@ export const AdminOrders: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedOrderForInvoice]);
+
+  // Real-time Firestore orders listener (gated on Firebase Auth + quota guard)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isFirestoreInQuotaCooldown()) return;
+
+    let unsubscribeOrders: (() => void) | null = null;
+    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      if (unsubscribeOrders) {
+        unsubscribeOrders();
+        unsubscribeOrders = null;
+      }
+      if (!firebaseUser || isFirestoreInQuotaCooldown()) return;
+
+      const ordersQuery = query(collection(db, 'orders'), limit(100));
+      unsubscribeOrders = onSnapshot(
+        ordersQuery,
+        (snapshot) => {
+          const remoteById = new Map<string, Order>();
+          snapshot.docs.forEach((docSnap) => {
+            const raw = docSnap.data() as Record<string, unknown>;
+            const rawDate = raw.orderDate ?? raw.createdAt;
+            const normalizedDate =
+              typeof rawDate === 'string'
+                ? rawDate
+                : rawDate && typeof (rawDate as { toDate?: () => Date }).toDate === 'function'
+                ? (rawDate as { toDate: () => Date }).toDate().toISOString()
+                : new Date(0).toISOString();
+
+            const orderId = typeof raw.id === 'string' && raw.id.trim() ? raw.id : docSnap.id;
+            remoteById.set(orderId, {
+              ...(raw as unknown as Order),
+              id: orderId,
+              orderDate: normalizedDate,
+              items: Array.isArray(raw.items) ? (raw.items as Order['items']) : [],
+              statusHistory: Array.isArray(raw.statusHistory)
+                ? (raw.statusHistory as Order['statusHistory'])
+                : [],
+            });
+          });
+
+          const localOrders = getOrders();
+          const mergedMap = new Map<string, Order>();
+          localOrders.forEach((ord) => {
+            if (ord?.id) mergedMap.set(ord.id, ord);
+          });
+          remoteById.forEach((ord, id) => {
+            mergedMap.set(id, ord);
+          });
+
+          const merged = Array.from(mergedMap.values()).sort((a, b) => {
+            const ta = Date.parse(a.orderDate || '') || 0;
+            const tb = Date.parse(b.orderDate || '') || 0;
+            return tb - ta;
+          });
+
+          saveOrders(merged);
+          setOrders(merged);
+          setOrderUpdateError('');
+        },
+        (err: { code?: string; message?: string }) => {
+          if (isFirestoreQuotaExceededError(err)) {
+            markFirestoreQuotaExceeded();
+            return;
+          }
+          if (err?.code === 'permission-denied') {
+            setOrderUpdateError(
+              lang === 'ar'
+                ? 'تم رفض الوصول لقراءة الطلبات من Firestore. تأكد من تسجيل الدخول بحساب المشرف.'
+                : 'Permission denied reading live orders. Make sure you are signed in with your authorized admin Gmail.'
+            );
+          } else {
+            console.warn('Firestore orders listener error:', err);
+          }
+        }
+      );
+    });
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeOrders) {
+        unsubscribeOrders();
+      }
+    };
+  }, [lang]);
 
   const reloadOrders = () => {
     setOrders(getOrders());

@@ -8,6 +8,7 @@ import { CouponQrScannerModal } from '../components/CouponQrScannerModal';
 import { openExternalUrl } from '../utils/navigation';
 import { resolveCartItemImage, resolveCartItemUnitPrice } from '../utils/checkoutHelpers';
 import { resolveCartDrawerScaleConfig } from '../utils/cartBadgeMotionHelpers';
+import { formatUsdPrice } from '../utils/bundleHelpers';
 
 export const CartPage: React.FC = () => {
   const {
@@ -211,8 +212,15 @@ export const CartPage: React.FC = () => {
                               )}
                             </div>
                           )}
-                          <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400 block mt-0.5">
-                            ${itemPrice} USD
+                          <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400 block mt-0.5 tabular-nums">
+                            {formatUsdPrice(itemPrice)} USD
+                            {item.bundleDiscountPct && item.bundleDiscountPct > 0 && (
+                              <span className="ml-2 rtl:ml-0 rtl:mr-2 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                {lang === 'ar'
+                                  ? `باقة · خصم ${item.bundleDiscountPct}%`
+                                  : `Bundle · ${item.bundleDiscountPct}% off`}
+                              </span>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -227,7 +235,8 @@ export const CartPage: React.FC = () => {
                                 item.product.id,
                                 item.quantity - 1,
                                 item.selectedColor,
-                                item.selectedVariant?.id
+                                item.selectedVariant?.id,
+                                item.bundleId
                               )
                             }
                             aria-label={`Decrease quantity for ${item.product.name}`}
@@ -246,7 +255,8 @@ export const CartPage: React.FC = () => {
                                 item.product.id,
                                 item.quantity + 1,
                                 item.selectedColor,
-                                item.selectedVariant?.id
+                                item.selectedVariant?.id,
+                                item.bundleId
                               )
                             }
                             aria-label={`Increase quantity for ${item.product.name}`}
@@ -256,14 +266,19 @@ export const CartPage: React.FC = () => {
                           </button>
                         </div>
 
-                        <span className="text-base font-black text-[#007AFF] dark:text-[#38BDF8] min-w-[4rem] text-right rtl:text-left">
-                          ${lineTotal}
+                        <span className="text-base font-black text-[#007AFF] dark:text-[#38BDF8] min-w-[4rem] text-right rtl:text-left tabular-nums">
+                          {formatUsdPrice(lineTotal)}
                         </span>
 
                         <button
                           type="button"
                           onClick={() =>
-                            removeFromCart(item.product.id, item.selectedColor, item.selectedVariant?.id)
+                            removeFromCart(
+                              item.product.id,
+                              item.selectedColor,
+                              item.selectedVariant?.id,
+                              item.bundleId
+                            )
                           }
                           aria-label={`Remove ${item.product.name} from cart`}
                           className="p-2 text-[#64748B] dark:text-slate-400 hover:text-[#DC2626] dark:hover:text-rose-400 transition-colors cursor-pointer"
@@ -342,7 +357,7 @@ export const CartPage: React.FC = () => {
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between text-[#172033] dark:text-[#F8FAFC]">
                   <span>{t.subtotal}</span>
-                  <span className="font-bold">${cartSubtotal} USD</span>
+                  <span className="font-bold tabular-nums">{formatUsdPrice(cartSubtotal)} USD</span>
                 </div>
 
                 {effectiveMerchDiscount > 0 && (
@@ -351,7 +366,7 @@ export const CartPage: React.FC = () => {
                       {lang === 'ar' ? 'قيمة الخصم' : 'Discount Applied'}
                       {promoCode ? ` (${promoCode})` : ''}:
                     </span>
-                    <span>-${effectiveMerchDiscount} USD</span>
+                    <span className="tabular-nums">-{formatUsdPrice(effectiveMerchDiscount)} USD</span>
                   </div>
                 )}
 
@@ -371,7 +386,7 @@ export const CartPage: React.FC = () => {
 
               <div className="pt-4 border-t border-[#DCE5F0] dark:border-[#1E293B] flex items-baseline justify-between">
                 <span className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">{t.total}</span>
-                <span className="text-2xl font-black text-[#007AFF] dark:text-[#38BDF8]">${finalTotal} USD</span>
+                <span className="text-2xl font-black text-[#007AFF] dark:text-[#38BDF8] tabular-nums">{formatUsdPrice(finalTotal)} USD</span>
               </div>
 
               {/* Checkout Buttons */}

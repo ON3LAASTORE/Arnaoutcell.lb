@@ -1,6 +1,6 @@
 import { AdminPermission, AdminRole, AdminUser } from '../types';
 import {
-  readDesignatedAdminEmail,
+  isEmailInAdminAllowlist,
   resolveFirebaseAdminLoginEmail,
 } from './firebaseAuthHelpers';
 
@@ -110,18 +110,10 @@ export function shouldAttemptFirebaseEmailPasswordSignIn(usernameOrEmail: string
 
 export function isBootstrappedAdminEmail(
   email: string | null | undefined,
-  designatedAdminEmail?: string
+  designatedAdminEmail?: string,
+  explicitAllowlistOverride?: string
 ): boolean {
-  const emailLower = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  if (!emailLower) return false;
-  const designated = readDesignatedAdminEmail(designatedAdminEmail);
-  return (
-    emailLower === designated ||
-    emailLower === 'optimatech.lb@gmail.com' ||
-    emailLower === 'alaa@onalaastore.com' ||
-    emailLower === 'admin@arnaoutcell.com' ||
-    emailLower === 'admin@onalaastore.com'
-  );
+  return isEmailInAdminAllowlist(email, explicitAllowlistOverride, designatedAdminEmail);
 }
 
 export function resolveDefaultPermissionsForRole(role: AdminRole): AdminPermission[] {

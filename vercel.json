@@ -15,7 +15,15 @@
       "destination": "/api/[...route]"
     },
     {
-      "source": "/((?!api/|assets/|images/|videos/|favicon\\.ico|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/((?!api/|assets/|images/|videos/|.*\\..*).*)",
       "destination": "/index.html"
     }
   ]

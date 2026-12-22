@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildProductBreadcrumbJsonLdMarkup,
   buildProductJsonLdMarkup,
+  injectProductBreadcrumbJsonLdSchema,
   injectProductJsonLdSchema,
+  PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID,
   PRODUCT_JSONLD_SCRIPT_ID,
   removeProductJsonLdSchema,
   serializeJsonLdSafe,
 } from './productJsonLdInjector';
-import { INITIAL_PRODUCTS } from '../data/initialData';
+import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/initialData';
 import { Product } from '../types';
 
 class MockScriptElement {
@@ -233,5 +236,39 @@ test('injectProductJsonLdSchema mounts, updates in place without duplicates, and
 
   // Stale cleanup call on empty head is safe no-op
   cleanup1();
+  assert.equal(head.children.length, 0);
+});
+
+test('injectProductBreadcrumbJsonLdSchema mounts clean BreadcrumbList JSON-LD and cleans up on unmount', () => {
+  const { document, head } = createMockDocument();
+  const payload = buildProductBreadcrumbJsonLdMarkup(SAMPLE_VARIANT_PRODUCT, {
+    origin: 'https://onalaastore.com',
+    storeName: 'ON ALAA STORE',
+    lang: 'en',
+    categories: INITIAL_CATEGORIES,
+  });
+
+  assert.equal(payload['@context'], 'https://schema.org');
+  assert.equal(payload['@type'], 'BreadcrumbList');
+  assert.equal(payload['@id'], `https://onalaastore.com/product/${SAMPLE_VARIANT_PRODUCT.id}#breadcrumb`);
+
+  const cleanup = injectProductBreadcrumbJsonLdSchema(SAMPLE_VARIANT_PRODUCT, {
+    targetDocument: document,
+    origin: 'https://onalaastore.com',
+    storeName: 'ON ALAA STORE',
+    lang: 'en',
+    categories: INITIAL_CATEGORIES,
+  });
+
+  assert.equal(head.children.length, 1);
+  const el = document.getElementById(PRODUCT_BREADCRUMB_JSONLD_SCRIPT_ID) as unknown as MockScriptElement;
+  assert.ok(el);
+  assert.equal(el.type, 'application/ld+json');
+  const parsed = JSON.parse(el.textContent || '{}');
+  assert.equal(parsed['@type'], 'BreadcrumbList');
+  assert.ok(Array.isArray(parsed.itemListElement));
+  assert.ok(parsed.itemListElement.every((item: { item: string }) => !item.item.includes('#/')));
+
+  cleanup();
   assert.equal(head.children.length, 0);
 });

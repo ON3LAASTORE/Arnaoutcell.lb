@@ -1,5 +1,5 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getApp, getApps, initializeApp } from 'firebase/app';
+import { browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 import {
   initializeFirestore,
@@ -42,7 +42,7 @@ const firebaseConfig = resolveAndValidateFirebaseConfig(rawFirebaseConfig, {
   VITE_FIREBASE_DATABASE_ID: viteEnv.VITE_FIREBASE_DATABASE_ID,
 });
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const firebaseApp = app;
 
 // Suppress internal transport reconnection log notices while keeping actionable errors
@@ -100,6 +100,11 @@ function createFirestoreInstance(): Firestore {
 // CRITICAL: The app will break without this line
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+if (typeof window !== 'undefined') {
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fallback if storage persistence is restricted by the browser
+  });
+}
 const configuredStorageBucket = firebaseConfig.storageBucket?.trim();
 export const storage = configuredStorageBucket
   ? getStorage(
@@ -256,3 +261,4 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
+export default app;
