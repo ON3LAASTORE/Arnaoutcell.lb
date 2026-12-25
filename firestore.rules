@@ -181,6 +181,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     match /product_faqs/{faqId} {
       allow get: if resource == null || resource.data.isPublished == true || isAdmin();
       allow list: if resource.data.isPublished == true || isAdmin();

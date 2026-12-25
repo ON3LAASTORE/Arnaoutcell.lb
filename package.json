@@ -12,6 +12,8 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-portal-rules \"node --test tests/rules/adminClaims.test.mjs\"",
+    "check:rules-coverage": "node scripts/checkRulesCoverage.mjs",
     "test": "tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
@@ -40,6 +42,7 @@
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/compression": "^1.8.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",

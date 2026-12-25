@@ -786,6 +786,61 @@
       },
       "required": ["id", "action", "titleEn", "category", "severity", "actor", "timestamp"]
     },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Server-only immutable audit log for admin custom-claim grant and revocation events; clients have read-only access for verified admins",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Claim action performed",
+          "enum": ["GRANT_ADMIN", "REVOKE_ADMIN"]
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Target Firebase Auth user UID",
+          "maxLength": 128
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Target user email address",
+          "maxLength": 128
+        },
+        "previousClaims": {
+          "type": "object",
+          "description": "Custom claims before modification"
+        },
+        "nextClaims": {
+          "type": "object",
+          "description": "Custom claims after modification"
+        },
+        "tokensRevoked": {
+          "type": "boolean",
+          "description": "Whether refresh tokens were revoked"
+        },
+        "tokensValidAfterTime": {
+          "type": "string",
+          "description": "Timestamp after which ID tokens are valid",
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional reason for the claim change",
+          "maxLength": 500
+        },
+        "actor": {
+          "type": "string",
+          "description": "Operator identity that performed the action",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp or ISO-8601 timestamp when the audit log was written",
+          "maxLength": 64
+        }
+      },
+      "required": ["action", "targetUid", "actor"]
+    },
     "ProductFaq": {
       "title": "ProductFaq",
       "description": "Frequently asked questions for product detail pages (global, category-scoped, or product-specific)",
@@ -1115,6 +1170,12 @@
         "$ref": "AdminActivityLog"
       },
       "description": "Immutable admin security and sensitive change audit trail restricted to verified administrators"
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": {
+        "$ref": "AdminAuditLog"
+      },
+      "description": "Server-only immutable audit log for admin claim changes (read-only for verified admins, all client writes denied)"
     },
     "/product_faqs/{faqId}": {
       "schema": {

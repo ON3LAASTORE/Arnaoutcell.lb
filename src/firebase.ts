@@ -55,7 +55,7 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Configure Firestore with in-memory local cache and WebChannel long polling.
+ * Configure Firestore with in-memory local cache and auto-detected long polling.
  * Avoids persistentMultipleTabManager's WebStorageSharedClientState, which writes
  * `firestore_mutations_*` payloads to window.localStorage and throws QuotaExceededError /
  * INTERNAL ASSERTION FAILED (ID: b815) when browser storage nears its 5MB ceiling.
@@ -85,10 +85,7 @@ function createFirestoreInstance(): Firestore {
       app,
       {
         localCache: memoryLocalCache(),
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 25,
-        },
+        experimentalAutoDetectLongPolling: true,
       },
       databaseId
     );
