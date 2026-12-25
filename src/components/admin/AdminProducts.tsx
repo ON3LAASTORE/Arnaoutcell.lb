@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { Product, ProductAttachment, ProductMediaFile, ProductSpec } from '../../types';
@@ -1563,17 +1563,51 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     }, 4000);
   };
 
-  const q = search.toLowerCase();
-  const filteredProducts = (products || []).filter((p) => {
-    const matchCategory = selectedCategory === 'all' || p.category === selectedCategory;
-    const pBrand = (p.brand || '').toLowerCase();
-    const matchBrand = selectedBrand === 'all' || pBrand === selectedBrand.toLowerCase();
-    const matchSearch =
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.sku || '').toLowerCase().includes(q) ||
-      pBrand.includes(q);
-    return matchCategory && matchBrand && matchSearch;
-  });
+  const categoryFilterOptions = useMemo(() => {
+    const unique = new Map<string, string>();
+    (categories || []).forEach((c) => {
+      const name = (c?.name || '').trim();
+      if (name && !unique.has(name.toLowerCase())) {
+        unique.set(name.toLowerCase(), name);
+      }
+    });
+    (products || []).forEach((p) => {
+      const name = (p?.category || '').trim();
+      if (name && !unique.has(name.toLowerCase())) {
+        unique.set(name.toLowerCase(), name);
+      }
+    });
+    return Array.from(unique.values()).sort((a, b) => a.localeCompare(b));
+  }, [categories, products]);
+
+  const q = search.trim().toLowerCase();
+  const filteredProducts = useMemo(() => {
+    return (products || []).filter((p) => {
+      const pCategory = (p.category || '').trim().toLowerCase();
+      const matchCategory =
+        selectedCategory === 'all' || pCategory === selectedCategory.trim().toLowerCase();
+      const pBrand = (p.brand || '').trim().toLowerCase();
+      const matchBrand =
+        selectedBrand === 'all' || pBrand === selectedBrand.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.nameAr || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        pBrand.includes(q) ||
+        pCategory.includes(q);
+      return matchCategory && matchBrand && matchSearch;
+    });
+  }, [products, q, selectedCategory, selectedBrand]);
+
+  const hasActiveFilters =
+    q !== '' || selectedCategory !== 'all' || selectedBrand !== 'all';
+
+  const handleClearFilters = () => {
+    setSearch('');
+    setSelectedCategory('all');
+    setSelectedBrand('all');
+  };
 
   return (
     <div className="space-y-6">
@@ -1616,12 +1650,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       )}
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 rtl:left-auto rtl:right-3.5" />
           <input
-            type="text"
-            placeholder={lang === 'ar' ? 'بحث بالاسم أو SKU أو الماركة...' : 'Search by name, SKU, or brand...'}
+            type="search"
+            data-testid="admin-products-search-input"
+            placeholder={
+              lang === 'ar'
+                ? 'بحث بالاسم أو التصنيف أو SKU أو الماركة...'
+                : 'Search by name, category, SKU, or brand...'
+            }
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl pl-10 pr-3 rtl:pl-3 rtl:pr-10 py-2.5 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF] shadow-xs"
@@ -1629,19 +1668,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         </div>
 
         <select
+          data-testid="admin-products-category-filter"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
           className="bg-white border border-[#DCE5F0] text-[#172033] text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#007AFF] cursor-pointer shadow-xs font-medium"
         >
           <option value="all">{lang === 'ar' ? 'كافة الأقسام' : 'All Categories'}</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.name}>
-              {c.name}
+          {categoryFilterOptions.map((catName) => (
+            <option key={catName} value={catName}>
+              {catName}
             </option>
           ))}
         </select>
 
         <select
+          data-testid="admin-products-brand-filter"
           value={selectedBrand}
           onChange={(e) => setSelectedBrand(e.target.value)}
           className="bg-white border border-[#DCE5F0] text-[#172033] text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#007AFF] cursor-pointer shadow-xs font-medium"
@@ -1653,6 +1694,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
             </option>
           ))}
         </select>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            data-testid="admin-products-clear-filters-btn"
+            onClick={handleClearFilters}
+            className="px-3.5 py-2.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-xs font-bold text-[#475569] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {lang === 'ar' ? 'مسح' : 'Clear'}
+          </button>
+        )}
+      </div>
+
+      {/* Filtered Count */}
+      <div className="flex items-center justify-between text-xs text-[#64748B]">
+        <span data-testid="admin-products-count" className="font-semibold tabular-nums">
+          {lang === 'ar'
+            ? `المنتجات: ${filteredProducts.length}${hasActiveFilters ? ` من ${products.length}` : ''}`
+            : `Products: ${filteredProducts.length}${hasActiveFilters ? ` of ${products.length}` : ''}`}
+        </span>
       </div>
 
       {/* Products Table */}

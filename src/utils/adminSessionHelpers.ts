@@ -21,6 +21,7 @@ export interface FirebaseIdTokenClaims {
   sub: string;
   email?: string;
   email_verified?: boolean;
+  admin?: boolean;
   exp: number;
   iat: number;
   auth_time?: number;

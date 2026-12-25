@@ -1070,15 +1070,19 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
           candidateFirebaseToken,
           resolveFirebaseProjectId()
         );
-        if (claims && claims.email_verified === true && isAuthorizedFirebaseAdminEmail(claims.email)) {
-          (req as Request & { adminSession?: AdminSessionPayload }).adminSession = {
-            email: claims.email!,
-            role: 'super_admin',
-            authType: 'firebase',
-            iat: claims.iat * 1000,
-            exp: claims.exp * 1000,
-          };
-          next();
+        if (claims && claims.email_verified === true) {
+          if (claims.admin === true || isAuthorizedFirebaseAdminEmail(claims.email)) {
+            (req as Request & { adminSession?: AdminSessionPayload }).adminSession = {
+              email: claims.email!,
+              role: 'super_admin',
+              authType: 'firebase',
+              iat: claims.iat * 1000,
+              exp: claims.exp * 1000,
+            };
+            next();
+            return;
+          }
+          drainAndRespond(403, 'Admin privileges required.', 'ADMIN_FORBIDDEN');
           return;
         }
       } catch {
