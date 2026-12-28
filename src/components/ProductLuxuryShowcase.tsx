@@ -776,7 +776,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                 </span>
               )}
               {appliedColorAdjustment !== 0 && (
-                <span className="text-[11px] font-semibold text-[#0070F3]">
+                <span dir="ltr" className="text-[11px] font-semibold text-[#0070F3] tabular-nums">
                   ({appliedColorAdjustment > 0 ? '+' : '-'}$
                   {Math.abs(appliedColorAdjustment)})
                 </span>
@@ -807,10 +807,10 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                           ? `quickview-color-btn-${colorOpt.name}`
                           : `pdp-color-swatch-${colorOpt.name}`
                       }
-                      className={`relative w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl bg-white p-1.5 flex items-center justify-center transition-colors cursor-pointer ${
+                      className={`relative w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl bg-white p-1.5 flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0070F3] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0A0F1D] ${
                         isSelected
-                          ? 'border-2 border-[#0070F3]'
-                          : 'border border-[#E2E8F0] dark:border-slate-700 hover:border-[#0A0F2C]'
+                          ? 'border-2 border-[#0070F3] shadow-[0_4px_14px_rgba(0,112,243,0.18)]'
+                          : 'border border-[#E2E8F0] dark:border-slate-700 hover:border-[#0A0F2C] dark:hover:border-slate-400'
                       }`}
                     >
                       {explicitThumb ? (
@@ -1067,12 +1067,12 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                     }
                     data-testid={`pdp-capacity-btn-${option.label}`}
                     onClick={() => handleSelectCapacity(option.id)}
-                    className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold border transition-all duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0070F3] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0A0F1D] ${
                       !isAvailableForColor
                         ? 'border-[#E2E8F0] dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-400 dark:text-slate-600 line-through opacity-55 cursor-not-allowed'
                         : isActiveCap
-                        ? 'border-[#0A0F2C] bg-[#0A0F2C] text-white dark:border-white dark:bg-white dark:text-[#0A0F2C] cursor-pointer'
-                        : 'border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] text-[#0A0F2C] dark:text-slate-200 hover:border-[#0A0F2C] cursor-pointer'
+                        ? 'border-[#0A0F2C] bg-[#0A0F2C] text-white dark:border-white dark:bg-white dark:text-[#0A0F2C] shadow-xs cursor-pointer active:scale-[0.97]'
+                        : 'border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] text-[#0A0F2C] dark:text-slate-200 hover:border-[#0A0F2C] dark:hover:border-slate-400 cursor-pointer active:scale-[0.97]'
                     }`}
                   >
                     <span>{option.label}</span>

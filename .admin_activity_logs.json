@@ -1,5 +1,41 @@
 [
   {
+    "id": "audit-1798414671457-6owann",
+    "action": "product_updated",
+    "titleEn": "Updated product: ACEFAST H19 OPEN WIRELESS HEADSET",
+    "titleAr": "تم تحديث المنتج: ACEFAST H19 OPEN WIRELESS HEADSET",
+    "category": "catalog",
+    "severity": "info",
+    "target": "ACEFAST H19 OPEN WIRELESS HEADSET (prod-1796050328541)",
+    "details": "Modified specifications/media for ACEFAST item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-27T23:37:51.457Z"
+  },
+  {
+    "id": "audit-1798414614648-arshy7",
+    "action": "product_deleted",
+    "titleEn": "Deleted product: OPPO Reno 16 Pro 5G - 12GB Ram - 512GB Storage",
+    "titleAr": "تم حذف المنتج: OPPO Reno 16 Pro 5G - 12GB Ram - 512GB Storage",
+    "category": "catalog",
+    "severity": "warning",
+    "target": "OPPO Reno 16 Pro 5G - 12GB Ram - 512GB Storage (prod-oppo-find-x8-pro)",
+    "details": "Removed Oppo item ($880) from storefront catalog.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2026-12-27T23:36:54.648Z"
+  },
+  {
     "id": "audit-1797941191717-e76pox",
     "action": "product_deleted",
     "titleEn": "Deleted product: Tecno Spark 50C - 4GB Ram - 128GB Storage",

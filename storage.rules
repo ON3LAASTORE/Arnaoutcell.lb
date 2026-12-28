@@ -36,21 +36,24 @@ service firebase.storage {
 
     // Product attachments (manuals, spec sheets, PDFs, docs)
     match /products/{productId}/attachments/{fileName} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isAllowedProductAttachmentUpload();
       allow delete: if isAdmin();
     }
 
     // Product gallery, primary photos & color swatches
     match /products/{productId}/{fileName} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isAllowedProductImageUpload();
       allow delete: if isAdmin();
     }
 
     // General storefront assets (banners, logos, category images)
     match /assets/{allPaths=**} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isAllowedStorefrontAssetUpload();
       allow delete: if isAdmin();
     }

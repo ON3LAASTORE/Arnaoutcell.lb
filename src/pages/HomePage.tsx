@@ -7,8 +7,11 @@ import { RecentlyViewedSection } from '../components/RecentlyViewedSection';
 import { CustomerTrust } from '../components/CustomerTrust';
 import { StoreLocatorSection } from '../components/StoreLocatorSection';
 import { DeferredSection } from '../components/DeferredSection';
+import { useShop } from '../context/ShopContext';
 
 export const HomePage: React.FC = () => {
+  const { recentlyViewedProducts } = useShop();
+
   return (
     <div className="min-h-[100dvh] w-full">
       <HeroSection />
@@ -17,9 +20,11 @@ export const HomePage: React.FC = () => {
       <DeferredSection minHeight={640} rootMargin="800px 0px" sectionId="deferred-categories">
         <CategoryGrid />
       </DeferredSection>
-      <DeferredSection minHeight={280} rootMargin="700px 0px" sectionId="deferred-recently-viewed">
-        <RecentlyViewedSection />
-      </DeferredSection>
+      {recentlyViewedProducts.length > 0 && (
+        <DeferredSection minHeight={280} rootMargin="700px 0px" sectionId="deferred-recently-viewed">
+          <RecentlyViewedSection />
+        </DeferredSection>
+      )}
       <DeferredSection minHeight={380} rootMargin="700px 0px" sectionId="deferred-trust">
         <CustomerTrust />
       </DeferredSection>

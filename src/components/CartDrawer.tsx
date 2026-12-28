@@ -18,6 +18,7 @@ export const CartDrawer: React.FC = () => {
     setIsCartOpen,
     updateCartQuantity,
     removeFromCart,
+    clearCart,
     cartSubtotal,
     cartCount,
     setCurrentView,
@@ -29,6 +30,7 @@ export const CartDrawer: React.FC = () => {
   const prevCountRef = useRef<number | null>(null);
   const scaleTimerRef = useRef<number | null>(null);
   const [isCountScaling, setIsCountScaling] = useState<boolean>(false);
+  const [confirmClearCart, setConfirmClearCart] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isCartOpen) return;
@@ -46,6 +48,7 @@ export const CartDrawer: React.FC = () => {
     if (!isCartOpen) {
       prevCountRef.current = null;
       setIsCountScaling(false);
+      setConfirmClearCart(false);
       if (scaleTimerRef.current !== null) {
         window.clearTimeout(scaleTimerRef.current);
         scaleTimerRef.current = null;
@@ -141,7 +144,7 @@ export const CartDrawer: React.FC = () => {
                       : `${cartCount} ${cartCount === 1 ? 'item' : 'items'} in cart`
                   }
                   animate={badgeControls}
-                  className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-extrabold tabular-nums leading-none will-change-transform transition-all duration-200 ${
+                  className={`inline-flex origin-center items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-extrabold tabular-nums leading-none will-change-transform transition-all duration-200 ${
                     cartCount > 0
                       ? 'bg-[#007AFF] dark:bg-[#00BAF2] text-white dark:text-[#0B1117]'
                       : 'bg-slate-200 dark:bg-[#1E293B] text-[#64748B] dark:text-slate-400'
@@ -156,14 +159,49 @@ export const CartDrawer: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(false)}
-              className="p-1.5 rounded-lg text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
-              aria-label="Close cart"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {cart.length > 0 && (
+                confirmClearCart ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="cart-drawer-confirm-clear"
+                      onClick={() => {
+                        clearCart();
+                        setConfirmClearCart(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'ar' ? 'تأكيد الإفراغ' : 'Clear all'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearCart(false)}
+                      className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-[#64748B] dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="cart-drawer-clear-trigger"
+                    onClick={() => setConfirmClearCart(true)}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#64748B] dark:text-slate-400 hover:text-[#DC2626] dark:hover:text-rose-400 hover:bg-red-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {lang === 'ar' ? 'إفراغ السلة' : 'Clear'}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(false)}
+                className="p-2 rounded-lg text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
+                aria-label={lang === 'ar' ? 'إغلاق السلة' : 'Close cart'}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
           {/* Cart Items List */}
@@ -247,12 +285,16 @@ export const CartDrawer: React.FC = () => {
                                 item.bundleId
                               )
                             }
-                            aria-label={`Decrease quantity for ${item.product.name}`}
-                            className="px-2 py-0.5 text-xs text-[#172033] dark:text-[#F8FAFC] hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
+                            aria-label={
+                              lang === 'ar'
+                                ? `تقليل كمية ${item.product.nameAr || item.product.name}`
+                                : `Decrease quantity for ${item.product.name}`
+                            }
+                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-sm font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
                           >
-                            -
+                            −
                           </button>
-                          <span className="px-2 py-0.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] min-w-[1.5rem] text-center">
+                          <span className="px-2 py-1 text-xs font-bold tabular-nums text-[#172033] dark:text-[#F8FAFC] min-w-[1.75rem] text-center">
                             {item.quantity}
                           </span>
                           <button
@@ -267,13 +309,24 @@ export const CartDrawer: React.FC = () => {
                                 item.bundleId
                               )
                             }
-                            aria-label={`Increase quantity for ${item.product.name}`}
-                            className="px-2 py-0.5 text-xs text-[#172033] dark:text-[#F8FAFC] hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            aria-label={
+                              lang === 'ar'
+                                ? `زيادة كمية ${item.product.nameAr || item.product.name}`
+                                : `Increase quantity for ${item.product.name}`
+                            }
+                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-sm font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-slate-200 dark:hover:bg-[#1E293B] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             +
                           </button>
                         </div>
                       </div>
+                      {maxStock > 0 && item.quantity >= maxStock && (
+                        <p className="mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                          {lang === 'ar'
+                            ? `الحد الأقصى المتوفر: ${maxStock}`
+                            : `Max available stock: ${maxStock}`}
+                        </p>
+                      )}
                     </div>
 
                     <button
@@ -286,9 +339,13 @@ export const CartDrawer: React.FC = () => {
                           item.bundleId
                         )
                       }
-                      aria-label={`Remove ${item.product.name} from cart`}
-                      className="p-1.5 text-[#64748B] dark:text-slate-400 hover:text-[#DC2626] dark:hover:text-rose-400 transition-colors cursor-pointer"
-                      title="Remove"
+                      aria-label={
+                        lang === 'ar'
+                          ? `إزالة ${item.product.nameAr || item.product.name} من السلة`
+                          : `Remove ${item.product.name} from cart`
+                      }
+                      className="p-2 text-[#64748B] dark:text-slate-400 hover:text-[#DC2626] dark:hover:text-rose-400 transition-colors cursor-pointer"
+                      title={lang === 'ar' ? 'إزالة' : 'Remove'}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -322,11 +379,18 @@ export const CartDrawer: React.FC = () => {
               style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 1.25rem)' }}
               className="p-5 border-t border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC] dark:bg-[#111A2E] space-y-4"
             >
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#64748B] dark:text-slate-400 font-medium">{t.subtotal}</span>
-                <span className="text-xl font-black text-[#007AFF] dark:text-[#38BDF8] tabular-nums">
-                  {formatUsdPrice(cartSubtotal)} USD
-                </span>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#64748B] dark:text-slate-400 font-medium">{t.subtotal}</span>
+                  <span className="text-xl font-black text-[#007AFF] dark:text-[#38BDF8] tabular-nums">
+                    {formatUsdPrice(cartSubtotal)} USD
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#64748B] dark:text-slate-400 text-end">
+                  {lang === 'ar'
+                    ? 'كود خصم 10%: ONALAA10 · توصيل مجاني: FREESHIP'
+                    : '10% off: ONALAA10 · Free shipping: FREESHIP'}
+                </p>
               </div>
 
               <div className="space-y-2">

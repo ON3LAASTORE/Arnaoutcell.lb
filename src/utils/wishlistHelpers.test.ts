@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildSharedWishlistUrl,
+  buildWishlistNativeShareData,
+  buildWishlistShareMessage,
+  buildWishlistSocialShareUrls,
+  buildWishlistWhatsAppShareUrl,
   computeWishlistPriceBounds,
   copyTextToClipboard,
   extractWishlistBrands,
@@ -286,3 +290,70 @@ test('copyTextToClipboard copies text via async clipboard API and falls back cle
   assert.equal(await copyTextToClipboard(''), false);
 });
 
+test('wishlist share message and WhatsApp/social URL builders generate localized Lebanon-ready links', () => {
+  const shareUrl = 'https://onalaastore.com/wishlist?share=wl_abc12345_xyz';
+
+  const enSingle = buildWishlistShareMessage({
+    itemCount: 1,
+    shareUrl,
+    lang: 'en',
+  });
+  assert.equal(
+    enSingle,
+    `Check out my 1 saved favorite item at ON ALAA STORE Lebanon:\n${shareUrl}`
+  );
+
+  const enPlural = buildWishlistShareMessage({
+    itemCount: 4,
+    shareUrl,
+    lang: 'en',
+  });
+  assert.match(enPlural, /4 saved favorite items at ON ALAA STORE Lebanon/);
+  assert.ok(enPlural.endsWith(shareUrl));
+
+  const arMessage = buildWishlistShareMessage({
+    itemCount: 3,
+    shareUrl,
+    lang: 'ar',
+  });
+  assert.match(arMessage, /أون علاء ستور لبنان/);
+  assert.match(arMessage, /3 منتجات/);
+  assert.ok(arMessage.endsWith(shareUrl));
+
+  const waUrl = buildWishlistWhatsAppShareUrl({
+    itemCount: 2,
+    shareUrl,
+    lang: 'en',
+  });
+  assert.ok(waUrl.startsWith('https://wa.me/?text='));
+  assert.equal(decodeURIComponent(waUrl.slice('https://wa.me/?text='.length)).includes(shareUrl), true);
+
+  const social = buildWishlistSocialShareUrls({
+    itemCount: 2,
+    shareUrl: ` ${shareUrl} `,
+    lang: 'ar',
+  });
+  assert.equal(social.whatsapp.startsWith('https://wa.me/?text='), true);
+  assert.equal(
+    social.facebook.startsWith(
+      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`
+    ),
+    true
+  );
+  assert.equal(
+    social.telegram.startsWith(
+      `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}`
+    ),
+    true
+  );
+  assert.equal(decodeURIComponent(social.telegram).includes('منتجين'), true);
+
+  const nativeData = buildWishlistNativeShareData({
+    itemCount: 1,
+    shareUrl,
+    lang: 'en',
+  });
+  assert.equal(nativeData.title, 'My Wishlist — ON ALAA STORE');
+  assert.equal(nativeData.url, shareUrl);
+  assert.match(nativeData.text, /ON ALAA STORE Lebanon/);
+});

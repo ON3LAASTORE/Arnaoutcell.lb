@@ -4,7 +4,9 @@ import { Home, LayoutGrid, Flame, Heart, ShoppingBag } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import {
   CartActivitySnapshot,
+  isCartCountIncrease,
   resolveCartBadgePulseKeyframes,
+  resolveCartBadgeRemovalPulseKeyframes,
   shouldTriggerCartBadgeBounce,
 } from '../utils/cartBadgeMotionHelpers';
 
@@ -16,16 +18,20 @@ export const MobileBottomNav: React.FC = () => {
   const prevSnapshotRef = useRef<CartActivitySnapshot | null>(null);
 
   useEffect(() => {
+    const prevSnapshot = prevSnapshotRef.current;
     const nextSnapshot: CartActivitySnapshot = {
       cartCount,
       activitySeq: cartActivitySeq,
     };
-    const shouldBounce = shouldTriggerCartBadgeBounce(prevSnapshotRef.current, nextSnapshot);
+    const shouldBounce = shouldTriggerCartBadgeBounce(prevSnapshot, nextSnapshot);
+    const isIncrease = isCartCountIncrease(prevSnapshot, nextSnapshot);
     prevSnapshotRef.current = nextSnapshot;
 
     if (!shouldBounce || cartCount <= 0) return;
 
-    const pulseConfig = resolveCartBadgePulseKeyframes(prefersReducedMotion);
+    const pulseConfig = isIncrease
+      ? resolveCartBadgePulseKeyframes(prefersReducedMotion)
+      : resolveCartBadgeRemovalPulseKeyframes(prefersReducedMotion);
     if (!pulseConfig.enabled) return;
 
     mobileCartBadgeControls.stop();
@@ -36,7 +42,7 @@ export const MobileBottomNav: React.FC = () => {
       transition: {
         duration: pulseConfig.badge.duration,
         times: pulseConfig.badge.times,
-        ease: 'easeInOut',
+        ease: [0.22, 1, 0.36, 1],
       },
     });
   }, [cartCount, cartActivitySeq, prefersReducedMotion, mobileCartBadgeControls]);
@@ -60,8 +66,6 @@ export const MobileBottomNav: React.FC = () => {
       id: 'offers',
       label: lang === 'ar' ? 'العروض' : 'Offers',
       icon: Flame,
-      badge: lang === 'ar' ? 'خصم' : 'HOT',
-      badgeColor: 'bg-red-500 text-white',
       action: () => setCurrentView('offers'),
       isActive: currentView === 'offers',
     },
@@ -87,7 +91,7 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <nav
-      aria-label="Mobile Navigation"
+      aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Mobile Navigation'}
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0A0F1D]/95 backdrop-blur-xl border-t border-[#DCE5F0] dark:border-[#1E293B] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-colors duration-200 select-none"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
@@ -119,7 +123,7 @@ export const MobileBottomNav: React.FC = () => {
                   <motion.span
                     data-testid={isCartItem ? 'mobile-nav-cart-badge' : undefined}
                     animate={isCartItem ? mobileCartBadgeControls : undefined}
-                    className={`absolute -top-2.5 -right-3 rtl:-right-auto rtl:-left-3 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center shadow-xs will-change-transform ${item.badgeColor}`}
+                    className={`absolute origin-center -top-2.5 -right-3 rtl:-right-auto rtl:-left-3 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black tabular-nums flex items-center justify-center shadow-xs will-change-transform ${item.badgeColor}`}
                   >
                     {item.badge}
                   </motion.span>

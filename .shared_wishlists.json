@@ -7,5 +7,37 @@
     "itemCount": 1,
     "lang": "en",
     "createdAt": "2026-12-10T20:42:39.533Z"
+  },
+  "wl_my3wixck_A5bXe1PpBuYH": {
+    "id": "wl_my3wixck_A5bXe1PpBuYH",
+    "productIds": [
+      "prod-sonywh1000xm5",
+      "prod-jblpartybox",
+      "prod-acefast-t8"
+    ],
+    "itemCount": 3,
+    "lang": "en",
+    "createdAt": "2026-12-26T04:10:38.842Z"
+  },
+  "wl_my3wnwxn_qqYbpTkeDIPi": {
+    "id": "wl_my3wnwxn_qqYbpTkeDIPi",
+    "productIds": [
+      "prod-sonywh1000xm5",
+      "prod-jblpartybox",
+      "prod-acefast-t8"
+    ],
+    "itemCount": 3,
+    "lang": "ar",
+    "createdAt": "2026-12-26T04:14:31.554Z"
+  },
+  "wl_my6i63sn_2wJSiWXRQq8D": {
+    "id": "wl_my6i63sn_2wJSiWXRQq8D",
+    "productIds": [
+      "prod-iphone16promax",
+      "prod-s25ultra"
+    ],
+    "itemCount": 2,
+    "lang": "en",
+    "createdAt": "2026-12-27T23:52:04.552Z"
   }
 }

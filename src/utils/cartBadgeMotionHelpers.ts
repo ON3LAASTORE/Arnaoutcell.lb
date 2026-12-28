@@ -192,6 +192,47 @@ export function resolveCartBadgePulseKeyframes(
   };
 }
 
+export function resolveCartBadgeRemovalPulseKeyframes(
+  reducedMotion?: boolean | null
+): CartBadgePulseConfig {
+  if (reducedMotion) {
+    return resolveCartBadgePulseKeyframes(true);
+  }
+
+  return {
+    enabled: true,
+    durationMs: 560,
+    badge: {
+      y: [0, 2, -4, 0],
+      scale: [1, 0.84, 1.22, 1],
+      rotate: [0, 6, -4, 0],
+      times: [0, 0.25, 0.62, 1],
+      duration: 0.5,
+    },
+    icon: {
+      y: [0, 2, -2, 0],
+      scale: [1, 0.92, 1.08, 1],
+      rotate: [0, 6, -4, 0],
+      times: [0, 0.26, 0.64, 1],
+      duration: 0.46,
+    },
+    primaryRing: {
+      scale: [1, 1.45, 1.85],
+      opacity: [0.7, 0.32, 0],
+      times: [0, 0.45, 1],
+      duration: 0.48,
+      delay: 0,
+    },
+    secondaryRing: {
+      scale: [1],
+      opacity: [0],
+      times: [0],
+      duration: 0,
+      delay: 0,
+    },
+  };
+}
+
 export interface CartDrawerScaleConfig {
   enabled: boolean;
   durationMs: number;

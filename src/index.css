@@ -2220,48 +2220,43 @@ html.oaa-theme-transitioning *::after {
   .oaa-hero-orbit-fallback {
     animation: none !important;
   }
-
-  .winter-banner-shimmer {
-    animation: none !important;
-    opacity: 0 !important;
-  }
 }
 
 /* =========================================================================
-   SEASONAL WINTER THEME (tied to WinterThemeBanner & WINTER_THEME_ENABLED)
+   CLEAN INVOICE PRINTING (AdminOrders #printable-order-invoice)
    ========================================================================= */
-.winter-banner-surface {
-  background: linear-gradient(
-    90deg,
-    #0b1f3a 0%,
-    #123a63 35%,
-    #164e78 50%,
-    #123a63 65%,
-    #0b1f3a 100%
-  );
-  box-shadow: inset 0 -1px 0 rgba(186, 230, 253, 0.28);
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #printable-order-invoice,
+  #printable-order-invoice * {
+    visibility: visible !important;
+  }
+
+  #printable-order-invoice {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #FFFFFF !important;
+    box-shadow: none !important;
+    color: #0F172A !important;
+  }
 }
 
-.winter-banner-shimmer {
-  background: linear-gradient(
-    110deg,
-    transparent 20%,
-    rgba(186, 230, 253, 0.14) 48%,
-    rgba(255, 255, 255, 0.18) 50%,
-    rgba(186, 230, 253, 0.14) 52%,
-    transparent 80%
-  );
-  transform: translateX(-100%);
-  animation: winter-shimmer-slide 9s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes winter-shimmer-slide {
-  0% {
-    transform: translateX(-100%);
-  }
-  45%,
-  100% {
-    transform: translateX(100%);
-  }
-}

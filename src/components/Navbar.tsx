@@ -33,6 +33,7 @@ import {
   CartActivitySnapshot,
   isCartCountIncrease,
   resolveCartBadgePulseKeyframes,
+  resolveCartBadgeRemovalPulseKeyframes,
   resolveCartBadgeSpringConfig,
   shouldTriggerCartBadgeBounce,
 } from '../utils/cartBadgeMotionHelpers';
@@ -87,7 +88,7 @@ export const Navbar: React.FC = () => {
   const wishlistBadgeControls = useAnimationControls();
   const wishlistRingControls = useAnimationControls();
 
-  // Trigger keyframed pulse and bounce animation on the header cart icon + badge whenever items are added or updated
+  // Trigger bouncy Framer Motion spring animation on the header cart icon + badge whenever items are added or updated
   useEffect(() => {
     const prevSnapshot = prevCartSnapshotRef.current;
     const nextSnapshot: CartActivitySnapshot = {
@@ -103,15 +104,18 @@ export const Navbar: React.FC = () => {
       return;
     }
 
-    const pulseConfig = resolveCartBadgePulseKeyframes(prefersReducedMotion);
+    const springConfig = resolveCartBadgeSpringConfig(prefersReducedMotion);
+    const pulseConfig = shouldDoublePulse
+      ? resolveCartBadgePulseKeyframes(prefersReducedMotion)
+      : resolveCartBadgeRemovalPulseKeyframes(prefersReducedMotion);
     setCartBounceSeq((seq) => seq + 1);
 
-    if (!pulseConfig.enabled) {
+    if (!springConfig.enabled || !pulseConfig.enabled) {
       return;
     }
 
     setIsCartBouncing(true);
-    setIsCartPulsing(shouldDoublePulse);
+    setIsCartPulsing(true);
     if (cartBounceTimerRef.current !== null) {
       window.clearTimeout(cartBounceTimerRef.current);
     }
@@ -121,26 +125,24 @@ export const Navbar: React.FC = () => {
     cartRingControls.stop();
     cartSecondaryRingControls.stop();
 
+    cartIconControls.set(
+      shouldDoublePulse
+        ? springConfig.iconInitial
+        : { y: 1.5, scale: 0.88, rotate: 6 }
+    );
     void cartIconControls.start({
-      y: pulseConfig.icon.y,
-      scale: pulseConfig.icon.scale,
-      rotate: pulseConfig.icon.rotate,
-      transition: {
-        duration: pulseConfig.icon.duration,
-        times: pulseConfig.icon.times,
-        ease: 'easeInOut',
-      },
+      ...springConfig.iconTarget,
+      transition: springConfig.iconTransition,
     });
 
+    cartBadgeControls.set(
+      shouldDoublePulse
+        ? springConfig.badgeInitial
+        : { y: 2, scale: 0.8, rotate: 7 }
+    );
     void cartBadgeControls.start({
-      y: pulseConfig.badge.y,
-      scale: pulseConfig.badge.scale,
-      rotate: pulseConfig.badge.rotate,
-      transition: {
-        duration: pulseConfig.badge.duration,
-        times: pulseConfig.badge.times,
-        ease: 'easeInOut',
-      },
+      ...springConfig.badgeTarget,
+      transition: springConfig.badgeTransition,
     });
 
     cartRingControls.set({
@@ -181,7 +183,7 @@ export const Navbar: React.FC = () => {
       setIsCartBouncing(false);
       setIsCartPulsing(false);
       cartBounceTimerRef.current = null;
-    }, pulseConfig.durationMs);
+    }, Math.max(springConfig.durationMs, pulseConfig.durationMs));
   }, [
     cartCount,
     cartActivitySeq,
@@ -387,22 +389,23 @@ export const Navbar: React.FC = () => {
                     data-testid="header-cart-pulse-ring"
                     initial={{ scale: 1, opacity: 0 }}
                     animate={cartRingControls}
-                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#00BAF2] shadow-[0_0_10px_rgba(0,186,242,0.55)] will-change-transform"
+                    className="pointer-events-none absolute inset-0 origin-center rounded-full border-2 border-[#00BAF2] shadow-[0_0_10px_rgba(0,186,242,0.55)] will-change-transform"
                   />
                   <motion.span
                     aria-hidden="true"
                     data-testid="header-cart-pulse-ring-echo"
                     initial={{ scale: 1, opacity: 0 }}
                     animate={cartSecondaryRingControls}
-                    className="pointer-events-none absolute inset-0 rounded-full border border-[#38BDF8] will-change-transform"
+                    className="pointer-events-none absolute inset-0 origin-center rounded-full border border-[#38BDF8] will-change-transform"
                   />
                   <motion.span
                     data-testid="header-cart-count"
                     data-cart-bouncing={isCartBouncing ? 'true' : 'false'}
                     data-cart-pulsing={isCartPulsing ? 'true' : 'false'}
                     data-cart-bounce-seq={cartBounceSeq}
+                    data-cart-motion="spring"
                     animate={cartBadgeControls}
-                    className={`relative inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none will-change-transform transition-shadow duration-300 ${
+                    className={`relative origin-center inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BAF2] text-[#0B1117] text-[11px] font-bold tabular-nums leading-none will-change-transform transition-shadow duration-300 ${
                       isCartPulsing
                         ? 'shadow-[0_0_0_4px_rgba(0,186,242,0.45),0_4px_18px_rgba(0,186,242,0.85)]'
                         : 'shadow-[0_2px_8px_rgba(0,186,242,0.35)]'

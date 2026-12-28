@@ -18,7 +18,6 @@ import {
   WINTER_THEME_ENABLED,
   parseStoredSnowfallPref,
 } from './utils/winterThemeHelpers';
-import { WinterThemeBanner } from './components/WinterThemeBanner';
 import { PageTransitionShell } from './components/animations/PageTransitionShell';
 
 const EmptyOverlayFallback: React.FC = () => null;
@@ -138,25 +137,13 @@ const AppContent: React.FC = () => {
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
   const [mountScrollLines, setMountScrollLines] = useState(false);
   const [hasOpenedQrScanner, setHasOpenedQrScanner] = useState(false);
-  const [snowfallEnabled, setSnowfallEnabled] = useState<boolean>(() => {
+  const [snowfallEnabled] = useState<boolean>(() => {
     try {
       return parseStoredSnowfallPref(window.localStorage.getItem(SNOWFALL_PREF_STORAGE_KEY));
     } catch {
       return true;
     }
   });
-
-  const handleToggleSnowfall = () => {
-    setSnowfallEnabled((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SNOWFALL_PREF_STORAGE_KEY, next ? 'true' : 'false');
-      } catch {
-        // Ignore storage write errors in restricted contexts
-      }
-      return next;
-    });
-  };
 
   useEffect(() => {
     if (isQrScannerOpen) {
@@ -260,11 +247,6 @@ const AppContent: React.FC = () => {
           </ChunkErrorBoundary>
         </>
       )}
-      <WinterThemeBanner
-        lang={lang}
-        snowfallEnabled={snowfallEnabled}
-        onToggleSnowfall={handleToggleSnowfall}
-      />
       <AnnouncementBar />
       <Navbar />
 

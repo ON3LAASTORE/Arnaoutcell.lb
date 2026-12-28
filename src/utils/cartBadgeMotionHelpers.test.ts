@@ -5,6 +5,7 @@ import {
   isCartCountIncrease,
   nextCartBounceChannel,
   resolveCartBadgePulseKeyframes,
+  resolveCartBadgeRemovalPulseKeyframes,
   resolveCartBadgeSpringConfig,
   resolveCartDrawerScaleConfig,
   shouldTriggerCartBadgeBounce,
@@ -133,4 +134,24 @@ test('resolveCartDrawerScaleConfig returns smooth scale-up and bounce keyframes 
   assert.equal(reduced.durationMs, 0);
   assert.deepEqual(reduced.scale, [1]);
   assert.deepEqual(reduced.y, [0]);
+});
+
+test('resolveCartBadgeRemovalPulseKeyframes returns smooth compress-and-pop scale keyframes and respects reduced motion', () => {
+  const active = resolveCartBadgeRemovalPulseKeyframes(false);
+  assert.equal(active.enabled, true);
+  assert.ok(active.durationMs > 0);
+  assert.equal(active.badge.scale[0], 1);
+  assert.equal(active.badge.scale[active.badge.scale.length - 1], 1);
+  assert.ok(Math.min(...active.badge.scale) < 1);
+  assert.ok(Math.max(...active.badge.scale) > 1.1);
+  assert.equal(active.badge.scale.length, active.badge.times.length);
+  assert.ok(active.primaryRing.opacity[0] > 0);
+  assert.equal(active.primaryRing.opacity[active.primaryRing.opacity.length - 1], 0);
+  assert.deepEqual(active.secondaryRing.opacity, [0]);
+
+  const reduced = resolveCartBadgeRemovalPulseKeyframes(true);
+  assert.equal(reduced.enabled, false);
+  assert.equal(reduced.durationMs, 0);
+  assert.deepEqual(reduced.badge.scale, [1]);
+  assert.deepEqual(reduced.primaryRing.opacity, [0]);
 });

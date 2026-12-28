@@ -525,3 +525,82 @@ export async function copyTextToClipboard(
   return false;
 }
 
+export interface WishlistShareMessageOptions {
+  itemCount: number;
+  shareUrl: string;
+  lang: Language;
+  storeName?: string;
+}
+
+export interface WishlistSocialShareUrls {
+  whatsapp: string;
+  facebook: string;
+  telegram: string;
+}
+
+function resolveWishlistShareTextOnly(
+  itemCount: number,
+  lang: Language,
+  storeName?: string
+): string {
+  const safeCount = Math.max(1, Math.floor(Number.isFinite(itemCount) ? itemCount : 1));
+  const resolvedStore =
+    (storeName || '').trim() || (lang === 'ar' ? 'أون علاء ستور' : 'ON ALAA STORE');
+
+  if (lang === 'ar') {
+    const countLabel = safeCount === 1 ? 'منتج واحد' : safeCount === 2 ? 'منتجين' : `${safeCount} منتجات`;
+    return `شوف قائمة المفضلة الخاصة فيني (${countLabel}) من ${resolvedStore} لبنان:`;
+  }
+
+  const noun = safeCount === 1 ? 'favorite item' : 'favorite items';
+  return `Check out my ${safeCount} saved ${noun} at ${resolvedStore} Lebanon:`;
+}
+
+/**
+ * Builds localized EN/AR share text (including the public URL) suitable for WhatsApp and social media in Lebanon.
+ */
+export function buildWishlistShareMessage(options: WishlistShareMessageOptions): string {
+  const cleanUrl = (options.shareUrl || '').trim();
+  const intro = resolveWishlistShareTextOnly(options.itemCount, options.lang, options.storeName);
+  return cleanUrl ? `${intro}\n${cleanUrl}` : intro;
+}
+
+/**
+ * Builds a WhatsApp share URL (`https://wa.me/?text=...`) with no fixed recipient so customers can forward to friends/family.
+ */
+export function buildWishlistWhatsAppShareUrl(options: WishlistShareMessageOptions): string {
+  const message = buildWishlistShareMessage(options);
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+/**
+ * Builds share URLs for the main messaging and social platforms used in Lebanon (WhatsApp, Facebook, Telegram).
+ */
+export function buildWishlistSocialShareUrls(
+  options: WishlistShareMessageOptions
+): WishlistSocialShareUrls {
+  const cleanUrl = (options.shareUrl || '').trim();
+  const textOnly = resolveWishlistShareTextOnly(options.itemCount, options.lang, options.storeName);
+  return {
+    whatsapp: buildWishlistWhatsAppShareUrl(options),
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(cleanUrl)}&quote=${encodeURIComponent(textOnly)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(cleanUrl)}&text=${encodeURIComponent(textOnly)}`,
+  };
+}
+
+/**
+ * Builds payload data for the browser Web Share API (`navigator.share`).
+ */
+export function buildWishlistNativeShareData(options: WishlistShareMessageOptions): {
+  title: string;
+  text: string;
+  url: string;
+} {
+  const resolvedStore =
+    (options.storeName || '').trim() || (options.lang === 'ar' ? 'أون علاء ستور' : 'ON ALAA STORE');
+  return {
+    title: options.lang === 'ar' ? `مفضلتي — ${resolvedStore}` : `My Wishlist — ${resolvedStore}`,
+    text: resolveWishlistShareTextOnly(options.itemCount, options.lang, options.storeName),
+    url: (options.shareUrl || '').trim(),
+  };
+}

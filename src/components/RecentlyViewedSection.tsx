@@ -10,17 +10,11 @@ export const RecentlyViewedSection: React.FC = () => {
     recentlyViewedProducts,
     removeFromRecentlyViewed,
     clearRecentlyViewed,
-    setCurrentView,
   } = useShop();
 
-  const handleBrowseOffers = () => {
-    const el = document.getElementById('special-offers-section');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      setCurrentView('products');
-    }
-  };
+  if (recentlyViewedProducts.length === 0) {
+    return null;
+  }
 
   return (
     <section
@@ -83,53 +77,21 @@ export const RecentlyViewedSection: React.FC = () => {
           )}
         </div>
 
-        {/* Empty State */}
-        {recentlyViewedProducts.length === 0 ? (
-          <div
-            data-testid="recently-viewed-empty"
-            className="rounded-2xl border border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC]/70 dark:bg-[#0E1726] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="flex items-start sm:items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] flex items-center justify-center shrink-0">
-                <History className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
-                  {lang === 'ar' ? 'لم تقم بمعاينة أي منتج بعد' : 'No recently viewed products yet'}
-                </p>
-                <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-                  {lang === 'ar'
-                    ? 'انقر على أي جهاز أو إكسسوار أعلاه ليتم حفظ آخر 5 منتجات تصفحتها هنا تلقائياً.'
-                    : 'Click any product card above and your last 5 viewed items will stay saved right here.'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleBrowseOffers}
-              className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-            >
-              {lang === 'ar' ? 'تصفح العروض' : 'Browse Products'}
-            </button>
-          </div>
-        ) : (
-          /* Universal Product Card Grid */
-          <div
-            data-testid="recently-viewed-grid"
-            className="oaa-product-grid"
-          >
-            {recentlyViewedProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                layout="grid"
-                testId="recently-viewed-item"
-                onRemove={() => removeFromRecentlyViewed(product.id)}
-              />
-            ))}
-          </div>
-        )}
+        {/* Universal Product Card Grid */}
+        <div
+          data-testid="recently-viewed-grid"
+          className="oaa-product-grid"
+        >
+          {recentlyViewedProducts.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              layout="grid"
+              testId="recently-viewed-item"
+              onRemove={() => removeFromRecentlyViewed(product.id)}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

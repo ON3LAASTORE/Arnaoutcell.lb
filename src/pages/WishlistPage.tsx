@@ -11,11 +11,16 @@ import {
   Link2,
   Loader2,
   RotateCcw,
+  Send,
   Share2,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { WhatsApp3DIcon } from '../components/icons/ThreeDIcons';
+import { openExternalUrl } from '../utils/navigation';
 import {
+  buildWishlistNativeShareData,
+  buildWishlistSocialShareUrls,
   computeWishlistPriceBounds,
   copyTextToClipboard,
   extractWishlistBrands,
@@ -339,6 +344,33 @@ export const WishlistPage: React.FC = () => {
     }
   };
 
+  const canUseNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const activeSocialShareUrls = useMemo(() => {
+    if (!activeShareFeedback?.shareUrl) return null;
+    return buildWishlistSocialShareUrls({
+      itemCount: favoritedProducts.length,
+      shareUrl: activeShareFeedback.shareUrl,
+      lang,
+    });
+  }, [activeShareFeedback?.shareUrl, favoritedProducts.length, lang]);
+
+  const handleNativeShare = async () => {
+    if (!activeShareFeedback?.shareUrl || !canUseNativeShare) return;
+    try {
+      await navigator.share(
+        buildWishlistNativeShareData({
+          itemCount: favoritedProducts.length,
+          shareUrl: activeShareFeedback.shareUrl,
+          lang,
+        })
+      );
+    } catch {
+      // User dismissed share sheet or browser declined the request
+    }
+  };
+
   const handleImportSharedItems = () => {
     const ids = favoritedProducts.map((p) => p.id);
     if (ids.length === 0) return;
@@ -354,7 +386,7 @@ export const WishlistPage: React.FC = () => {
             data-testid="shared-wishlist-banner"
             className="mb-5 p-4 rounded-2xl bg-[#EAF3FF] dark:bg-[#10203A] border border-[#BFD9FF] dark:border-[#1E3A5F] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 text-start flex-1 min-w-0">
               <p className="text-xs font-bold text-[#0058CC] dark:text-sky-300 flex items-center gap-1.5">
                 <Share2 className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -487,7 +519,7 @@ export const WishlistPage: React.FC = () => {
             data-testid="wishlist-share-panel"
             role="status"
             aria-live="polite"
-            className="mb-6 p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#0E1726] border border-[#BFD9FF] dark:border-[#1E3A5F] flex flex-col md:flex-row md:items-center justify-between gap-3"
+            className="mb-6 p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#0E1726] border border-[#BFD9FF] dark:border-[#1E3A5F] space-y-3"
           >
             {activeShareFeedback.error ? (
               <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -495,43 +527,55 @@ export const WishlistPage: React.FC = () => {
               </p>
             ) : (
               <>
-                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-[#EAF3FF] dark:bg-[#162742] text-[#007AFF] flex items-center justify-center shrink-0">
-                    <Link2 className="w-4 h-4" />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-8 h-8 rounded-xl bg-[#EAF3FF] dark:bg-[#162742] text-[#007AFF] flex items-center justify-center shrink-0">
+                      <Link2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1 text-start">
+                      <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
+                        {activeShareFeedback.copied
+                          ? isAr
+                            ? 'تم إنشاء رابط المشاركة ونسخه إلى الحافظة!'
+                            : 'Public wishlist link created & copied to your clipboard!'
+                          : isAr
+                          ? 'رابط المشاركة العام جاهز'
+                          : 'Your unique public wishlist link is ready'}
+                      </p>
+                      <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                        {isAr
+                          ? 'يمكن لأي شخص لديه هذا الرابط استعراض منتجاتك المحفوظة ومشاركتها عبر واتساب أو وسائل التواصل في لبنان.'
+                          : 'Anyone with this link can view your saved items list — ready to send via WhatsApp or social media.'}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
-                      {activeShareFeedback.copied
-                        ? isAr
-                          ? 'تم إنشاء رابط المشاركة ونسخه إلى الحافظة!'
-                          : 'Public wishlist link created & copied to your clipboard!'
-                        : isAr
-                        ? 'رابط المشاركة العام جاهز'
-                        : 'Your unique public wishlist link is ready'}
-                    </p>
-                    <p className="text-[11px] text-[#64748B] dark:text-slate-400 truncate">
-                      {isAr
-                        ? 'يمكن لأي شخص لديه هذا الرابط استعراض منتجاتك المحفوظة.'
-                        : 'Anyone with this link can view your saved items list.'}
-                    </p>
-                  </div>
+
+                  <button
+                    type="button"
+                    aria-label={isAr ? 'إغلاق لوحة المشاركة' : 'Dismiss share link panel'}
+                    onClick={() => setShareFeedback(null)}
+                    className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-2 w-full md:w-auto md:min-w-[460px]">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
                     readOnly
+                    dir="ltr"
                     data-testid="wishlist-share-url-input"
                     aria-label={isAr ? 'رابط مشاركة المفضلة العام' : 'Public shared wishlist URL'}
                     value={activeShareFeedback.shareUrl}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] text-xs font-mono text-[#172033] dark:text-[#F8FAFC] focus:outline-none focus:border-[#007AFF]"
+                    className="flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] text-[11px] sm:text-xs font-mono text-[#172033] dark:text-[#F8FAFC] focus:outline-none focus:border-[#007AFF] focus-visible:ring-2 focus-visible:ring-[#007AFF]"
                   />
                   <button
                     type="button"
                     data-testid="wishlist-copy-link-btn"
                     onClick={handleCopyShareUrl}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] ${
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] ${
                       activeShareFeedback.copied
                         ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                         : 'bg-[#172033] dark:bg-[#007AFF] text-white hover:opacity-90'
@@ -552,15 +596,69 @@ export const WishlistPage: React.FC = () => {
                         : 'Copy Link'}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={isAr ? 'إغلاق لوحة المشاركة' : 'Dismiss share link panel'}
-                    onClick={() => setShareFeedback(null)}
-                    className="p-2 rounded-xl text-[#64748B] hover:text-[#172033] dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
                 </div>
+
+                {activeSocialShareUrls && (
+                  <div className="pt-2.5 border-t border-[#DCE5F0] dark:border-[#1E293B] flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                    <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 text-start sm:me-1">
+                      {isAr ? 'إرسال عبر:' : 'Send via:'}
+                    </span>
+
+                    <div
+                      className={`grid ${
+                        canUseNativeShare ? 'grid-cols-2' : 'grid-cols-3'
+                      } sm:flex sm:flex-wrap items-center gap-2`}
+                    >
+                      <button
+                        type="button"
+                        data-testid="wishlist-share-whatsapp-btn"
+                        onClick={() => openExternalUrl(activeSocialShareUrls.whatsapp)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      >
+                        <WhatsApp3DIcon size={18} />
+                        <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="wishlist-share-telegram-btn"
+                        onClick={() => openExternalUrl(activeSocialShareUrls.telegram)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-sky-400 dark:hover:border-sky-500 text-[#0284C7] dark:text-sky-400 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                      >
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isAr ? 'تيليغرام' : 'Telegram'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="wishlist-share-facebook-btn"
+                        onClick={() => openExternalUrl(activeSocialShareUrls.facebook)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:border-[#1877F2] dark:hover:border-blue-500 text-[#1877F2] dark:text-blue-400 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877F2]"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          className="w-3.5 h-3.5 fill-current shrink-0"
+                        >
+                          <path d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.6c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.3H7.3v3.2h2.8V22h3.4z" />
+                        </svg>
+                        <span>{isAr ? 'فيسبوك' : 'Facebook'}</span>
+                      </button>
+
+                      {canUseNativeShare && (
+                        <button
+                          type="button"
+                          data-testid="wishlist-share-native-btn"
+                          onClick={handleNativeShare}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-white dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] hover:bg-[#EAF3FF] dark:hover:bg-slate-800 text-[#172033] dark:text-[#F8FAFC] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]"
+                        >
+                          <Share2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isAr ? 'تطبيقات أخرى' : 'More Apps'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
