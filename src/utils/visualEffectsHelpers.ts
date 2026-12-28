@@ -181,3 +181,74 @@ export function resolvePageTransitionConfig(params: {
     durationSec: params.durationSec ?? 0.22,
   };
 }
+
+export interface ParallaxTiltInput {
+  pointerX: number;
+  pointerY: number;
+  width: number;
+  height: number;
+  maxTiltDeg?: number;
+  maxMediaShiftPx?: number;
+  hoverSupported: boolean;
+  reducedMotion: boolean;
+  isHovered: boolean;
+}
+
+export interface ParallaxTiltOutput {
+  normX: number;
+  normY: number;
+  rotateX: number;
+  rotateY: number;
+  mediaOffsetX: number;
+  mediaOffsetY: number;
+  glareXPercent: number;
+  glareYPercent: number;
+}
+
+/**
+ * Computes normalized pointer coordinates, 3D tilt angles, inner-media parallax shift,
+ * and glare coordinates for product card hover depth tilt. Zeroes cleanly when disabled.
+ */
+export function computeParallaxTiltOffsets(input: ParallaxTiltInput): ParallaxTiltOutput {
+  const {
+    pointerX,
+    pointerY,
+    width,
+    height,
+    maxTiltDeg = 6,
+    maxMediaShiftPx = 8,
+    hoverSupported,
+    reducedMotion,
+    isHovered,
+  } = input;
+
+  if (!hoverSupported || reducedMotion || !isHovered || width <= 0 || height <= 0) {
+    return {
+      normX: 0,
+      normY: 0,
+      rotateX: 0,
+      rotateY: 0,
+      mediaOffsetX: 0,
+      mediaOffsetY: 0,
+      glareXPercent: 50,
+      glareYPercent: 50,
+    };
+  }
+
+  const clampedTilt = Math.min(Math.max(maxTiltDeg, 0), 12);
+  const clampedShift = Math.min(Math.max(maxMediaShiftPx, 0), 18);
+
+  const normX = Number(Math.min(Math.max((pointerX / width) * 2 - 1, -1), 1).toFixed(4));
+  const normY = Number(Math.min(Math.max((pointerY / height) * 2 - 1, -1), 1).toFixed(4));
+
+  return {
+    normX,
+    normY,
+    rotateX: Number((-normY * clampedTilt).toFixed(2)),
+    rotateY: Number((normX * clampedTilt).toFixed(2)),
+    mediaOffsetX: Number((normX * clampedShift).toFixed(2)),
+    mediaOffsetY: Number((normY * clampedShift).toFixed(2)),
+    glareXPercent: Math.round(((normX + 1) / 2) * 100),
+    glareYPercent: Math.round(((normY + 1) / 2) * 100),
+  };
+}

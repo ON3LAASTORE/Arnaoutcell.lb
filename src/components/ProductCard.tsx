@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import {
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+} from 'motion/react';
 import { Product } from '../types';
 import { useShop } from '../context/ShopContext';
 import {
@@ -14,9 +21,10 @@ import {
   Package,
   X,
   RotateCw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { LazyImage } from './LazyImage';
-import { ReactBitsPicture } from './animations/ReactBitsPicture';
+import { computeParallaxTiltOffsets } from '../utils/visualEffectsHelpers';
 import {
   buildOfferBannerLabel,
   buildProductCardViewModel,
@@ -51,6 +59,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     categories,
     addToCart,
     setQuickViewProduct,
+    setQuickSpecsProduct,
     setSpinPreviewProduct,
     toggleWishlist,
     isInWishlist,
@@ -67,8 +76,85 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [hasImageError, setHasImageError] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'copied'>('idle');
+  const [hoverSupported, setHoverSupported] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return true;
+    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  });
+  const [isTiltHovered, setIsTiltHovered] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const cardRef = useRef<HTMLElement>(null);
   const shareTimerRef = useRef<number | null>(null);
   const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const sync = () => setHoverSupported(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const canTilt = hoverSupported && !prefersReducedMotion;
+
+  // Framer Motion spring-driven parallax depth tilt (zero re-renders per mouse move)
+  const rawRotateX = useMotionValue(0);
+  const rawRotateY = useMotionValue(0);
+  const rawMediaX = useMotionValue(0);
+  const rawMediaY = useMotionValue(0);
+  const rawHover = useMotionValue(0);
+  const rawGlareX = useMotionValue(50);
+  const rawGlareY = useMotionValue(50);
+
+  const tiltSpring = { stiffness: 260, damping: 24, mass: 0.6 };
+  const rotateX = useSpring(rawRotateX, tiltSpring);
+  const rotateY = useSpring(rawRotateY, tiltSpring);
+  const mediaX = useSpring(rawMediaX, tiltSpring);
+  const mediaY = useSpring(rawMediaY, tiltSpring);
+  const hoverProgress = useSpring(rawHover, { stiffness: 300, damping: 26, mass: 0.55 });
+  const glareX = useSpring(rawGlareX, { stiffness: 240, damping: 28 });
+  const glareY = useSpring(rawGlareY, { stiffness: 240, damping: 28 });
+
+  const cardY = useTransform(hoverProgress, [0, 1], [0, -4]);
+  const cardScale = useTransform(hoverProgress, [0, 1], [1, 1.015]);
+  const mediaScale = useTransform(hoverProgress, [0, 1], [1, 1.045]);
+  const glareOpacity = useTransform(hoverProgress, [0, 1], [0, 0.22]);
+  const glareBackground = useMotionTemplate`radial-gradient(240px circle at ${glareX}% ${glareY}%, rgba(255, 255, 255, 0.85), rgba(0, 186, 242, 0.16) 42%, transparent 72%)`;
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!canTilt || e.pointerType !== 'mouse' || !cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const offsets = computeParallaxTiltOffsets({
+      pointerX: e.clientX - rect.left,
+      pointerY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      maxTiltDeg: 5.5,
+      maxMediaShiftPx: 8,
+      hoverSupported,
+      reducedMotion: Boolean(prefersReducedMotion),
+      isHovered: true,
+    });
+    rawRotateX.set(offsets.rotateX);
+    rawRotateY.set(offsets.rotateY);
+    rawMediaX.set(offsets.mediaOffsetX);
+    rawMediaY.set(offsets.mediaOffsetY);
+    rawGlareX.set(offsets.glareXPercent);
+    rawGlareY.set(offsets.glareYPercent);
+    rawHover.set(1);
+    if (!isTiltHovered) setIsTiltHovered(true);
+  };
+
+  const resetCardTilt = () => {
+    rawRotateX.set(0);
+    rawRotateY.set(0);
+    rawMediaX.set(0);
+    rawMediaY.set(0);
+    rawGlareX.set(50);
+    rawGlareY.set(50);
+    rawHover.set(0);
+    if (isTiltHovered) setIsTiltHovered(false);
+  };
 
   useEffect(() => {
     return () => {
@@ -127,6 +213,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setQuickViewProduct(product);
   };
 
+  const handleOpenQuickSpecs = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setQuickSpecsProduct(product);
+  };
+
   const wishlistCopy = getWishlistButtonCopy(isFavorited, lang, vm.displayTitle);
 
   const handleWishlist = (e: React.MouseEvent) => {
@@ -137,12 +228,31 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   return (
     <motion.article
+      ref={cardRef}
       data-testid={testId}
       data-product-id={product.id}
-      whileHover={{ y: -3, transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] } }}
-      whileTap={{ scale: 0.99, transition: { duration: 0.1 } }}
+      data-parallax-tilt={canTilt ? 'active' : 'static'}
+      data-tilt-hovered={isTiltHovered ? 'true' : 'false'}
+      onPointerMove={handleCardPointerMove}
+      onPointerLeave={resetCardTilt}
+      onPointerCancel={resetCardTilt}
+      style={
+        canTilt
+          ? {
+              transformPerspective: 950,
+              rotateX,
+              rotateY,
+              y: cardY,
+              scale: cardScale,
+              transformStyle: 'preserve-3d',
+            }
+          : undefined
+      }
+      whileTap={{ scale: 0.988, transition: { duration: 0.1 } }}
       onClick={handleOpenQuickModal}
-      className={`group oaa-product-card ${layout === 'column' ? 'oaa-product-card--column' : ''}`}
+      className={`group oaa-product-card ${canTilt ? 'hover:will-change-transform' : ''} ${
+        layout === 'column' ? 'oaa-product-card--column' : ''
+      }`}
     >
       {/* Top Visual Media + Full-Width Offer Banner Block */}
       <div className="oaa-card-media-wrap">
@@ -156,10 +266,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             />
           )}
 
-          <ReactBitsPicture
-            maxTilt={4}
-            scaleOnHover={1.015}
-            showSpotlight={false}
+          <motion.div
+            style={
+              canTilt
+                ? {
+                    x: mediaX,
+                    y: mediaY,
+                    scale: mediaScale,
+                  }
+                : undefined
+            }
             className="w-full h-full flex items-center justify-center relative z-[1]"
           >
             {!hasImageError && primaryCardImage ? (
@@ -189,7 +305,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </span>
               </div>
             )}
-          </ReactBitsPicture>
+          </motion.div>
+
+          {canTilt && (
+            <motion.div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[2] mix-blend-soft-light"
+              style={{
+                opacity: glareOpacity,
+                background: glareBackground,
+              }}
+            />
+          )}
 
           {vm.isOutOfStock && (
             <span className="oaa-stock-corner-pill">
@@ -397,12 +524,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {/* Full-Width Light Yellow-Gold Offer Banner Directly Below Product Image */}
         {offerBannerLabel ? (
-          <div
-            className="oaa-offer-banner"
+          <button
+            type="button"
+            onClick={handleOpenQuickSpecs}
+            className="oaa-offer-banner oaa-offer-banner--interactive"
             data-testid={`product-offer-banner-${product.id}`}
+            aria-label={
+              lang === 'ar'
+                ? `عرض المواصفات السريعة لـ ${vm.displayTitle}`
+                : `Quick specifications for ${vm.displayTitle}`
+            }
           >
             {offerBannerLabel}
-          </div>
+          </button>
         ) : (
           <div className="oaa-media-hairline" aria-hidden="true" />
         )}
@@ -438,12 +572,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {vm.pricing.formattedSalePrice}
               </span>
               {vm.pricing.discountPercent > 0 && (
-                <span
-                  className="oaa-discount-tag"
+                <button
+                  type="button"
+                  onClick={handleOpenQuickSpecs}
+                  className="oaa-discount-tag oaa-discount-tag--interactive"
                   data-testid={`product-discount-tag-${product.id}`}
+                  title={lang === 'ar' ? 'المواصفات السريعة' : 'Quick Specs'}
+                  aria-label={
+                    lang === 'ar'
+                      ? `خصم ${vm.pricing.discountPercent}% - عرض المواصفات السريعة لـ ${vm.displayTitle}`
+                      : `${vm.pricing.discountPercent}% off - view quick specifications for ${vm.displayTitle}`
+                  }
                 >
                   -{vm.pricing.discountPercent}%
-                </span>
+                </button>
               )}
             </div>
 
@@ -488,51 +630,76 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
         )}
 
-        {/* 3. Footer Action Items: Red "express" Badge (Far Left) + Faint Square Cart Button (Bottom-Right) */}
+        {/* 3. Footer Action Items: Clickable Red "express" Badge (Left) + Secondary Quick Specs & Square Cart Buttons (Right) */}
         <div className="oaa-card-footer-bar">
-          <span
-            className="oaa-express-badge"
+          <button
+            type="button"
+            onClick={handleOpenQuickSpecs}
+            className="oaa-express-badge oaa-express-badge--interactive"
             data-testid={`product-express-badge-${product.id}`}
+            title={lang === 'ar' ? 'عرض المواصفات السريعة' : 'Quick Specs'}
+            aria-label={
+              lang === 'ar'
+                ? `إكسبرس - عرض المواصفات السريعة لـ ${vm.displayTitle}`
+                : `Express - view quick specifications for ${vm.displayTitle}`
+            }
           >
             <Truck className="w-3 h-3 text-white shrink-0 stroke-[2.25]" />
             <span>{lang === 'ar' ? 'إكسبرس' : 'express'}</span>
-          </span>
-
-          <button
-            type="button"
-            disabled={vm.isOutOfStock}
-            onClick={handleAddToCart}
-            data-testid={`product-cart-btn-${product.id}`}
-            className={`oaa-cart-square-btn ${justAdded ? 'oaa-cart-square-btn--added' : ''}`}
-            title={
-              vm.isOutOfStock
-                ? lang === 'ar'
-                  ? 'نفدت الكمية'
-                  : 'Out of Stock'
-                : justAdded
-                ? lang === 'ar'
-                  ? 'تمت الإضافة للسلة!'
-                  : 'Added to Cart!'
-                : lang === 'ar'
-                ? 'أضف إلى السلة'
-                : 'Add to Cart'
-            }
-            aria-label={
-              vm.isOutOfStock
-                ? lang === 'ar'
-                  ? `${vm.displayTitle} نفدت الكمية`
-                  : `${vm.displayTitle} Out of Stock`
-                : lang === 'ar'
-                ? `أضف ${vm.displayTitle} إلى السلة`
-                : `Add ${vm.displayTitle} to Cart`
-            }
-          >
-            {justAdded ? (
-              <Check className="w-4 h-4 stroke-[2.5]" />
-            ) : (
-              <ShoppingCart className="w-4 h-4 stroke-[1.9]" />
-            )}
           </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenQuickSpecs}
+              data-testid={`product-specs-btn-${product.id}`}
+              className="oaa-specs-square-btn"
+              title={lang === 'ar' ? 'المواصفات السريعة' : 'Quick Specs'}
+              aria-label={
+                lang === 'ar'
+                  ? `عرض المواصفات السريعة لـ ${vm.displayTitle}`
+                  : `View quick specifications for ${vm.displayTitle}`
+              }
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 stroke-[2]" />
+            </button>
+
+            <button
+              type="button"
+              disabled={vm.isOutOfStock}
+              onClick={handleAddToCart}
+              data-testid={`product-cart-btn-${product.id}`}
+              className={`oaa-cart-square-btn ${justAdded ? 'oaa-cart-square-btn--added' : ''}`}
+              title={
+                vm.isOutOfStock
+                  ? lang === 'ar'
+                    ? 'نفدت الكمية'
+                    : 'Out of Stock'
+                  : justAdded
+                  ? lang === 'ar'
+                    ? 'تمت الإضافة للسلة!'
+                    : 'Added to Cart!'
+                  : lang === 'ar'
+                  ? 'أضف إلى السلة'
+                  : 'Add to Cart'
+              }
+              aria-label={
+                vm.isOutOfStock
+                  ? lang === 'ar'
+                    ? `${vm.displayTitle} نفدت الكمية`
+                    : `${vm.displayTitle} Out of Stock`
+                  : lang === 'ar'
+                  ? `أضف ${vm.displayTitle} إلى السلة`
+                  : `Add ${vm.displayTitle} to Cart`
+              }
+            >
+              {justAdded ? (
+                <Check className="w-4 h-4 stroke-[2.5]" />
+              ) : (
+                <ShoppingCart className="w-4 h-4 stroke-[1.9]" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </motion.article>

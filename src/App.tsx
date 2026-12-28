@@ -103,6 +103,10 @@ const ProductQuickViewModal = safeLazy(
   () => import('./components/ProductQuickViewModal'),
   'ProductQuickViewModal'
 );
+const ProductQuickSpecsModal = safeLazy(
+  () => import('./components/ProductQuickSpecsModal'),
+  'ProductQuickSpecsModal'
+);
 const SmartphoneSpinPreviewModal = safeLazy(
   () => import('./components/SmartphoneSpinPreviewModal'),
   'SmartphoneSpinPreviewModal'
@@ -130,6 +134,7 @@ const AppContent: React.FC = () => {
     isCompareModalOpen,
     isQrScannerOpen,
     quickViewProduct,
+    quickSpecsProduct,
     spinPreviewProduct,
     setSpinPreviewProduct,
   } = useShop();
@@ -242,7 +247,7 @@ const AppContent: React.FC = () => {
           )}
           <ChunkErrorBoundary silent label="smooth-scroll">
             <React.Suspense fallback={null}>
-              <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !isCompareModalOpen && !isQrScannerOpen} resetKey={currentView} />
+              <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !quickSpecsProduct && !isCompareModalOpen && !isQrScannerOpen} resetKey={currentView} />
             </React.Suspense>
           </ChunkErrorBoundary>
         </>
@@ -298,6 +303,11 @@ const AppContent: React.FC = () => {
             </ChunkErrorBoundary>
           )}
           {quickViewProduct && <ProductQuickViewModal />}
+          {quickSpecsProduct && (
+            <ChunkErrorBoundary resetKey={quickSpecsProduct.id} label="quick-specs-modal">
+              <ProductQuickSpecsModal />
+            </ChunkErrorBoundary>
+          )}
           {spinPreviewProduct && (
             <ChunkErrorBoundary resetKey={spinPreviewProduct.id} label="spin-preview-modal">
               <React.Suspense
@@ -335,7 +345,7 @@ const AppContent: React.FC = () => {
               <ProductQrScannerModal />
             </ChunkErrorBoundary>
           )}
-          {currentView !== 'product-detail' && !quickViewProduct && !spinPreviewProduct && (
+          {currentView !== 'product-detail' && !quickViewProduct && !quickSpecsProduct && !spinPreviewProduct && (
             <FloatingWhatsAppButton />
           )}
         </React.Suspense>

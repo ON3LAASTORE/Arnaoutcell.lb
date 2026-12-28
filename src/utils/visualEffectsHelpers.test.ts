@@ -6,6 +6,7 @@ import {
   computeSpatialCardTransform,
   resolveScrollRevealConfig,
   resolvePageTransitionConfig,
+  computeParallaxTiltOffsets,
 } from './visualEffectsHelpers';
 
 test('shouldEnableInteractive3D returns fallback when WebGL unsupported, lost, or reduced-motion active', () => {
@@ -107,4 +108,71 @@ test('resolvePageTransitionConfig preserves smooth timing and instant switch und
   assert.equal(reduced.initialOpacity, 1);
   assert.equal(reduced.initialY, 0);
   assert.equal(reduced.durationSec, 0);
+});
+
+test('computeParallaxTiltOffsets computes clamped multi-layer depth offsets and zeroes safely when disabled', () => {
+  const topRight = computeParallaxTiltOffsets({
+    pointerX: 240,
+    pointerY: 0,
+    width: 240,
+    height: 300,
+    maxTiltDeg: 6,
+    maxMediaShiftPx: 8,
+    hoverSupported: true,
+    reducedMotion: false,
+    isHovered: true,
+  });
+
+  assert.equal(topRight.normX, 1);
+  assert.equal(topRight.normY, -1);
+  assert.equal(topRight.rotateX, 6);
+  assert.equal(topRight.rotateY, 6);
+  assert.equal(topRight.mediaOffsetX, 8);
+  assert.equal(topRight.mediaOffsetY, -8);
+  assert.equal(topRight.glareXPercent, 100);
+  assert.equal(topRight.glareYPercent, 0);
+
+  // Oversized pointer coordinates clamp cleanly
+  const clamped = computeParallaxTiltOffsets({
+    pointerX: -900,
+    pointerY: 900,
+    width: 200,
+    height: 200,
+    maxTiltDeg: 5,
+    maxMediaShiftPx: 7,
+    hoverSupported: true,
+    reducedMotion: false,
+    isHovered: true,
+  });
+  assert.equal(clamped.normX, -1);
+  assert.equal(clamped.normY, 1);
+  assert.equal(clamped.rotateX, -5);
+  assert.equal(clamped.rotateY, -5);
+
+  // Touch & reduced-motion return neutral resting offsets
+  const touch = computeParallaxTiltOffsets({
+    pointerX: 180,
+    pointerY: 20,
+    width: 200,
+    height: 200,
+    hoverSupported: false,
+    reducedMotion: false,
+    isHovered: true,
+  });
+  assert.equal(touch.rotateX, 0);
+  assert.equal(touch.mediaOffsetX, 0);
+  assert.equal(touch.glareXPercent, 50);
+
+  const reduced = computeParallaxTiltOffsets({
+    pointerX: 180,
+    pointerY: 20,
+    width: 200,
+    height: 200,
+    hoverSupported: true,
+    reducedMotion: true,
+    isHovered: true,
+  });
+  assert.equal(reduced.rotateY, 0);
+  assert.equal(reduced.mediaOffsetY, 0);
+  assert.equal(reduced.glareYPercent, 50);
 });

@@ -205,6 +205,8 @@ interface ShopContextType {
   // Modals & Active state
   quickViewProduct: Product | null;
   setQuickViewProduct: (product: Product | null) => void;
+  quickSpecsProduct: Product | null;
+  setQuickSpecsProduct: (product: Product | null) => void;
   spinPreviewProduct: Product | null;
   setSpinPreviewProduct: (product: Product | null) => void;
   recentlyViewedProducts: Product[];
@@ -407,6 +409,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const setCurrentView = useCallback((view: string) => {
     setCurrentViewState(view);
     setQuickViewProductState(null);
+    setQuickSpecsProductState(null);
     setSpinPreviewProductState(null);
     setIsCartOpen(false);
     setIsCompareModalOpen(false);
@@ -469,6 +472,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   });
 
   const [quickViewProduct, setQuickViewProductState] = useState<Product | null>(null);
+  const [quickSpecsProduct, setQuickSpecsProductState] = useState<Product | null>(null);
   const [spinPreviewProduct, setSpinPreviewProductState] = useState<Product | null>(null);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
@@ -720,6 +724,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSelectedProductColor(parsed.color);
           setActiveDetailProductOverride(null);
           setQuickViewProductState(null);
+          setQuickSpecsProductState(null);
           setSharedWishlistId(null);
           setSharedWishlistItemsParam(null);
           setCurrentViewState('product-detail');
@@ -729,6 +734,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSelectedProductColor(null);
           setActiveDetailProductOverride(null);
           setQuickViewProductState(null);
+          setQuickSpecsProductState(null);
           setIsCartOpen(false);
           setIsCompareModalOpen(false);
           setIsQrScannerOpen(false);
@@ -899,6 +905,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const setQuickViewProduct = (product: Product | null) => {
     setSelectedVariantId(null);
     if (product) {
+      setQuickSpecsProductState(null);
       setSpinPreviewProductState(null);
     }
     if (product?.id) {
@@ -907,9 +914,21 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setQuickViewProductState(product);
   };
 
+  const setQuickSpecsProduct = (product: Product | null) => {
+    if (product) {
+      setQuickViewProductState(null);
+      setSpinPreviewProductState(null);
+    }
+    if (product?.id) {
+      recordProductView(product.id);
+    }
+    setQuickSpecsProductState(product);
+  };
+
   const setSpinPreviewProduct = (product: Product | null) => {
     if (product) {
       setQuickViewProductState(null);
+      setQuickSpecsProductState(null);
     }
     if (product?.id) {
       recordProductView(product.id);
@@ -1287,9 +1306,11 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setActiveDetailProductOverride(null);
     const p = products.find((item) => item.id === productId);
     if (openAsModal && p) {
+      setQuickSpecsProductState(null);
       setQuickViewProductState(p);
     } else {
       setQuickViewProductState(null);
+      setQuickSpecsProductState(null);
       setCurrentViewState('product-detail');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1492,6 +1513,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         applyCatalogFilters,
         quickViewProduct,
         setQuickViewProduct,
+        quickSpecsProduct,
+        setQuickSpecsProduct,
         spinPreviewProduct,
         setSpinPreviewProduct,
         recentlyViewedProducts,
