@@ -94,6 +94,7 @@ import {
   promoteProductInlineMediaToDisk,
   recoverCatalogStoreInlineMedia,
   resolveExistingCatalogMediaPath,
+  resolveLegacyCatalogMediaPublicFallbackPath,
   resolveSafeCatalogAttachmentPath,
   validateUploadedAttachmentBuffer,
   validateUploadedImageBuffer,
@@ -895,6 +896,21 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       // Fallback to default database id
     }
     return 'ai-studio-marnaoutcellprem-6629f884-c968-499b-93cd-3c6b634467cb';
+  };
+
+  const resolveFirebaseApiKey = (): string => {
+    const envKey = process.env.VITE_FIREBASE_API_KEY?.trim();
+    if (envKey) return envKey;
+    try {
+      const cfgRaw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+      const cfg = JSON.parse(cfgRaw) as { apiKey?: string };
+      if (typeof cfg?.apiKey === 'string' && cfg.apiKey.trim()) {
+        return cfg.apiKey.trim();
+      }
+    } catch {
+      // Optional key fallback
+    }
+    return '';
   };
 
   const isAuthorizedFirebaseAdminEmail = (email?: string | null): boolean => {
@@ -3234,18 +3250,31 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       inFlightFirestoreProbe = (async () => {
         const projectId = resolveFirebaseProjectId();
         const databaseId = resolveFirebaseDatabaseId();
+        const apiKey = resolveFirebaseApiKey();
+        const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
         let available = true;
         let quotaExceeded = false;
         try {
           const probeRes = await fetch(
-            `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/products?pageSize=1`,
-            { method: 'GET', signal: AbortSignal.timeout(1500) }
+            `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/products?pageSize=1${keyParam}`,
+            { method: 'GET', signal: AbortSignal.timeout(3000) }
           );
           if (probeRes.status === 429) {
             available = false;
             quotaExceeded = true;
-          } else if (probeRes.status >= 500) {
-            available = false;
+          } else if (!probeRes.ok) {
+            let bodyText = '';
+            try {
+              bodyText = await probeRes.text();
+            } catch {
+              bodyText = '';
+            }
+            if (/RESOURCE_EXHAUSTED|quota limit exceeded|daily read units/i.test(bodyText)) {
+              available = false;
+              quotaExceeded = true;
+            } else if (probeRes.status === 403 || probeRes.status >= 500) {
+              available = false;
+            }
           }
         } catch {
           available = false;
@@ -3486,6 +3515,18 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
         ? resolveExistingCatalogMediaPath(BUNDLED_CATALOG_MEDIA_DIR, requestedName)
         : null);
     if (!resolved || !fs.existsSync(resolved.filePath)) {
+      const publicFallback = resolveLegacyCatalogMediaPublicFallbackPath(
+        path.resolve(__dirname, 'public'),
+        requestedName
+      );
+      if (publicFallback) {
+        res.setHeader('Content-Type', publicFallback.mimeType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Media-Fallback', 'brand-placeholder');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.sendFile(publicFallback.filePath);
+        return;
+      }
       res.status(404).json({
         success: false,
         code: 'MEDIA_NOT_FOUND',

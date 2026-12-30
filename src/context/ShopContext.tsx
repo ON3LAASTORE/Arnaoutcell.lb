@@ -178,6 +178,8 @@ interface ShopContextType {
   setIsQrScannerOpen: (open: boolean) => void;
   isQuickSearchOpen: boolean;
   setIsQuickSearchOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  isSurpriseMeOpen: boolean;
+  setIsSurpriseMeOpen: (open: boolean) => void;
 
   // Navigation & Filtering
   currentView: string;
@@ -415,6 +417,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsCompareModalOpen(false);
     setIsQrScannerOpen(false);
     setIsQuickSearchOpen(false);
+    setIsSurpriseMeOpen(false);
     if (view !== 'product-detail') {
       setSelectedProductColor(null);
       setActiveDetailProductOverride(null);
@@ -501,6 +504,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState<boolean>(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState<boolean>(false);
+  const [isSurpriseMeOpen, setIsSurpriseMeOpen] = useState<boolean>(false);
 
   // Live USD to LBP Parallel Market Rate State
   const [liveLbpRate, setLiveLbpRate] = useState<number>(DEFAULT_PARALLEL_LBP_RATE);
@@ -739,6 +743,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setIsCompareModalOpen(false);
           setIsQrScannerOpen(false);
           setIsQuickSearchOpen(false);
+          setIsSurpriseMeOpen(false);
           setSelectedCategorySlug(parsed.categorySlug);
           setSelectedBrandName(parsed.brandName);
           setSearchQueryState(parsed.searchQuery || '');
@@ -1490,6 +1495,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setIsQrScannerOpen,
         isQuickSearchOpen,
         setIsQuickSearchOpen,
+        isSurpriseMeOpen,
+        setIsSurpriseMeOpen,
         currentView,
         setCurrentView,
         selectedProductId,

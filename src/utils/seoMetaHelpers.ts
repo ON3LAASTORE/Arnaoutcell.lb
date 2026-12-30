@@ -203,6 +203,7 @@ const KNOWN_DIRECT_PATH_VIEWS = new Set([
   'videos',
   'services',
   'warranty',
+  'trade-in',
   'track-order',
   'contact',
   'wishlist',
@@ -1451,6 +1452,20 @@ export function buildRouteSeoMetadata(params: RouteSeoMetadataParams): RouteSeoM
           : `Verify your device IMEI checksum, serial number, SKU, or order ID to check official warranty coverage status at ${storeName} across Lebanon.`
       );
       canonicalUrl = `${cleanOrigin}/warranty`;
+      twitterLabels = defaultCatalogTwitterLabels;
+      break;
+
+    case 'trade-in':
+      pageTitle =
+        params.lang === 'ar'
+          ? `حاسبة استبدال الهاتف والترقية | ${storeName}`
+          : `Phone Trade-In Estimator & Upgrade Calculator | ${storeName}`;
+      metaDescription = truncateMetaDescription(
+        params.lang === 'ar'
+          ? `احسب قيمة هاتفك الحالي بالدولار والليرة اللبنانية واطلب الترقية إلى هاتف جديد من ${storeName} في لبنان.`
+          : `Estimate your old phone trade-in value in USD and LBP and calculate your upgrade balance toward any new smartphone at ${storeName} in Lebanon.`
+      );
+      canonicalUrl = `${cleanOrigin}/trade-in`;
       twitterLabels = defaultCatalogTwitterLabels;
       break;
 

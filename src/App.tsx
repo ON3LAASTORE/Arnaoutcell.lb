@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { ShopProvider, useShop } from './context/ShopContext';
 import { AdminProvider } from './context/AdminContext';
 import { AnnouncementBar } from './components/AnnouncementBar';
@@ -93,6 +94,7 @@ const WarrantyVerificationPage = safeLazy(
   () => import('./pages/WarrantyVerificationPage'),
   'WarrantyVerificationPage'
 );
+const TradeInPage = safeLazy(() => import('./pages/TradeInPage'), 'TradeInPage');
 const ContactPage = safeLazy(() => import('./pages/ContactPage'), 'ContactPage');
 const PoliciesPage = safeLazy(() => import('./pages/PoliciesPage'), 'PoliciesPage');
 const ProductCompareModal = safeLazy(
@@ -116,6 +118,11 @@ const ProductQrScannerModal = safeLazy(
   'ProductQrScannerModal',
   { fallbackComponent: EmptyOverlayFallback }
 );
+const SurpriseMeOverlay = safeLazy(
+  () => import('./components/SurpriseMeOverlay'),
+  'SurpriseMeOverlay',
+  { fallbackComponent: EmptyOverlayFallback }
+);
 
 const FastSpinner: React.FC = () => (
   <div className="flex items-center justify-center min-h-[35vh] w-full py-12">
@@ -133,6 +140,7 @@ const AppContent: React.FC = () => {
     compareList,
     isCompareModalOpen,
     isQrScannerOpen,
+    isSurpriseMeOpen,
     quickViewProduct,
     quickSpecsProduct,
     spinPreviewProduct,
@@ -247,7 +255,7 @@ const AppContent: React.FC = () => {
           )}
           <ChunkErrorBoundary silent label="smooth-scroll">
             <React.Suspense fallback={null}>
-              <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !quickSpecsProduct && !isCompareModalOpen && !isQrScannerOpen} resetKey={currentView} />
+              <SmoothScrollController enabled={!isCartOpen && !quickViewProduct && !quickSpecsProduct && !isCompareModalOpen && !isQrScannerOpen && !isSurpriseMeOpen} resetKey={currentView} />
             </React.Suspense>
           </ChunkErrorBoundary>
         </>
@@ -282,6 +290,7 @@ const AppContent: React.FC = () => {
                 {currentView === 'wishlist' && <WishlistPage />}
                 {currentView === 'services' && <ServicesPage />}
                 {currentView === 'warranty' && <WarrantyVerificationPage />}
+                {currentView === 'trade-in' && <TradeInPage />}
                 {currentView === 'contact' && <ContactPage />}
                 {currentView.startsWith('policy') && <PoliciesPage initialTab={currentView} />}
               </React.Suspense>
@@ -345,7 +354,14 @@ const AppContent: React.FC = () => {
               <ProductQrScannerModal />
             </ChunkErrorBoundary>
           )}
-          {currentView !== 'product-detail' && !quickViewProduct && !quickSpecsProduct && !spinPreviewProduct && (
+          {isSurpriseMeOpen && (
+            <ChunkErrorBoundary label="surprise-me-overlay">
+              <React.Suspense fallback={null}>
+                <SurpriseMeOverlay />
+              </React.Suspense>
+            </ChunkErrorBoundary>
+          )}
+          {currentView !== 'product-detail' && currentView !== 'trade-in' && !quickViewProduct && !quickSpecsProduct && !spinPreviewProduct && !isSurpriseMeOpen && (
             <FloatingWhatsAppButton />
           )}
         </React.Suspense>
@@ -356,11 +372,13 @@ const AppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <ShopProvider>
-      <AdminProvider>
-        <AppContent />
-        <PermissionDeniedModal />
-      </AdminProvider>
-    </ShopProvider>
+    <MotionConfig reducedMotion="user">
+      <ShopProvider>
+        <AdminProvider>
+          <AppContent />
+          <PermissionDeniedModal />
+        </AdminProvider>
+      </ShopProvider>
+    </MotionConfig>
   );
 }

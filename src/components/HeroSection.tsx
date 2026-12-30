@@ -32,6 +32,7 @@ export const HeroSection: React.FC = () => {
     selectBrand,
     products,
     setQuickViewProduct,
+    setIsSurpriseMeOpen,
   } = useShop();
 
   // Video element ref & state
@@ -288,22 +289,22 @@ export const HeroSection: React.FC = () => {
               {/* ===================================================================
                   ACTION BUTTONS (PRIMARY & SECONDARY CTAs)
               ==================================================================== */}
-              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-3">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-center lg:justify-start gap-3 pt-3">
                 {/* Primary Button: Explore Reno 16 Series */}
                 <button
                   type="button"
                   onClick={handleExploreReno}
-                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-gradient-to-r from-[#9333EA] via-[#A855F7] to-[#7E22CE] hover:from-[#A855F7] hover:to-[#9333EA] text-white font-black text-sm shadow-xl shadow-purple-600/35 hover:shadow-purple-600/50 transition-all flex items-center justify-center gap-2.5 cursor-pointer transform hover:-translate-y-0.5 active:scale-98 group"
+                  className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#9333EA] via-[#A855F7] to-[#7E22CE] hover:from-[#A855F7] hover:to-[#9333EA] text-white font-black text-sm shadow-xl shadow-purple-600/35 hover:shadow-purple-600/50 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transform hover:-translate-y-0.5 active:scale-98 group"
                 >
                   <span>{lang === 'ar' ? 'استكشف سلسلة Reno 16' : 'Explore Reno 16 Series'}</span>
-                  <ArrowRight className="w-4 h-4 rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform" />
+                  <ArrowRight className="w-4 h-4 rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform shrink-0" />
                 </button>
 
                 {/* Secondary Button: Buy Now via WhatsApp */}
                 <button
                   type="button"
                   onClick={handleWhatsAppBuyNow}
-                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-700 hover:to-green-800 text-white font-black text-sm shadow-lg shadow-emerald-700/30 hover:shadow-emerald-700/50 transition-all flex items-center justify-center gap-2.5 cursor-pointer transform hover:-translate-y-0.5 active:scale-98"
+                  className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-700 hover:to-green-800 text-white font-black text-sm shadow-lg shadow-emerald-700/30 hover:shadow-emerald-700/50 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transform hover:-translate-y-0.5 active:scale-98"
                 >
                   <WhatsApp3DIcon size={20} />
                   <span>{lang === 'ar' ? 'شراء فوري عبر واتساب' : 'Buy Now via WhatsApp'}</span>
@@ -314,13 +315,29 @@ export const HeroSection: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setQuickViewProduct(renoProduct)}
-                    className="w-full sm:w-auto px-4 py-4 rounded-2xl bg-white/10 hover:bg-white/20 text-purple-200 hover:text-white font-bold text-xs border border-purple-400/30 backdrop-blur-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-purple-200 hover:text-white font-bold text-xs sm:text-sm border border-purple-400/30 backdrop-blur-md transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                     title="Interactive 3D View"
                   >
                     <Orbit3DIcon size={18} />
                     <span className="hidden sm:inline">{lang === 'ar' ? 'معاينة 3D' : '3D View'}</span>
                   </button>
                 )}
+
+                {/* Surprise Me Gift Discovery Crystal Globe CTA */}
+                <button
+                  type="button"
+                  onClick={() => setIsSurpriseMeOpen(true)}
+                  data-testid="surprise-me-trigger-btn"
+                  aria-label={
+                    lang === 'ar'
+                      ? 'افتح اكتشاف الهدايا المفاجئ بالكرة الزجاجية'
+                      : 'Open Surprise me gift discovery globe'
+                  }
+                  className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-[#0D1426]/90 hover:bg-[#16213C] text-[#F1DFB4] hover:text-white font-bold text-xs sm:text-sm border border-[#D8B97A]/45 hover:border-[#E5CFA0]/80 shadow-lg shadow-black/25 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap active:scale-[0.98]"
+                >
+                  <Sparkles className="w-4 h-4 text-[#D8B97A] shrink-0" />
+                  <span>{lang === 'ar' ? 'فاجئني' : 'Surprise me'}</span>
+                </button>
               </div>
 
               {/* Trust & Nationwide Lebanon Delivery Guarantees */}

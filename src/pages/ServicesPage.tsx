@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Truck,
   ShieldCheck,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { WhatsApp3DIcon } from '../components/icons/ThreeDIcons';
 import { WarrantyCheckerTool } from '../components/WarrantyCheckerTool';
@@ -21,7 +22,7 @@ import {
 } from '../utils/servicesFaqHelpers';
 
 export const ServicesPage: React.FC = () => {
-  const { lang, storeSettings } = useShop();
+  const { lang, storeSettings, setCurrentView } = useShop();
   const [selectedFaqCategory, setSelectedFaqCategory] = useState<ServicesFaqCategory>('all');
   const [openFaqId, setOpenFaqId] = useState<string | null>(SERVICES_FAQS[0]?.id ?? null);
 
@@ -188,6 +189,38 @@ export const ServicesPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Phone Trade-In Estimator Callout */}
+        <section
+          aria-label={lang === 'ar' ? 'حاسبة استبدال الهاتف' : 'Phone Trade-In Estimator'}
+          className="mt-10 p-6 sm:p-7 rounded-3xl bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+        >
+          <div className="flex items-start gap-4">
+            <div className="w-11 h-11 rounded-2xl bg-[#EAF3FF] dark:bg-[#0E1726] text-[#007AFF] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] flex items-center justify-center shrink-0">
+              <ArrowLeftRight className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-[#172033] dark:text-[#F8FAFC]">
+                {lang === 'ar'
+                  ? 'هل تخطط لترقية هاتفك؟ احسب قيمة جهازك القديم فوراً'
+                  : 'Planning an upgrade? Estimate your old phone’s trade-in value'}
+              </h3>
+              <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 mt-1 leading-relaxed">
+                {lang === 'ar'
+                  ? 'احصل على تقدير فوري بالدولار والليرة اللبنانية واحسب الفرق نحو أي هاتف جديد من المتجر.'
+                  : 'Get an instant USD and LBP valuation based on model, storage, battery health, and condition.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="services-trade-in-cta"
+            onClick={() => setCurrentView('trade-in')}
+            className="shrink-0 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {lang === 'ar' ? 'احسب قيمة هاتفك' : 'Estimate trade-in'}
+          </button>
+        </section>
 
         {/* Interactive Electronics Warranty Checker */}
         <WarrantyCheckerTool />

@@ -14,6 +14,7 @@ import {
   promoteProductInlineMediaToDisk,
   recoverCatalogStoreInlineMedia,
   resolveExistingCatalogMediaPath,
+  resolveLegacyCatalogMediaPublicFallbackPath,
   resolveSafeCatalogAttachmentPath,
   resolveSafeCatalogMediaPath,
   validateUploadedAttachmentBuffer,
@@ -333,6 +334,33 @@ test('promoteProductInlineMediaToDisk skips failed disk writes without throwing'
     assert.equal(result.convertedCount, 0);
     assert.equal(result.failedCount, 4);
     assert.deepEqual(result.product.images, [jpgDataUrl]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('resolveLegacyCatalogMediaPublicFallbackPath maps only explicitly orphaned filenames and keeps unknown/traversal paths null', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onalaa-pub-fallback-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'icon-512.png'), TINY_PNG);
+
+    const recovered = resolveLegacyCatalogMediaPublicFallbackPath(
+      tmpDir,
+      'prod-img-1797777155127-7193a84f354d.webp'
+    );
+    assert.ok(recovered);
+    assert.equal(path.basename(recovered.filePath), 'icon-512.png');
+    assert.equal(recovered.mimeType, 'image/png');
+    assert.equal(recovered.recoveredFromPublicFallback, true);
+
+    assert.equal(
+      resolveLegacyCatalogMediaPublicFallbackPath(tmpDir, 'prod-img-unknown-999.webp'),
+      null
+    );
+    assert.equal(
+      resolveLegacyCatalogMediaPublicFallbackPath(tmpDir, '../prod-img-1797777155127-7193a84f354d.webp'),
+      null
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

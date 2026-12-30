@@ -563,6 +563,57 @@ export function resolveExistingCatalogMediaPath(
   };
 }
 
+/**
+ * Explicitly known legacy catalog media filenames that are missing from disk
+ * and have no confirmed replacement photo. Mapped to a brand-neutral square
+ * icon in `public/` so browsers never log 404 console errors or display a
+ * wrong product photo. Unknown/traversal filenames continue to return null (404).
+ */
+export const LEGACY_CATALOG_MEDIA_PUBLIC_FALLBACKS: Record<
+  string,
+  { fileName: string; mimeType: string }
+> = {
+  'prod-img-1797777155127-7193a84f354d.webp': {
+    fileName: 'icon-512.png',
+    mimeType: 'image/png',
+  },
+};
+
+export function resolveLegacyCatalogMediaPublicFallbackPath(
+  publicDir: string,
+  requestedFileName: string
+): { filePath: string; mimeType: string; recoveredFromPublicFallback: true } | null {
+  if (typeof requestedFileName !== 'string' || !requestedFileName.trim()) {
+    return null;
+  }
+  const clean = path.basename(requestedFileName.trim());
+  if (
+    clean !== requestedFileName.trim() ||
+    clean.includes('..') ||
+    clean.includes('/') ||
+    clean.includes('\\')
+  ) {
+    return null;
+  }
+  const fallback = LEGACY_CATALOG_MEDIA_PUBLIC_FALLBACKS[clean.toLowerCase()];
+  if (!fallback) {
+    return null;
+  }
+  const resolvedPublicDir = path.resolve(publicDir);
+  const resolvedTarget = path.resolve(resolvedPublicDir, fallback.fileName);
+  if (
+    !resolvedTarget.startsWith(resolvedPublicDir + path.sep) ||
+    !fs.existsSync(resolvedTarget)
+  ) {
+    return null;
+  }
+  return {
+    filePath: resolvedTarget,
+    mimeType: fallback.mimeType,
+    recoveredFromPublicFallback: true,
+  };
+}
+
 export interface ProductMediaRecoveryCandidate {
   id?: string;
   images?: unknown;

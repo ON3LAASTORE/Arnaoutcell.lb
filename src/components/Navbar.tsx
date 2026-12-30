@@ -525,6 +525,20 @@ export const Navbar: React.FC = () => {
                               </span>
                               <span className="text-[11px] font-mono rtl:rotate-180">→</span>
                             </button>
+                            <button
+                              type="button"
+                              data-testid="nav-trade-in-link"
+                              onClick={() => {
+                                setCurrentView('trade-in');
+                                setCategoriesDropdownOpen(false);
+                              }}
+                              className="w-full text-left rtl:text-right px-3 py-2 rounded-lg text-[13px] font-medium text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 transition-colors cursor-pointer flex items-center justify-between mb-1"
+                            >
+                              <span className="truncate">
+                                {isArabic ? 'حاسبة استبدال الهاتف' : 'Trade-In Estimator'}
+                              </span>
+                              <span className="text-[11px] font-mono rtl:rotate-180">→</span>
+                            </button>
                             {categories.slice(0, 10).map((cat) => (
                               <button
                                 key={cat.id}
@@ -723,6 +737,18 @@ export const Navbar: React.FC = () => {
                 </button>
               );
             })}
+            <button
+              type="button"
+              data-testid="mobile-menu-trade-in-link"
+              onClick={() => {
+                setCurrentView('trade-in');
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 transition-colors cursor-pointer text-left rtl:text-right mt-1"
+            >
+              <span>{isArabic ? 'حاسبة استبدال الهاتف' : 'Trade-In Estimator'}</span>
+              <span className="text-xs text-sky-300/80 rtl:rotate-180">→</span>
+            </button>
           </div>
 
           <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">

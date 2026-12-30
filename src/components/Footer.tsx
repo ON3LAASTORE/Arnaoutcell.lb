@@ -191,6 +191,17 @@ export const Footer: React.FC = () => {
             </span>
             <button
               type="button"
+              data-testid="footer-trade-in-btn"
+              onClick={() => handleNavigate('trade-in')}
+              className="text-sky-300 hover:text-white font-medium whitespace-nowrap transition-colors cursor-pointer"
+            >
+              {isArabic ? 'استبدال الهاتف' : 'Trade-In Estimator'}
+            </button>
+            <span aria-hidden="true" className="text-white/20">
+              |
+            </span>
+            <button
+              type="button"
               onClick={() => handleNavigate('track-order')}
               className="text-[#CBD5E1] hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
