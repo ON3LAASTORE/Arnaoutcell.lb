@@ -18,6 +18,8 @@ import {
   Scale,
   QrCode,
   Box,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { StoreLogo } from './StoreLogo';
 import { GlobalSearch } from './GlobalSearch';
@@ -37,6 +39,7 @@ import {
   resolveCartBadgeSpringConfig,
   shouldTriggerCartBadgeBounce,
 } from '../utils/cartBadgeMotionHelpers';
+import { getHapticAudioToggleCopy } from '../utils/hapticAudioHelpers';
 
 export const Navbar: React.FC = () => {
   const {
@@ -56,6 +59,8 @@ export const Navbar: React.FC = () => {
     categories,
     isDarkMode,
     toggleDarkMode,
+    isAudioFeedbackEnabled,
+    toggleAudioFeedback,
     compareList,
     setIsCompareModalOpen,
     setIsQrScannerOpen,
@@ -695,6 +700,32 @@ export const Navbar: React.FC = () => {
                 </span>
               </button>
 
+              {(() => {
+                const audioCopy = getHapticAudioToggleCopy(lang, isAudioFeedbackEnabled);
+                return (
+                  <button
+                    type="button"
+                    data-testid="audio-feedback-toggle"
+                    data-sound="toggle"
+                    onClick={toggleAudioFeedback}
+                    aria-label={audioCopy.ariaLabel}
+                    aria-pressed={isAudioFeedbackEnabled}
+                    title={audioCopy.title}
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded-md active:scale-90 transition-all duration-200 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2] ${
+                      isAudioFeedbackEnabled
+                        ? 'text-[#38BDF8] bg-white/[0.08] hover:bg-white/[0.14]'
+                        : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {isAudioFeedbackEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                );
+              })()}
+
               <button
                 type="button"
                 onClick={() => setCurrentView('admin')}
@@ -751,16 +782,65 @@ export const Navbar: React.FC = () => {
             </button>
           </div>
 
-          <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
-            <a
-              href="tel:70773067"
-              className="inline-flex items-center gap-1.5 text-[#00BAF2] font-semibold"
-            >
-              <Phone className="w-3.5 h-3.5 shrink-0" />
-              <span dir="ltr">70 773 067</span>
-            </a>
+          <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-3 text-xs text-slate-300">
+            <div className="flex items-center justify-between gap-3">
+              <a
+                href="tel:70773067"
+                className="inline-flex items-center gap-1.5 text-[#00BAF2] font-semibold whitespace-nowrap shrink-0"
+              >
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span dir="ltr">70 773 067</span>
+              </a>
 
-            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleLanguage}
+                  className="px-2 py-1 rounded-md text-slate-200 hover:text-white hover:bg-white/[0.08] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {isArabic ? 'English' : 'العربية'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mobile-theme-toggle-button"
+                  onClick={(e) => toggleDarkMode(e.currentTarget)}
+                  aria-label={isDarkMode ? t.lightMode : t.darkMode}
+                  aria-pressed={isDarkMode}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-200 hover:text-white hover:bg-white/[0.08] active:scale-90 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2]"
+                >
+                  <span key={isDarkMode ? 'mobile-sun' : 'mobile-moon'} className="oaa-theme-icon-pop">
+                    {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                  </span>
+                </button>
+                {(() => {
+                  const audioCopy = getHapticAudioToggleCopy(lang, isAudioFeedbackEnabled);
+                  return (
+                    <button
+                      type="button"
+                      data-testid="mobile-audio-feedback-toggle"
+                      data-sound="toggle"
+                      onClick={toggleAudioFeedback}
+                      aria-label={audioCopy.ariaLabel}
+                      aria-pressed={isAudioFeedbackEnabled}
+                      title={audioCopy.title}
+                      className={`inline-flex items-center justify-center w-7 h-7 rounded-md active:scale-90 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2] ${
+                        isAudioFeedbackEnabled
+                          ? 'text-[#38BDF8] bg-white/[0.08] hover:bg-white/[0.14]'
+                          : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {isAudioFeedbackEnabled ? (
+                        <Volume2 className="w-4 h-4" />
+                      ) : (
+                        <VolumeX className="w-4 h-4" />
+                      )}
+                    </button>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
                 type="button"
                 data-testid="mobile-menu-qr-scanner-button"
@@ -768,9 +848,9 @@ export const Navbar: React.FC = () => {
                   setIsQrScannerOpen(true);
                   setMobileMenuOpen(false);
                 }}
-                className="text-[#00BAF2] hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="text-[#00BAF2] hover:text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <QrCode className="w-3.5 h-3.5" />
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>{isArabic ? 'مسح QR' : 'Scan QR'}</span>
               </button>
               <button
@@ -779,31 +859,12 @@ export const Navbar: React.FC = () => {
                   setIsCompareModalOpen(true);
                   setMobileMenuOpen(false);
                 }}
-                className="text-[#00BAF2] hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="text-[#00BAF2] hover:text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Scale className="w-3.5 h-3.5" />
+                <Scale className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isArabic ? 'مقارنة' : 'Compare'}
                   {compareList.length > 0 ? ` (${compareList.length})` : ''}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={toggleLanguage}
-                className="text-slate-200 hover:text-white font-semibold cursor-pointer"
-              >
-                {isArabic ? 'English' : 'العربية'}
-              </button>
-              <button
-                type="button"
-                data-testid="mobile-theme-toggle-button"
-                onClick={(e) => toggleDarkMode(e.currentTarget)}
-                aria-label={isDarkMode ? t.lightMode : t.darkMode}
-                aria-pressed={isDarkMode}
-                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-200 hover:text-white hover:bg-white/[0.08] active:scale-90 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00BAF2]"
-              >
-                <span key={isDarkMode ? 'mobile-sun' : 'mobile-moon'} className="oaa-theme-icon-pop">
-                  {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
                 </span>
               </button>
               <button
@@ -812,9 +873,9 @@ export const Navbar: React.FC = () => {
                   setCurrentView('admin');
                   setMobileMenuOpen(false);
                 }}
-                className="text-slate-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                className="text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.adminPortal}</span>
               </button>
             </div>

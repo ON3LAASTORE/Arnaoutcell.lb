@@ -56,6 +56,12 @@ import {
   syncLanguageSettingImmediately,
 } from '../utils/languageToggleHelpers';
 import {
+  HAPTIC_AUDIO_STORAGE_KEY,
+  parseStoredHapticAudioPref,
+  playHapticSound,
+  serializeHapticAudioPref,
+} from '../utils/hapticAudioHelpers';
+import {
   THEME_STORAGE_KEY,
   THEME_TRANSITION_DURATION_MS,
   ThemeTransitionSource,
@@ -236,6 +242,11 @@ interface ShopContextType {
   toggleDarkMode: (source?: ThemeTransitionSource) => void;
   setDarkMode: (dark: boolean, source?: ThemeTransitionSource) => void;
 
+  // Subtle Web Audio Haptic Feedback
+  isAudioFeedbackEnabled: boolean;
+  setAudioFeedbackEnabled: (enabled: boolean) => void;
+  toggleAudioFeedback: () => void;
+
   // Live USD to LBP Parallel Market Rate
   lbpRate: number;
   liveLbpRate: number;
@@ -282,6 +293,41 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const themeTransitionControllerRef = useRef(
     createThemeTransitionController(THEME_TRANSITION_DURATION_MS)
   );
+
+  // Subtle Web Audio Haptic Feedback preference (default off until user opts in)
+  const [isAudioFeedbackEnabled, setIsAudioFeedbackEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return parseStoredHapticAudioPref(window.localStorage.getItem(HAPTIC_AUDIO_STORAGE_KEY));
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+  const isAudioFeedbackEnabledRef = useRef<boolean>(isAudioFeedbackEnabled);
+  isAudioFeedbackEnabledRef.current = isAudioFeedbackEnabled;
+
+  const setAudioFeedbackEnabled = useCallback((enabled: boolean) => {
+    const next = Boolean(enabled);
+    const wasEnabled = isAudioFeedbackEnabledRef.current;
+    isAudioFeedbackEnabledRef.current = next;
+    setIsAudioFeedbackEnabled(next);
+    if (typeof window !== 'undefined') {
+      safeStorageSetItem(
+        window.localStorage,
+        HAPTIC_AUDIO_STORAGE_KEY,
+        serializeHapticAudioPref(next)
+      );
+    }
+    if (next && !wasEnabled) {
+      playHapticSound('toggleOn', { force: true });
+    }
+  }, []);
+
+  const toggleAudioFeedback = useCallback(() => {
+    setAudioFeedbackEnabled(!isAudioFeedbackEnabledRef.current);
+  }, [setAudioFeedbackEnabled]);
 
   // Synchronize document.documentElement 'dark' class on mount / state updates
   useEffect(() => {
@@ -1040,6 +1086,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
     });
     setCartActivitySeq((seq) => seq + 1);
+    playHapticSound('cartAdd', { enabled: isAudioFeedbackEnabledRef.current });
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -1118,6 +1165,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     });
 
     setCartActivitySeq((seq) => seq + 1);
+    playHapticSound('cartAdd', { enabled: isAudioFeedbackEnabledRef.current });
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -1536,6 +1584,9 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isSwitchingTheme,
         toggleDarkMode,
         setDarkMode,
+        isAudioFeedbackEnabled,
+        setAudioFeedbackEnabled,
+        toggleAudioFeedback,
         lbpRate,
         liveLbpRate,
         lbpRateSource,

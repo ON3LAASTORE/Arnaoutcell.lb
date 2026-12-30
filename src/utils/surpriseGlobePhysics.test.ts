@@ -8,13 +8,18 @@ import {
   ORBIT_MIN_ZOOM_OFFSET,
   SPARKLE_DOME_INNER_RADIUS,
   applyOrbitDragDelta,
+  applyOrbitKeyboardStep,
+  applyOrbitPinchZoomDelta,
   applyOrbitZoomDelta,
   beginOrbitDrag,
   createInitialGlobeOrbitState,
+  createTrailSparklePool,
   endOrbitDrag,
   isOrbitClickRelease,
+  spawnTrailSparkle,
   stepGlobeOrbit,
   stepSparkleParticle,
+  stepTrailSparklePool,
   triggerSparkleBurst,
   type SparkleParticleState,
 } from './surpriseGlobePhysics';
@@ -173,4 +178,63 @@ test('stepSparkleParticle spins faster around dome axis when swirlEnergy increas
     swirled.homeTheta > calm.homeTheta * 4,
     'swirlEnergy should dramatically accelerate orbital snow globe motion'
   );
+});
+
+test('applyOrbitPinchZoomDelta zooms in when fingers spread apart and clamps bounds', () => {
+  let state = createInitialGlobeOrbitState();
+  state = applyOrbitPinchZoomDelta(state, 100, 180);
+  assert.ok(state.targetZoomOffset < 0, 'spreading fingers apart should zoom closer');
+  assert.ok(state.swirlEnergy > 0, 'pinch zooming should add gentle sparkle energy');
+
+  for (let i = 0; i < 30; i += 1) {
+    state = applyOrbitPinchZoomDelta(state, 100, 220);
+  }
+  assert.equal(state.targetZoomOffset, ORBIT_MIN_ZOOM_OFFSET);
+
+  for (let i = 0; i < 30; i += 1) {
+    state = applyOrbitPinchZoomDelta(state, 220, 100);
+  }
+  assert.equal(state.targetZoomOffset, ORBIT_MAX_ZOOM_OFFSET);
+});
+
+test('applyOrbitKeyboardStep smoothly orbits, zooms, and recenters the globe', () => {
+  let state = createInitialGlobeOrbitState();
+  state = applyOrbitKeyboardStep(state, 'right');
+  assert.ok(state.velYaw > 0);
+  state = applyOrbitKeyboardStep(state, 'up');
+  assert.ok(state.velPitch < 0);
+  state = applyOrbitKeyboardStep(state, 'zoomIn');
+  assert.ok(state.targetZoomOffset < 0);
+
+  state = applyOrbitKeyboardStep(state, 'reset');
+  assert.equal(state.velYaw, 0);
+  assert.equal(state.velPitch, 0);
+  assert.equal(state.targetZoomOffset, 0);
+});
+
+test('trail sparkle pool spawns clamped motes, drifts, and expires cleanly', () => {
+  const pool = createTrailSparklePool(4);
+  spawnTrailSparkle(pool, { x: 4, y: 0, z: 0, vx: 1.5, vy: 0.4, life: 0.4 });
+  spawnTrailSparkle(pool, { x: 0.2, y: 0.3, z: 0.1, vx: -0.5, vy: 0.2, life: 0.8 });
+
+  assert.ok(
+    Math.hypot(pool.items[0].x, pool.items[0].y, pool.items[0].z) <= SPARKLE_DOME_INNER_RADIUS,
+    'spawned trail sparkle must stay clamped inside crystal dome'
+  );
+
+  const activeAfterStart = stepTrailSparklePool(pool, 0.05);
+  assert.equal(activeAfterStart, 2);
+
+  // Advance past shorter life (0.4s)
+  let remaining = 0;
+  for (let i = 0; i < 10; i += 1) {
+    remaining = stepTrailSparklePool(pool, 0.05);
+  }
+  assert.equal(remaining, 1);
+
+  // Advance past longer life (0.8s)
+  for (let i = 0; i < 12; i += 1) {
+    remaining = stepTrailSparklePool(pool, 0.05);
+  }
+  assert.equal(remaining, 0);
 });

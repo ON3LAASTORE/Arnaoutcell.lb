@@ -14,16 +14,22 @@ import {
 } from '../../utils/surpriseMeHelpers';
 import {
   GlobeOrbitState,
+  OrbitKeyboardAction,
   SPARKLE_DOME_INNER_RADIUS,
   SparkleParticleState,
   applyOrbitDragDelta,
+  applyOrbitKeyboardStep,
+  applyOrbitPinchZoomDelta,
   applyOrbitZoomDelta,
   beginOrbitDrag,
   createInitialGlobeOrbitState,
+  createTrailSparklePool,
   endOrbitDrag,
   isOrbitClickRelease,
+  spawnTrailSparkle,
   stepGlobeOrbit,
   stepSparkleParticle,
+  stepTrailSparklePool,
   triggerSparkleBurst,
 } from '../../utils/surpriseGlobePhysics';
 
@@ -211,9 +217,10 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
     diveStartZoom: 0,
   });
 
-  // Callbacks assigned inside WebGL effect for reliable loop resume & burst impulse on dive trigger
+  // Callbacks assigned inside WebGL effect for reliable loop resume, dive burst, & keyboard orbit
   const kickLoopRef = useRef<(() => void) | null>(null);
   const onEnterDiveRef = useRef<(() => void) | null>(null);
+  const onKeyboardOrbitRef = useRef<((action: OrbitKeyboardAction) => void) | null>(null);
 
   useEffect(() => {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -681,6 +688,164 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
     materials.push(sparkleMat);
 
     // ------------------------------------------------------------------
+    // 3B. INTERACTIVE CURSOR / TOUCH SPARKLE TRAIL POOL (ring buffer)
+    // ------------------------------------------------------------------
+    const trailCapacity = isSoftwareGl ? 48 : 64;
+    const trailPool = createTrailSparklePool(trailCapacity);
+    const trailGeo = new THREE.BufferGeometry();
+    const trailPositions = new Float32Array(trailCapacity * 3);
+    const trailColors = new Float32Array(trailCapacity * 3);
+    const trailSizes = new Float32Array(trailCapacity);
+    const trailAlphas = new Float32Array(trailCapacity);
+
+    for (let i = 0; i < trailCapacity; i += 1) {
+      const tint = i % 3;
+      if (tint === 0) {
+        trailColors[i * 3] = 1.0;
+        trailColors[i * 3 + 1] = 0.92;
+        trailColors[i * 3 + 2] = 0.7;
+      } else if (tint === 1) {
+        trailColors[i * 3] = 1.0;
+        trailColors[i * 3 + 1] = 0.99;
+        trailColors[i * 3 + 2] = 0.96;
+      } else {
+        trailColors[i * 3] = 0.74;
+        trailColors[i * 3 + 1] = 0.91;
+        trailColors[i * 3 + 2] = 1.0;
+      }
+      trailSizes[i] = 10;
+      trailAlphas[i] = 0;
+    }
+
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    trailGeo.setAttribute('aColor', new THREE.BufferAttribute(trailColors, 3));
+    trailGeo.setAttribute('aSize', new THREE.BufferAttribute(trailSizes, 1));
+    trailGeo.setAttribute('aAlpha', new THREE.BufferAttribute(trailAlphas, 1));
+
+    const trailMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPixelRatio: { value: renderer.getPixelRatio() },
+        uOpacity: { value: 1.0 },
+      },
+      vertexShader: `
+        attribute vec3 aColor;
+        attribute float aSize;
+        attribute float aAlpha;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vColor = aColor;
+          vAlpha = aAlpha;
+          float dist = max(-mvPosition.z, 1.2);
+          gl_PointSize = clamp(aSize * uPixelRatio * (7.2 / dist), 0.0, 44.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+          if (vAlpha <= 0.01) discard;
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float d = length(uv);
+          if (d > 0.5) discard;
+
+          float core = exp(-d * d * 28.0);
+          float ax = abs(uv.x);
+          float ay = abs(uv.y);
+          float star = (exp(-ay * 32.0) * exp(-ax * 4.8) + exp(-ax * 32.0) * exp(-ay * 4.8)) * 0.9;
+          float alpha = (core + star) * vAlpha * uOpacity;
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(vColor * 1.2, alpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const trailSparkles = new THREE.Points(trailGeo, trailMat);
+    trailSparkles.frustumCulled = false;
+    trailSparkles.renderOrder = 3;
+    globeAssembly.add(trailSparkles);
+    geometries.push(trailGeo);
+    materials.push(trailMat);
+
+    // ------------------------------------------------------------------
+    // 3C. AMBIENT OUTER BOKEH HALO DUST (soft depth around glass dome)
+    // ------------------------------------------------------------------
+    const haloCount = isSoftwareGl ? 24 : 40;
+    const haloGeo = new THREE.BufferGeometry();
+    const haloPositions = new Float32Array(haloCount * 3);
+    const haloSizes = new Float32Array(haloCount);
+    const haloPhases = new Float32Array(haloCount);
+    for (let i = 0; i < haloCount; i += 1) {
+      const a = i * 2.399963229728653;
+      const rad = 2.62 + ((i * 0.37) % 1) * 1.35;
+      const y = (((i + 0.5) / haloCount) * 2 - 1) * 2.35;
+      haloPositions[i * 3] = Math.cos(a) * rad;
+      haloPositions[i * 3 + 1] = y;
+      haloPositions[i * 3 + 2] = Math.sin(a) * rad * 0.65 - 0.6;
+      haloSizes[i] = 16 + (i % 4) * 5;
+      haloPhases[i] = i * 1.19;
+    }
+    haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPositions, 3));
+    haloGeo.setAttribute('aSize', new THREE.BufferAttribute(haloSizes, 1));
+    haloGeo.setAttribute('aPhase', new THREE.BufferAttribute(haloPhases, 1));
+
+    const haloMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: renderer.getPixelRatio() },
+        uOpacity: { value: 0.42 },
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aPhase;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vAlpha;
+
+        void main() {
+          vec3 pos = position;
+          pos.y += sin(uTime * 0.45 + aPhase) * 0.14;
+          pos.x += cos(uTime * 0.32 + aPhase * 1.3) * 0.08;
+          vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+          vAlpha = 0.25 + 0.35 * sin(uTime * 0.9 + aPhase * 2.7);
+          float dist = max(-mvPosition.z, 1.6);
+          gl_PointSize = clamp(aSize * uPixelRatio * (8.5 / dist), 3.0, 48.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uOpacity;
+        varying float vAlpha;
+
+        void main() {
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float d = length(uv);
+          if (d > 0.5) discard;
+          float glow = pow(1.0 - d * 2.0, 2.6);
+          vec3 col = mix(vec3(0.72, 0.85, 1.0), vec3(0.95, 0.84, 0.62), 0.55);
+          gl_FragColor = vec4(col, glow * vAlpha * uOpacity);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloDust = new THREE.Points(haloGeo, haloMat);
+    haloDust.renderOrder = 1;
+    globeAssembly.add(haloDust);
+    geometries.push(haloGeo);
+    materials.push(haloMat);
+
+    // ------------------------------------------------------------------
     // 4. OPTICAL CRYSTAL DOME SHELL + FRESNEL RIM + MERIDIAN ACCENT ARC
     // ------------------------------------------------------------------
     const domeGeo = new THREE.SphereGeometry(2.26, 48, 36);
@@ -784,7 +949,10 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
         globeAssembly.position.y = GLOBE_CENTER_Y;
       }
       globeAssembly.scale.setScalar(currentScale);
-      sparkleMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+      const dpr = renderer.getPixelRatio();
+      sparkleMat.uniforms.uPixelRatio.value = dpr;
+      trailMat.uniforms.uPixelRatio.value = dpr;
+      haloMat.uniforms.uPixelRatio.value = dpr;
     };
     applyResponsiveLayout(initialW, initialH);
 
@@ -798,15 +966,22 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
     }
 
     // ------------------------------------------------------------------
-    // 5. SMOOTH ORBIT CONTROLS, WHEEL ZOOM & POINTER SPARKLE FORCE FIELD
+    // 5. SMOOTH ORBIT CONTROLS, PINCH/WHEEL ZOOM, KEYBOARD & TRAIL FIELD
     // ------------------------------------------------------------------
     let orbitState: GlobeOrbitState = createInitialGlobeOrbitState();
+    const activePointers = new Map<number, { x: number; y: number }>();
     let activePointerId: number | null = null;
+    let lastPinchDist: number | null = null;
+    let hadMultiTouch = false;
     let lastPointerX = 0;
     let lastPointerY = 0;
     let lastPointerTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let lastSwirlAttr = '';
     let lastDragAttr = '';
+    let lastZoomAttr = '';
+    let lastTrailAttr = '';
+    let lastActiveTrailCount = 0;
+    let lastTrailSpawnMs = 0;
 
     // Interactive cursor/touch vortex tracking inside the crystal globe local space
     const pointerField = {
@@ -824,6 +999,12 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       lastMoveMs: 0,
     };
 
+    const getTwoPointerDistance = (): number | null => {
+      if (activePointers.size < 2) return null;
+      const pts = Array.from(activePointers.values());
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    };
+
     const updatePointerNdcFromEvent = (e: PointerEvent) => {
       const bounds = container.getBoundingClientRect();
       if (bounds.width <= 0 || bounds.height <= 0) return;
@@ -833,7 +1014,8 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       pointerField.lastMoveMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     };
 
-    const syncOrbitDomAttributes = () => {
+    const syncOrbitDomAttributes = (activeTrailCount: number = lastActiveTrailCount) => {
+      lastActiveTrailCount = activeTrailCount;
       const dragAttr = orbitState.isDragging ? 'true' : 'false';
       if (dragAttr !== lastDragAttr) {
         lastDragAttr = dragAttr;
@@ -843,6 +1025,16 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       if (roundedSwirl !== lastSwirlAttr) {
         lastSwirlAttr = roundedSwirl;
         container.setAttribute('data-swirl-energy', roundedSwirl);
+      }
+      const roundedZoom = orbitState.zoomOffset.toFixed(2);
+      if (roundedZoom !== lastZoomAttr) {
+        lastZoomAttr = roundedZoom;
+        container.setAttribute('data-zoom-offset', roundedZoom);
+      }
+      const trailAttr = String(activeTrailCount);
+      if (trailAttr !== lastTrailAttr) {
+        lastTrailAttr = trailAttr;
+        container.setAttribute('data-active-trails', trailAttr);
       }
     };
 
@@ -858,14 +1050,29 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       if (phaseRef.current !== 'globe') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-      activePointerId = e.pointerId;
-      lastPointerX = e.clientX;
-      lastPointerY = e.clientY;
-      lastPointerTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      orbitState = beginOrbitDrag(orbitState);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       updatePointerNdcFromEvent(e);
-      updateCursorStyle();
-      syncOrbitDomAttributes();
+
+      if (activePointers.size === 2) {
+        hadMultiTouch = true;
+        lastPinchDist = getTwoPointerDistance();
+        orbitState.isDragging = false;
+        activePointerId = null;
+        updateCursorStyle();
+        syncOrbitDomAttributes();
+        return;
+      }
+
+      if (activePointers.size === 1) {
+        hadMultiTouch = false;
+        activePointerId = e.pointerId;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        lastPointerTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        orbitState = beginOrbitDrag(orbitState);
+        updateCursorStyle();
+        syncOrbitDomAttributes();
+      }
 
       try {
         container.setPointerCapture(e.pointerId);
@@ -879,6 +1086,21 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       updatePointerNdcFromEvent(e);
 
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Two-finger mobile pinch-to-zoom
+      if (activePointers.size >= 2) {
+        const nextDist = getTwoPointerDistance();
+        if (lastPinchDist !== null && nextDist !== null) {
+          orbitState = applyOrbitPinchZoomDelta(orbitState, lastPinchDist, nextDist);
+          syncOrbitDomAttributes();
+        }
+        lastPinchDist = nextDist;
+        return;
+      }
+
       if (orbitState.isDragging && e.pointerId === activePointerId) {
         const dx = e.clientX - lastPointerX;
         const dy = e.clientY - lastPointerY;
@@ -889,20 +1111,55 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
 
         const bounds = container.getBoundingClientRect();
         orbitState = applyOrbitDragDelta(orbitState, dx, dy, bounds.width, bounds.height, dt);
+
+        // Immediately emit luminous stardust trail sparkles along drag strokes (works smoothly at any framerate)
+        if (Math.hypot(dx, dy) > 2.5 && now - lastTrailSpawnMs > 18) {
+          lastTrailSpawnMs = now;
+          projectPointerIntoGlobeLocal(dt, now);
+          if (pointerField.active) {
+            const jitter = ((now * 0.037) % 1) - 0.5;
+            spawnTrailSparkle(trailPool, {
+              x: pointerField.localX + jitter * 0.14,
+              y: pointerField.localY + Math.cos(now * 0.02) * 0.09,
+              z: 0.78 + jitter * 0.42,
+              vx: pointerField.vx * 0.25 + jitter * 0.75,
+              vy: pointerField.vy * 0.25 + 0.24,
+              vz: jitter * 0.35,
+              size: 20 + Math.abs(jitter) * 8,
+              life: 1.05,
+            });
+          }
+        }
         syncOrbitDomAttributes();
       } else if (e.pointerType === 'mouse') {
         // Gentle ambient sparkle stir when hovering swiftly over the crystal dome
         const speedPx = Math.hypot(e.movementX || 0, e.movementY || 0);
-        if (speedPx > 14) {
-          orbitState.swirlEnergy = Math.min(1, orbitState.swirlEnergy + 0.04);
+        if (speedPx > 12) {
+          orbitState.swirlEnergy = Math.min(1, orbitState.swirlEnergy + 0.05);
+          if (now - lastTrailSpawnMs > 36) {
+            lastTrailSpawnMs = now;
+            projectPointerIntoGlobeLocal(0.016, now);
+            if (pointerField.active) {
+              const jitter = ((now * 0.043) % 1) - 0.5;
+              spawnTrailSparkle(trailPool, {
+                x: pointerField.localX + jitter * 0.12,
+                y: pointerField.localY + Math.sin(now * 0.02) * 0.08,
+                z: 0.72 + jitter * 0.35,
+                vx: pointerField.vx * 0.22 + jitter * 0.45,
+                vy: pointerField.vy * 0.22 + 0.18,
+                vz: jitter * 0.25,
+                size: 15,
+                life: 0.78,
+              });
+            }
+          }
         }
       }
     };
 
     const finishPointerDrag = (e: PointerEvent, allowClick: boolean) => {
-      if (!orbitState.isDragging || e.pointerId !== activePointerId) return;
+      activePointers.delete(e.pointerId);
 
-      const wasClick = allowClick && isOrbitClickRelease(orbitState.dragDistancePx);
       try {
         if (container.hasPointerCapture(e.pointerId)) {
           container.releasePointerCapture(e.pointerId);
@@ -911,7 +1168,31 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
         // Safe cleanup
       }
 
+      // Transition smoothly from pinch back to idle/remaining finger without snap or accidental tap
+      if (activePointers.size >= 1) {
+        lastPinchDist = getTwoPointerDistance();
+        const remaining = activePointers.entries().next().value as
+          | [number, { x: number; y: number }]
+          | undefined;
+        if (remaining) {
+          activePointerId = remaining[0];
+          lastPointerX = remaining[1].x;
+          lastPointerY = remaining[1].y;
+          lastPointerTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        }
+        return;
+      }
+
+      lastPinchDist = null;
+      const wasClick =
+        allowClick &&
+        !hadMultiTouch &&
+        orbitState.isDragging &&
+        e.pointerId === activePointerId &&
+        isOrbitClickRelease(orbitState.dragDistancePx);
+
       activePointerId = null;
+      hadMultiTouch = false;
       orbitState = endOrbitDrag(orbitState);
       updateCursorStyle();
       syncOrbitDomAttributes();
@@ -925,7 +1206,7 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
     const handlePointerUp = (e: PointerEvent) => finishPointerDrag(e, true);
     const handlePointerCancel = (e: PointerEvent) => finishPointerDrag(e, false);
     const handlePointerLeave = () => {
-      if (!orbitState.isDragging) {
+      if (!orbitState.isDragging && activePointers.size === 0) {
         pointerField.hasNdc = false;
         pointerField.active = false;
       }
@@ -935,6 +1216,14 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       if (phaseRef.current !== 'globe') return;
       e.preventDefault();
       orbitState = applyOrbitZoomDelta(orbitState, e.deltaY);
+      syncOrbitDomAttributes();
+    };
+
+    onKeyboardOrbitRef.current = (action: OrbitKeyboardAction) => {
+      if (phaseRef.current !== 'globe') return;
+      orbitState = applyOrbitKeyboardStep(orbitState, action);
+      syncOrbitDomAttributes();
+      kickLoopRef.current?.();
     };
 
     onEnterDiveRef.current = () => {
@@ -944,6 +1233,8 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       transitionRef.current.diveStartZoom = orbitState.zoomOffset;
       orbitState.isDragging = false;
       activePointerId = null;
+      activePointers.clear();
+      lastPinchDist = null;
       updateCursorStyle();
       syncOrbitDomAttributes();
     };
@@ -1064,11 +1355,23 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       const easedGlobal = easeInOutCubic(unrollRaw);
       const tState = transitionRef.current;
 
-      // Camera dive + FOV expansion (includes smooth clamped wheel zoom in globe state)
-      const restZWithZoom = currentRestZ + (unrollRaw === 0 ? orbitState.zoomOffset : THREE.MathUtils.lerp(tState.diveStartZoom, 0, easedGlobal));
+      // Camera dive + FOV expansion + subtle orbital breathing parallax
+      const restZWithZoom =
+        currentRestZ +
+        (unrollRaw === 0
+          ? orbitState.zoomOffset
+          : THREE.MathUtils.lerp(tState.diveStartZoom, 0, easedGlobal));
       const targetZ = THREE.MathUtils.lerp(restZWithZoom, CAMERA_DIVE_Z, easedGlobal);
       const nextFov = THREE.MathUtils.lerp(CAMERA_REST_FOV, CAMERA_DIVE_FOV, easedGlobal);
-      camera.position.set(0, THREE.MathUtils.lerp(0.18, 0.08, easedGlobal), targetZ);
+      const camParallaxX =
+        unrollRaw === 0
+          ? Math.sin(orbitState.yaw * 0.65) * 0.28
+          : THREE.MathUtils.lerp(Math.sin(tState.diveStartYaw * 0.65) * 0.28, 0, easedGlobal);
+      const camParallaxY =
+        unrollRaw === 0
+          ? 0.18 + orbitState.pitch * 0.24
+          : THREE.MathUtils.lerp(0.18 + tState.diveStartPitch * 0.24, 0.08, easedGlobal);
+      camera.position.set(camParallaxX, camParallaxY, targetZ);
       camera.lookAt(0, THREE.MathUtils.lerp(-0.18, 0, easedGlobal), 0);
       if (Math.abs(camera.fov - nextFov) > 0.01) {
         camera.fov = nextFov;
@@ -1149,10 +1452,59 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       }
       sparkleAttr.needsUpdate = true;
 
+      // Spawn luminous cursor/touch sparkle trail flares inside the crystal dome
+      if (
+        unrollRaw === 0 &&
+        pointerField.active &&
+        Math.hypot(pointerField.vx, pointerField.vy) > 0.25 &&
+        nowMs - lastTrailSpawnMs > (orbitState.isDragging ? 24 : 42)
+      ) {
+        lastTrailSpawnMs = nowMs;
+        const spawnCount = orbitState.isDragging ? 2 : 1;
+        for (let s = 0; s < spawnCount; s += 1) {
+          const jitter = ((elapsedSec * 37.3 + s * 11.7) % 1) - 0.5;
+          spawnTrailSparkle(trailPool, {
+            x: pointerField.localX + jitter * 0.16,
+            y: pointerField.localY + Math.cos(elapsedSec * 17 + s) * 0.1,
+            z: 0.72 + jitter * 0.45,
+            vx: pointerField.vx * 0.28 + jitter * 0.65,
+            vy: pointerField.vy * 0.28 + 0.18,
+            vz: jitter * 0.35,
+            size: orbitState.isDragging ? 19 + (s % 2) * 5 : 14,
+            life: orbitState.isDragging ? 0.92 : 0.72,
+          });
+        }
+      }
+
+      const activeTrailCount = stepTrailSparklePool(trailPool, dt, SPARKLE_DOME_INNER_RADIUS);
+      const trailPosAttr = trailGeo.attributes.position as THREE.BufferAttribute;
+      const trailSizeAttr = trailGeo.attributes.aSize as THREE.BufferAttribute;
+      const trailAlphaAttr = trailGeo.attributes.aAlpha as THREE.BufferAttribute;
+      for (let i = 0; i < trailPool.items.length; i += 1) {
+        const item = trailPool.items[i];
+        if (!item.active) {
+          trailAlphaAttr.setX(i, 0);
+          trailSizeAttr.setX(i, 0);
+        } else {
+          const lifeRatio = 1 - item.age / item.life;
+          trailPosAttr.setXYZ(i, item.x, item.y, item.z);
+          trailSizeAttr.setX(i, item.size * (0.65 + lifeRatio * 0.55));
+          trailAlphaAttr.setX(i, lifeRatio * lifeRatio);
+        }
+      }
+      trailPosAttr.needsUpdate = true;
+      trailSizeAttr.needsUpdate = true;
+      trailAlphaAttr.needsUpdate = true;
+
+      trailMat.uniforms.uOpacity.value = Math.max(0, 1 - easedGlobal * 1.15);
+      haloMat.uniforms.uTime.value = elapsedSec;
+      haloMat.uniforms.uOpacity.value = 0.42 * shellFade;
+
       sparkleMat.uniforms.uTime.value = elapsedSec;
       sparkleMat.uniforms.uSwirlBoost.value = orbitState.swirlEnergy;
       sparkleMat.uniforms.uBurstPulse.value = orbitState.burstPulse;
       sparkleMat.uniforms.uOpacity.value = 0.94 * Math.max(0, 1 - easedGlobal * 0.85);
+      syncOrbitDomAttributes(activeTrailCount);
 
       // Sphere-to-grid unroll per tile with staggered arrival
       for (let i = 0; i < tileEntries.length; i += 1) {
@@ -1211,7 +1563,6 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       const tState = transitionRef.current;
       const isIdle = tState.mode === 'idle';
       orbitState = stepGlobeOrbit(orbitState, delta, isIdle);
-      syncOrbitDomAttributes();
 
       if (tState.mode === 'diving') {
         const raw = Math.min(1, (now - tState.startMs) / SURPRISE_DIVE_DURATION_MS);
@@ -1271,6 +1622,7 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       isLoopRunning = false;
       kickLoopRef.current = null;
       onEnterDiveRef.current = null;
+      onKeyboardOrbitRef.current = null;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(pollTimerId);
       container.removeEventListener('pointerdown', handlePointerDown);
@@ -1309,9 +1661,31 @@ export const SurpriseGlobeScene: React.FC<SurpriseGlobeSceneProps> = ({
       tabIndex={isInteractiveGlobe ? 0 : -1}
       aria-label={isInteractiveGlobe ? ariaLabel : undefined}
       onKeyDown={(e) => {
-        if (isInteractiveGlobe && (e.key === 'Enter' || e.key === ' ')) {
+        if (!isInteractiveGlobe) return;
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onGlobeClick();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('left');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('right');
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('up');
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('down');
+        } else if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('zoomIn');
+        } else if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('zoomOut');
+        } else if (e.key === '0') {
+          e.preventDefault();
+          onKeyboardOrbitRef.current?.('reset');
         }
       }}
       className={`relative w-full h-full select-none outline-none focus-visible:ring-2 focus-visible:ring-[#D8B97A]/70 ${

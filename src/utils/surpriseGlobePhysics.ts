@@ -1,9 +1,10 @@
 export const ORBIT_MAX_PITCH = 0.52;
-export const ORBIT_MIN_ZOOM_OFFSET = -1.15;
+export const ORBIT_MIN_ZOOM_OFFSET = -0.92;
 export const ORBIT_MAX_ZOOM_OFFSET = 1.45;
 export const ORBIT_CLICK_DRAG_THRESHOLD_PX = 8;
 export const ORBIT_AUTO_ROTATE_SPEED = 0.16;
 export const SPARKLE_DOME_INNER_RADIUS = 2.14;
+export const TRAIL_SPARKLE_DEFAULT_LIFETIME_SEC = 0.85;
 
 export interface GlobeOrbitState {
   yaw: number;
@@ -55,6 +56,26 @@ export interface SparkleStepOptions {
   burstPulse: number;
   domeInnerRadius?: number;
   pointer?: PointerFieldInput;
+}
+
+export type OrbitKeyboardAction = 'left' | 'right' | 'up' | 'down' | 'zoomIn' | 'zoomOut' | 'reset';
+
+export interface TrailSparkleState {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  life: number;
+  size: number;
+}
+
+export interface TrailSparklePool {
+  items: TrailSparkleState[];
+  cursor: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -180,6 +201,89 @@ export function applyOrbitZoomDelta(state: GlobeOrbitState, deltaY: number): Glo
     ...state,
     targetZoomOffset: nextTarget,
   };
+}
+
+/**
+ * Applies a two-finger pinch gesture distance change (in CSS px) to the clamped zoom target.
+ * Pinching fingers apart (nextDistance > prevDistance) zooms closer to the globe.
+ */
+export function applyOrbitPinchZoomDelta(
+  state: GlobeOrbitState,
+  prevDistancePx: number,
+  nextDistancePx: number
+): GlobeOrbitState {
+  if (!Number.isFinite(prevDistancePx) || !Number.isFinite(nextDistancePx)) return state;
+  if (prevDistancePx < 10 || nextDistancePx < 10) return state;
+
+  const deltaPx = nextDistancePx - prevDistancePx;
+  const clampedDelta = clamp(deltaPx, -120, 120);
+  const nextTarget = clamp(
+    state.targetZoomOffset - clampedDelta * 0.0085,
+    ORBIT_MIN_ZOOM_OFFSET,
+    ORBIT_MAX_ZOOM_OFFSET
+  );
+  return {
+    ...state,
+    targetZoomOffset: nextTarget,
+    swirlEnergy: clamp(state.swirlEnergy + Math.abs(clampedDelta) * 0.0022, 0, 1),
+    idleSinceReleaseSec: 0,
+  };
+}
+
+/**
+ * Applies a smooth keyboard orbit, zoom, or recenter impulse for accessible globe control.
+ */
+export function applyOrbitKeyboardStep(
+  state: GlobeOrbitState,
+  action: OrbitKeyboardAction
+): GlobeOrbitState {
+  if (action === 'reset') {
+    return {
+      ...state,
+      velYaw: 0,
+      velPitch: 0,
+      pitch: 0.06,
+      targetZoomOffset: 0,
+      swirlEnergy: clamp(Math.max(state.swirlEnergy, 0.35), 0, 1),
+      idleSinceReleaseSec: 0,
+    };
+  }
+  if (action === 'left') {
+    return {
+      ...state,
+      velYaw: clamp(state.velYaw - 1.15, -4.5, 4.5),
+      swirlEnergy: clamp(state.swirlEnergy + 0.16, 0, 1),
+      idleSinceReleaseSec: 0,
+    };
+  }
+  if (action === 'right') {
+    return {
+      ...state,
+      velYaw: clamp(state.velYaw + 1.15, -4.5, 4.5),
+      swirlEnergy: clamp(state.swirlEnergy + 0.16, 0, 1),
+      idleSinceReleaseSec: 0,
+    };
+  }
+  if (action === 'up') {
+    return {
+      ...state,
+      velPitch: clamp(state.velPitch - 0.72, -2.8, 2.8),
+      swirlEnergy: clamp(state.swirlEnergy + 0.1, 0, 1),
+      idleSinceReleaseSec: 0,
+    };
+  }
+  if (action === 'down') {
+    return {
+      ...state,
+      velPitch: clamp(state.velPitch + 0.72, -2.8, 2.8),
+      swirlEnergy: clamp(state.swirlEnergy + 0.1, 0, 1),
+      idleSinceReleaseSec: 0,
+    };
+  }
+  if (action === 'zoomIn') {
+    return applyOrbitZoomDelta(state, -140);
+  }
+  return applyOrbitZoomDelta(state, 140);
 }
 
 /**
@@ -376,4 +480,116 @@ export function stepSparkleParticle(
       particle.vz -= 1.35 * vDotN * nz;
     }
   }
+}
+
+/**
+ * Allocates a fixed-size ring buffer pool for interactive cursor/touch sparkle trails.
+ */
+export function createTrailSparklePool(capacity: number = 64): TrailSparklePool {
+  const safeCap = Math.max(1, Math.floor(capacity));
+  const items: TrailSparkleState[] = [];
+  for (let i = 0; i < safeCap; i += 1) {
+    items.push({
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      age: 0,
+      life: TRAIL_SPARKLE_DEFAULT_LIFETIME_SEC,
+      size: 10,
+    });
+  }
+  return { items, cursor: 0 };
+}
+
+/**
+ * Spawns a luminous trail sparkle at the pointer/touch position inside the crystal dome.
+ */
+export function spawnTrailSparkle(
+  pool: TrailSparklePool,
+  params: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz?: number;
+    size?: number;
+    life?: number;
+    domeInnerRadius?: number;
+  }
+): void {
+  if (pool.items.length === 0) return;
+  const slot = pool.items[pool.cursor];
+  pool.cursor = (pool.cursor + 1) % pool.items.length;
+
+  const innerRadius = params.domeInnerRadius ?? SPARKLE_DOME_INNER_RADIUS;
+  let sx = params.x;
+  let sy = params.y;
+  let sz = params.z;
+  const r = Math.hypot(sx, sy, sz);
+  if (r > innerRadius * 0.96 && r > 0.0001) {
+    const scale = (innerRadius * 0.96) / r;
+    sx *= scale;
+    sy *= scale;
+    sz *= scale;
+  }
+
+  slot.active = true;
+  slot.x = sx;
+  slot.y = sy;
+  slot.z = sz;
+  slot.vx = clamp(params.vx, -3.5, 3.5);
+  slot.vy = clamp(params.vy, -3.5, 3.5);
+  slot.vz = clamp(params.vz ?? 0, -2.5, 2.5);
+  slot.age = 0;
+  slot.life = clamp(params.life ?? TRAIL_SPARKLE_DEFAULT_LIFETIME_SEC, 0.25, 1.8);
+  slot.size = clamp(params.size ?? 12, 4, 28);
+}
+
+/**
+ * Advances all active trail sparkles with liquid drag, gentle upward float, and strict containment.
+ * Returns the count of still-active sparkles.
+ */
+export function stepTrailSparklePool(
+  pool: TrailSparklePool,
+  dt: number,
+  domeInnerRadius: number = SPARKLE_DOME_INNER_RADIUS
+): number {
+  const safeDt = sanitizeDt(dt);
+  const drag = Math.exp(-3.2 * safeDt);
+  let activeCount = 0;
+
+  for (let i = 0; i < pool.items.length; i += 1) {
+    const s = pool.items[i];
+    if (!s.active) continue;
+
+    s.age += safeDt;
+    if (s.age >= s.life) {
+      s.active = false;
+      continue;
+    }
+
+    s.vy += 0.28 * safeDt;
+    s.vx *= drag;
+    s.vy *= drag;
+    s.vz *= drag;
+    s.x += s.vx * safeDt;
+    s.y += s.vy * safeDt;
+    s.z += s.vz * safeDt;
+
+    const r = Math.hypot(s.x, s.y, s.z);
+    if (r > domeInnerRadius && r > 0.0001) {
+      const scale = domeInnerRadius / r;
+      s.x *= scale;
+      s.y *= scale;
+      s.z *= scale;
+    }
+    activeCount += 1;
+  }
+
+  return activeCount;
 }

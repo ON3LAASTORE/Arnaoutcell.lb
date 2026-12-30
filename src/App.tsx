@@ -20,6 +20,10 @@ import {
   parseStoredSnowfallPref,
 } from './utils/winterThemeHelpers';
 import { PageTransitionShell } from './components/animations/PageTransitionShell';
+import {
+  playHapticSound,
+  shouldPlayClickSoundForTarget,
+} from './utils/hapticAudioHelpers';
 
 const EmptyOverlayFallback: React.FC = () => null;
 const EmptyScrollLinesFallback: React.FC<{
@@ -135,6 +139,7 @@ const AppContent: React.FC = () => {
     currentView,
     lang,
     isDarkMode,
+    isAudioFeedbackEnabled,
     isSwitchingLanguage,
     isCartOpen,
     compareList,
@@ -163,6 +168,39 @@ const AppContent: React.FC = () => {
       setHasOpenedQrScanner(true);
     }
   }, [isQrScannerOpen]);
+
+  // Subtle Web Audio click synthesis delegated across interactive buttons & links
+  useEffect(() => {
+    if (!isAudioFeedbackEnabled || typeof document === 'undefined') return;
+
+    const handleDocumentClick = (event: MouseEvent) => {
+      const rawTarget = event.target;
+      if (!(rawTarget instanceof Element)) return;
+      const interactiveEl = rawTarget.closest('button, a[href], [role="button"], [role="tab"], [role="menuitem"]');
+      if (!interactiveEl) return;
+
+      const isDisabled =
+        interactiveEl instanceof HTMLButtonElement ? interactiveEl.disabled : false;
+
+      const shouldPlay = shouldPlayClickSoundForTarget({
+        tagName: interactiveEl.tagName,
+        role: interactiveEl.getAttribute('role'),
+        disabled: isDisabled,
+        ariaDisabled: interactiveEl.getAttribute('aria-disabled'),
+        dataSound: interactiveEl.getAttribute('data-sound'),
+        href: interactiveEl.getAttribute('href'),
+      });
+
+      if (shouldPlay) {
+        playHapticSound('click', { enabled: true });
+      }
+    };
+
+    document.addEventListener('click', handleDocumentClick, false);
+    return () => {
+      document.removeEventListener('click', handleDocumentClick, false);
+    };
+  }, [isAudioFeedbackEnabled]);
 
   // Instant scroll-to-top and record storefront traffic on page or view transition
   useEffect(() => {
@@ -211,6 +249,7 @@ const AppContent: React.FC = () => {
       <div
         dir={dirClass}
         data-layout-dir={dirClass}
+        data-audio-feedback={isAudioFeedbackEnabled ? 'on' : 'off'}
         data-direction-transitioning={isSwitchingLanguage ? 'true' : 'false'}
         className={`${dirClass} ${transitionClass}`.trim()}
       >
@@ -228,6 +267,7 @@ const AppContent: React.FC = () => {
     <div
       dir={dirClass}
       data-layout-dir={dirClass}
+      data-audio-feedback={isAudioFeedbackEnabled ? 'on' : 'off'}
       data-direction-transitioning={isSwitchingLanguage ? 'true' : 'false'}
       className={`${dirClass} ${transitionClass} flex flex-col min-h-[100dvh] w-full overflow-x-hidden bg-[#FFFFFF] dark:bg-[#0A0F1D] text-[#172033] dark:text-[#F8FAFC] selection:bg-[#007AFF] selection:text-white transition-colors duration-200`}
     >
