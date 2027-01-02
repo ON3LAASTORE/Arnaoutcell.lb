@@ -62,6 +62,16 @@ import {
   serializeHapticAudioPref,
 } from '../utils/hapticAudioHelpers';
 import {
+  ToastEnqueueInput,
+  ToastMessage,
+  buildCartToastInput,
+  buildCouponRemovedToastInput,
+  buildCouponToastInput,
+  buildWishlistToastInput,
+  dismissToast as dismissToastFromList,
+  enqueueToast,
+} from '../utils/toastHelpers';
+import {
   THEME_STORAGE_KEY,
   THEME_TRANSITION_DURATION_MS,
   ThemeTransitionSource,
@@ -247,6 +257,11 @@ interface ShopContextType {
   setAudioFeedbackEnabled: (enabled: boolean) => void;
   toggleAudioFeedback: () => void;
 
+  // Floating Toast Notifications
+  toasts: ToastMessage[];
+  pushToast: (input: ToastEnqueueInput) => void;
+  dismissToast: (id: string) => void;
+
   // Live USD to LBP Parallel Market Rate
   lbpRate: number;
   liveLbpRate: number;
@@ -328,6 +343,23 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const toggleAudioFeedback = useCallback(() => {
     setAudioFeedbackEnabled(!isAudioFeedbackEnabledRef.current);
   }, [setAudioFeedbackEnabled]);
+
+  // Floating Toast Notifications state (wishlist, cart, coupon feedback)
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastSeqRef = useRef<number>(0);
+
+  const pushToast = useCallback((input: ToastEnqueueInput) => {
+    toastSeqRef.current += 1;
+    const id = `toast-${toastSeqRef.current}-${Date.now()}`;
+    setToasts((prev) => enqueueToast(prev, input, Date.now(), id));
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => dismissToastFromList(prev, id));
+  }, []);
+
+  const langRef = useRef<Language>(lang);
+  langRef.current = lang;
 
   // Synchronize document.documentElement 'dark' class on mount / state updates
   useEffect(() => {
@@ -1087,6 +1119,20 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     });
     setCartActivitySeq((seq) => seq + 1);
     playHapticSound('cartAdd', { enabled: isAudioFeedbackEnabledRef.current });
+    const activeLang = langRef.current;
+    const productTitle = activeLang === 'ar' ? product.nameAr || product.name : product.name;
+    const thumb = colorImage || variant?.image || product.images?.[0];
+    pushToast(
+      buildCartToastInput('added', activeLang, {
+        productTitle,
+        thumbnailUrl: thumb,
+        quantity: boundedInitialQty,
+        variantLabel: variant?.name,
+        color,
+        dedupeKey: `cart-item:${product.id}:${variant?.id || ''}:${color || ''}`,
+        showViewCartAction: !openDrawer,
+      })
+    );
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -1166,6 +1212,17 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     setCartActivitySeq((seq) => seq + 1);
     playHapticSound('cartAdd', { enabled: isAudioFeedbackEnabledRef.current });
+    const activeLang = langRef.current;
+    const baseTitle = activeLang === 'ar' ? baseProduct.nameAr || baseProduct.name : baseProduct.name;
+    pushToast(
+      buildCartToastInput('bundleAdded', activeLang, {
+        productTitle: baseTitle,
+        thumbnailUrl: baseProduct.images?.[0],
+        accessoryCount: accessories.length,
+        dedupeKey: `cart-bundle:${baseProduct.id}`,
+        showViewCartAction: !openDrawer,
+      })
+    );
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -1177,6 +1234,13 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     variantId?: string,
     bundleId?: string
   ) => {
+    const existingItem = cart.find(
+      (item) =>
+        item.product.id === productId &&
+        item.selectedColor === color &&
+        item.selectedVariant?.id === variantId &&
+        item.bundleId === bundleId
+    );
     setCart((prev) =>
       prev.filter(
         (item) =>
@@ -1189,6 +1253,23 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       )
     );
     setCartActivitySeq((seq) => seq + 1);
+    if (existingItem) {
+      const activeLang = langRef.current;
+      const productTitle =
+        activeLang === 'ar'
+          ? existingItem.product.nameAr || existingItem.product.name
+          : existingItem.product.name;
+      pushToast(
+        buildCartToastInput('removed', activeLang, {
+          productTitle,
+          thumbnailUrl:
+            existingItem.selectedColorImage ||
+            existingItem.selectedVariant?.image ||
+            existingItem.product.images?.[0],
+          dedupeKey: `cart-item:${productId}:${variantId || ''}:${color || ''}:${bundleId || ''}`,
+        })
+      );
+    }
   };
 
   const updateCartQuantity = (
@@ -1198,6 +1279,21 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     variantId?: string,
     bundleId?: string
   ) => {
+    const existingTarget = cart.find(
+      (item) =>
+        item.product.id === productId &&
+        item.selectedColor === color &&
+        item.selectedVariant?.id === variantId &&
+        item.bundleId === bundleId
+    );
+    if (!existingTarget) return;
+
+    const maxStock = existingTarget.selectedVariant
+      ? existingTarget.selectedVariant.stock
+      : existingTarget.product.stock;
+    const clampedQty = sanitizeCartQuantity(quantity, maxStock);
+    const didChange = clampedQty !== existingTarget.quantity;
+
     setCart((prev) => {
       const target = prev.find(
         (item) =>
@@ -1207,8 +1303,6 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           item.bundleId === bundleId
       );
       if (!target) return prev;
-      const maxStock = target.selectedVariant ? target.selectedVariant.stock : target.product.stock;
-      const clampedQty = sanitizeCartQuantity(quantity, maxStock);
       if (clampedQty <= 0) {
         return prev.filter(
           (item) =>
@@ -1233,12 +1327,48 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
     });
     setCartActivitySeq((seq) => seq + 1);
+
+    if (didChange) {
+      const activeLang = langRef.current;
+      const productTitle =
+        activeLang === 'ar'
+          ? existingTarget.product.nameAr || existingTarget.product.name
+          : existingTarget.product.name;
+      const thumb =
+        existingTarget.selectedColorImage ||
+        existingTarget.selectedVariant?.image ||
+        existingTarget.product.images?.[0];
+      const dedupeKey = `cart-item:${productId}:${variantId || ''}:${color || ''}:${bundleId || ''}`;
+      if (clampedQty <= 0) {
+        pushToast(
+          buildCartToastInput('removed', activeLang, {
+            productTitle,
+            thumbnailUrl: thumb,
+            dedupeKey,
+          })
+        );
+      } else {
+        pushToast(
+          buildCartToastInput('quantityUpdated', activeLang, {
+            productTitle,
+            thumbnailUrl: thumb,
+            quantity: clampedQty,
+            dedupeKey,
+            showViewCartAction: false,
+          })
+        );
+      }
+    }
   };
 
   const clearCart = () => {
+    const hadItems = cart.length > 0;
     setCart([]);
     setPromoCode('');
     setCartActivitySeq((seq) => seq + 1);
+    if (hadItems) {
+      pushToast(buildCartToastInput('cleared', langRef.current));
+    }
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -1256,22 +1386,47 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const result = validateAndCalculatePromoDiscount(code, cartSubtotal, deliveryFee);
     if (result.isValid) {
       setPromoCode(result.normalizedCode);
+      pushToast(buildCouponToastInput(result, langRef.current));
     }
     return result;
   };
 
   const clearPromoCode = () => {
+    const prevCode = promoCode;
     setPromoCode('');
+    if (prevCode) {
+      pushToast(buildCouponRemovedToastInput(prevCode, langRef.current));
+    }
   };
 
   const toggleWishlist = (productId: string) => {
+    const wasInWishlist = wishlist.includes(productId);
     setWishlist((prev) => toggleWishlistProductId(prev, productId));
+    const product = products.find((p) => p.id === productId);
+    const activeLang = langRef.current;
+    const productTitle = product
+      ? activeLang === 'ar'
+        ? product.nameAr || product.name
+        : product.name
+      : undefined;
+    pushToast(
+      buildWishlistToastInput(wasInWishlist ? 'removed' : 'added', activeLang, {
+        productId,
+        productTitle,
+        thumbnailUrl: product?.images?.[0],
+      })
+    );
   };
 
   const importWishlistIds = (productIds: readonly string[]): number => {
     const merged = mergeImportedWishlistIds(wishlist, productIds);
     if (merged.addedCount > 0) {
       setWishlist(merged.nextIds);
+      pushToast(
+        buildWishlistToastInput('imported', langRef.current, {
+          addedCount: merged.addedCount,
+        })
+      );
     }
     return merged.addedCount;
   };
@@ -1587,6 +1742,9 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isAudioFeedbackEnabled,
         setAudioFeedbackEnabled,
         toggleAudioFeedback,
+        toasts,
+        pushToast,
+        dismissToast,
         lbpRate,
         liveLbpRate,
         lbpRateSource,

@@ -24,6 +24,7 @@ import {
   playHapticSound,
   shouldPlayClickSoundForTarget,
 } from './utils/hapticAudioHelpers';
+import { ToastContainer } from './components/ToastContainer';
 
 const EmptyOverlayFallback: React.FC = () => null;
 const EmptyScrollLinesFallback: React.FC<{
@@ -406,6 +407,7 @@ const AppContent: React.FC = () => {
           )}
         </React.Suspense>
       </ChunkErrorBoundary>
+      <ToastContainer />
     </div>
   );
 };
