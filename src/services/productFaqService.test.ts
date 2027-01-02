@@ -127,6 +127,28 @@ describe('productFaqService', () => {
     assert.equal(cooldownRes.source, 'local');
   });
 
+  it('falls back cleanly on unavailable errors without marking quota cooldown', async () => {
+    const storage = createMemoryStorage();
+    let quotaMarked = false;
+
+    const res = await fetchPublishedProductFaqs(undefined, {
+      storage,
+      isQuotaLimited: () => false,
+      onQuotaExceeded: () => {
+        quotaMarked = true;
+      },
+      fetchCloudDocs: async () => {
+        const err = new Error('Firestore is currently unavailable.') as Error & { code?: string };
+        err.code = 'unavailable';
+        throw err;
+      },
+    });
+
+    assert.equal(quotaMarked, false);
+    assert.equal(res.source, 'local');
+    assert.equal(res.fromCache, true);
+  });
+
   it('surfaces permission-denied errors through onPermissionError hook', async () => {
     const storage = createMemoryStorage();
     let reportedPath = '';

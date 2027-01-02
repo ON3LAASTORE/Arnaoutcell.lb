@@ -227,6 +227,8 @@ interface ShopContextType {
   setQuickSpecsProduct: (product: Product | null) => void;
   spinPreviewProduct: Product | null;
   setSpinPreviewProduct: (product: Product | null) => void;
+  arPreviewProduct: Product | null;
+  setArPreviewProduct: (product: Product | null) => void;
   recentlyViewedProducts: Product[];
   recordProductView: (productId: string) => void;
   removeFromRecentlyViewed: (productId: string) => void;
@@ -491,6 +493,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setQuickViewProductState(null);
     setQuickSpecsProductState(null);
     setSpinPreviewProductState(null);
+    setArPreviewProductState(null);
     setIsCartOpen(false);
     setIsCompareModalOpen(false);
     setIsQrScannerOpen(false);
@@ -555,6 +558,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [quickViewProduct, setQuickViewProductState] = useState<Product | null>(null);
   const [quickSpecsProduct, setQuickSpecsProductState] = useState<Product | null>(null);
   const [spinPreviewProduct, setSpinPreviewProductState] = useState<Product | null>(null);
+  const [arPreviewProduct, setArPreviewProductState] = useState<Product | null>(null);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -990,6 +994,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (product) {
       setQuickSpecsProductState(null);
       setSpinPreviewProductState(null);
+      setArPreviewProductState(null);
     }
     if (product?.id) {
       recordProductView(product.id);
@@ -1001,6 +1006,7 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (product) {
       setQuickViewProductState(null);
       setSpinPreviewProductState(null);
+      setArPreviewProductState(null);
     }
     if (product?.id) {
       recordProductView(product.id);
@@ -1012,11 +1018,24 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (product) {
       setQuickViewProductState(null);
       setQuickSpecsProductState(null);
+      setArPreviewProductState(null);
     }
     if (product?.id) {
       recordProductView(product.id);
     }
     setSpinPreviewProductState(product);
+  };
+
+  const setArPreviewProduct = (product: Product | null) => {
+    if (product) {
+      setQuickViewProductState(null);
+      setQuickSpecsProductState(null);
+      setSpinPreviewProductState(null);
+    }
+    if (product?.id) {
+      recordProductView(product.id);
+    }
+    setArPreviewProductState(product);
   };
 
   const recentlyViewedProducts = resolveRecentlyViewedProducts(recentlyViewedIds, products);
@@ -1727,6 +1746,8 @@ export const ShopProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setQuickSpecsProduct,
         spinPreviewProduct,
         setSpinPreviewProduct,
+        arPreviewProduct,
+        setArPreviewProduct,
         recentlyViewedProducts,
         recordProductView,
         removeFromRecentlyViewed,

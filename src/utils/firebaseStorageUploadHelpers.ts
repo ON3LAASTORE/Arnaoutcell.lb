@@ -356,6 +356,193 @@ export function buildFirestoreProductImagePatch(
   };
 }
 
+export interface FirebaseStorageErrorDetails {
+  code: string;
+  message: string;
+  serverResponse: string | null;
+  serverMessage: string | null;
+  customData: Record<string, unknown> | null;
+  httpStatus: number | null;
+  isCorsLike: boolean;
+  isAuthLike: boolean;
+  isBucketMissing: boolean;
+}
+
+/**
+ * Detects whether the app is currently running inside an AI Studio / preview iframe host
+ * where Firebase Storage CORS or origin rules may differ from the production domain.
+ */
+export function isPreviewOriginHost(hostname?: string): boolean {
+  const host = (hostname || '').trim().toLowerCase();
+  if (!host) return false;
+  return (
+    host === 'dio.google.com' ||
+    host.endsWith('.dio.google.com') ||
+    host.startsWith('ais-dev-') ||
+    host.startsWith('ais-pre-') ||
+    host.endsWith('.run.app')
+  );
+}
+
+function extractHttpStatusFromServerResponse(
+  serverResponse: string | null,
+  rawMessage: string
+): number | null {
+  if (serverResponse) {
+    try {
+      const parsed = JSON.parse(serverResponse) as { error?: { code?: unknown } };
+      const code = Number(parsed?.error?.code);
+      if (Number.isInteger(code) && code >= 100 && code <= 599) {
+        return code;
+      }
+    } catch {
+      // Non-JSON serverResponse; fall back to regex check below
+    }
+    const match = serverResponse.match(/\b(400|401|403|404|409|412|429|500|502|503)\b/);
+    if (match) return Number(match[1]);
+  }
+  const msgMatch = rawMessage.match(/\b(?:HTTP|status|code)\s*[:=]?\s*(400|401|403|404|409|412|429|500|502|503)\b/i);
+  if (msgMatch) return Number(msgMatch[1]);
+  return null;
+}
+
+function extractServerMessageFromResponse(serverResponse: string | null): string | null {
+  if (!serverResponse) return null;
+  const trimmed = serverResponse.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: { message?: unknown } };
+    if (typeof parsed?.error?.message === 'string' && parsed.error.message.trim()) {
+      return parsed.error.message.trim();
+    }
+  } catch {
+    // Plain text serverResponse
+  }
+  return trimmed.slice(0, 240);
+}
+
+/**
+ * Extracts structured diagnostic fields (`code`, `message`, `serverResponse`, `customData`, `httpStatus`)
+ * from Firebase Storage SDK errors so callers can log and surface real server causes instead of generic
+ * `(storage/unknown)` messages.
+ */
+export function extractFirebaseStorageErrorDetails(error: unknown): FirebaseStorageErrorDetails {
+  const errObj = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+  const code = errObj && typeof errObj.code === 'string' ? errObj.code.trim() : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+      ? error
+      : errObj && typeof errObj.message === 'string'
+      ? errObj.message
+      : '';
+
+  const customData =
+    errObj && errObj.customData && typeof errObj.customData === 'object'
+      ? (errObj.customData as Record<string, unknown>)
+      : null;
+
+  const rawServerResponse =
+    errObj && typeof errObj.serverResponse === 'string'
+      ? errObj.serverResponse.trim()
+      : customData && typeof customData.serverResponse === 'string'
+      ? customData.serverResponse.trim()
+      : '';
+  const serverResponse = rawServerResponse || null;
+  const serverMessage = extractServerMessageFromResponse(serverResponse);
+  const httpStatus = extractHttpStatusFromServerResponse(serverResponse, message);
+
+  const combinedLower = `${code} ${message} ${serverResponse || ''}`.toLowerCase();
+  const isBucketMissing =
+    code === 'storage/bucket-not-found' ||
+    code === 'storage/no-default-bucket' ||
+    httpStatus === 404 ||
+    combinedLower.includes('bucket does not exist') ||
+    combinedLower.includes('not found');
+  const isAuthLike =
+    code === 'storage/unauthorized' ||
+    code === 'storage/unauthenticated' ||
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    combinedLower.includes('permission denied');
+  const isCorsLike =
+    combinedLower.includes('cors') ||
+    combinedLower.includes('cross-origin') ||
+    combinedLower.includes('failed to fetch') ||
+    combinedLower.includes('networkerror');
+
+  return {
+    code,
+    message,
+    serverResponse,
+    serverMessage,
+    customData,
+    httpStatus,
+    isCorsLike,
+    isAuthLike,
+    isBucketMissing,
+  };
+}
+
+/**
+ * Formats a clear, actionable message for the Admin "Recent Firebase Storage" / "Sync Folder" panel,
+ * naming the exact Firebase Console setting to check (Storage activation, Storage Rules, CORS, or Auth)
+ * rather than showing a generic `(storage/unknown)` payload.
+ */
+export function formatFirebaseStorageSyncErrorMessage(
+  error: unknown,
+  context?: {
+    bucketName?: string;
+    folderPath?: string;
+    hostname?: string;
+  }
+): string {
+  const details = extractFirebaseStorageErrorDetails(error);
+  const bucketLabel = context?.bucketName ? ` (${context.bucketName})` : '';
+  const folderLabel = context?.folderPath ? ` for "${context.folderPath}"` : '';
+  const onPreviewHost = isPreviewOriginHost(context?.hostname);
+  const serverHint = details.serverMessage
+    ? ` Server response: "${details.serverMessage}"${details.httpStatus ? ` (HTTP ${details.httpStatus})` : ''}.`
+    : details.httpStatus
+    ? ` Server returned HTTP ${details.httpStatus}.`
+    : '';
+
+  if (details.code === 'storage/unauthenticated' || details.httpStatus === 401) {
+    return `Sign in with a verified admin Google account before syncing Firebase Storage${folderLabel}. Verify Authentication & Storage Rules in Firebase Console.${serverHint}`;
+  }
+
+  if (details.code === 'storage/unauthorized' || details.httpStatus === 403) {
+    return `Firebase Storage Rules denied list access${folderLabel}${bucketLabel}. In Firebase Console > Storage > Rules, verify your signed-in admin email is verified and allowlisted for "allow list".${serverHint}`;
+  }
+
+  if (details.isCorsLike) {
+    return onPreviewHost
+      ? `Firebase Storage blocked this request due to CORS or network policy from the AI Studio preview origin (${context?.hostname}). Update Storage CORS in Google Cloud / Firebase Console to allow this origin (and dio.google.com).${serverHint}`
+      : `Firebase Storage CORS or network policy blocked folder sync${bucketLabel}. Check Storage CORS settings in Google Cloud / Firebase Console.${serverHint}`;
+  }
+
+  if (details.isBucketMissing) {
+    return `Firebase Storage bucket${bucketLabel} was not found or is not yet activated in Firebase Console (HTTP 404). Open Firebase Console > Build > Storage > Get Started to enable the bucket, then publish Storage Rules.${serverHint}`;
+  }
+
+  if (details.code === 'storage/unknown') {
+    return onPreviewHost
+      ? `Firebase Storage could not sync${folderLabel}${bucketLabel} (storage/unknown). Open Firebase Console to verify: (1) Storage is activated (Get Started), (2) Storage Rules allow admin list, and (3) Storage CORS allows the preview origin (${context?.hostname}).${serverHint}`
+      : `Firebase Storage could not sync${folderLabel}${bucketLabel} (storage/unknown). Open Firebase Console to verify Storage is activated, Storage Rules allow admin list, and Storage CORS allows this domain.${serverHint}`;
+  }
+
+  if (details.code === 'storage/invalid-argument') {
+    return `Invalid Firebase Storage folder path${folderLabel}. Make sure the product has a valid saved ID before syncing.${serverHint}`;
+  }
+
+  if (details.code === 'storage/retry-limit-exceeded') {
+    return `Firebase Storage sync timed out due to a slow or unstable network connection. Please retry.${serverHint}`;
+  }
+
+  return `${details.message || 'Unable to sync Firebase Storage folder.'}${serverHint}`;
+}
+
 /**
  * Maps Firebase Storage error codes into clear, actionable admin guidance.
  */
@@ -363,22 +550,21 @@ export function formatFirebaseStorageErrorMessage(
   error: unknown,
   bucketName?: string
 ): string {
-  const code =
-    error && typeof error === 'object' && 'code' in error
-      ? String((error as { code?: unknown }).code || '')
+  const details = extractFirebaseStorageErrorDetails(error);
+  const { code, message: rawMessage } = details;
+  const effectiveRaw = rawMessage || 'Firebase Storage upload failed.';
+  const serverNote =
+    details.serverMessage && !effectiveRaw.includes(details.serverMessage)
+      ? ` (Server: ${details.serverMessage}${details.httpStatus ? ` · HTTP ${details.httpStatus}` : ''})`
+      : details.httpStatus
+      ? ` (HTTP ${details.httpStatus})`
       : '';
-  const rawMessage =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-      ? error
-      : 'Firebase Storage upload failed.';
 
   switch (code) {
     case 'storage/unauthorized':
-      return 'Permission denied by Firebase Storage rules. Sign in with an authorized Google admin account or enable admin write rules in Firebase Storage.';
+      return `Permission denied by Firebase Storage rules. Sign in with an authorized Google admin account or enable admin write rules in Firebase Storage.${serverNote}`;
     case 'storage/unauthenticated':
-      return 'Firebase authentication is required to upload directly to Firebase Storage. Sign in with Google in the Admin Portal or use server fallback.';
+      return `Firebase authentication is required to upload directly to Firebase Storage. Sign in with Google in the Admin Portal or use server fallback.${serverNote}`;
     case 'storage/canceled':
       return 'Upload was canceled before completion.';
     case 'storage/retry-limit-exceeded':
@@ -388,23 +574,23 @@ export function formatFirebaseStorageErrorMessage(
     case 'storage/no-default-bucket':
     case 'storage/invalid-argument':
       return bucketName
-        ? `Firebase Storage bucket (${bucketName}) is not reachable or misconfigured.`
-        : 'Firebase Storage bucket is not configured in this project.';
+        ? `Firebase Storage bucket (${bucketName}) is not reachable or misconfigured.${serverNote}`
+        : `Firebase Storage bucket is not configured in this project.${serverNote}`;
     case 'storage/bucket-not-found':
     case 'storage/unknown':
       return bucketName
-        ? `Firebase Storage bucket (${bucketName}) is unreachable or not yet enabled in Firebase Console. Verify Storage is initialized and rules allow writes, or upload via the store server fallback.`
-        : 'Firebase Storage is unreachable or not yet enabled in Firebase Console. Enable Storage or upload via the store server fallback.';
+        ? `Firebase Storage bucket (${bucketName}) is unreachable or not yet enabled in Firebase Console. Verify Storage is initialized and rules allow writes, or upload via the store server fallback.${serverNote}`
+        : `Firebase Storage is unreachable or not yet enabled in Firebase Console. Enable Storage or upload via the store server fallback.${serverNote}`;
     default:
-      if (rawMessage.toLowerCase().includes('cors')) {
-        return 'Firebase Storage CORS policy blocked browser upload. Configure Storage CORS or use the store server fallback.';
+      if (details.isCorsLike) {
+        return `Firebase Storage CORS policy blocked browser upload. Configure Storage CORS or use the store server fallback.${serverNote}`;
       }
-      if (rawMessage.includes('404')) {
+      if (details.httpStatus === 404 || effectiveRaw.includes('404')) {
         return bucketName
-          ? `Firebase Storage bucket (${bucketName}) was not found (404). Enable Storage in Firebase Console or use the store server fallback.`
-          : 'Firebase Storage bucket was not found (404). Enable Storage in Firebase Console or use the store server fallback.';
+          ? `Firebase Storage bucket (${bucketName}) was not found (404). Enable Storage in Firebase Console or use the store server fallback.${serverNote}`
+          : `Firebase Storage bucket was not found (404). Enable Storage in Firebase Console or use the store server fallback.${serverNote}`;
       }
-      return rawMessage || 'Failed to upload image to Firebase Storage.';
+      return effectiveRaw;
   }
 }
 
@@ -414,16 +600,8 @@ export function formatFirebaseStorageErrorMessage(
  * to the store server media endpoint.
  */
 export function shouldFallbackToStoreServerUpload(error: unknown): boolean {
-  const code =
-    error && typeof error === 'object' && 'code' in error
-      ? String((error as { code?: unknown }).code || '')
-      : '';
-  const rawMessage =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-      ? error
-      : '';
+  const details = extractFirebaseStorageErrorDetails(error);
+  const { code, message: rawMessage } = details;
   const lowerMsg = rawMessage.toLowerCase();
 
   if (code === 'storage/canceled' || code === 'storage/invalid-file') {
@@ -441,9 +619,12 @@ export function shouldFallbackToStoreServerUpload(error: unknown): boolean {
   }
 
   return (
+    details.isBucketMissing ||
+    details.isCorsLike ||
     lowerMsg.includes('404') ||
     lowerMsg.includes('cors') ||
     lowerMsg.includes('bucket') ||
     lowerMsg.includes('not yet enabled')
   );
 }
+

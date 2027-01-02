@@ -689,6 +689,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       e.preventDefault();
       setSelectedIndex(getNextAutocompleteIndex(selectedIndex, totalInteractiveItems, 'End'));
     } else if (e.key === 'Escape') {
+      // Prevent Chromium from natively clearing <input type="search"> on Escape,
+      // which fires onChange and immediately re-opens the dropdown and backdrop.
+      e.preventDefault();
       setIsOpen(false);
       setSelectedIndex(-1);
       inputRef.current?.blur();

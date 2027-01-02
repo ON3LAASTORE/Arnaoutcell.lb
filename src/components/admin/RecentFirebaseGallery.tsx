@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
@@ -29,6 +30,7 @@ export interface RecentFirebaseGalleryProps {
   defaultOpen?: boolean;
   isSyncing?: boolean;
   syncError?: string | null;
+  syncErrorDetails?: string | null;
   onSyncProductFolder?: () => void;
   onAttachImage?: (item: RecentFirebaseImageItem, options?: { setAsPrimary?: boolean }) => void;
   onCopyUrl?: (url: string) => void;
@@ -42,6 +44,7 @@ export const RecentFirebaseGallery: React.FC<RecentFirebaseGalleryProps> = ({
   defaultOpen = true,
   isSyncing = false,
   syncError = null,
+  syncErrorDetails = null,
   onSyncProductFolder,
   onAttachImage,
   onCopyUrl,
@@ -52,6 +55,7 @@ export const RecentFirebaseGallery: React.FC<RecentFirebaseGalleryProps> = ({
   const [previewItem, setPreviewItem] = useState<RecentFirebaseImageItem | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+  const [showErrorDetails, setShowErrorDetails] = useState(false);
 
   const filteredItems = useMemo(
     () => filterRecentFirebaseImages(items, searchQuery),
@@ -152,9 +156,71 @@ export const RecentFirebaseGallery: React.FC<RecentFirebaseGalleryProps> = ({
           {syncError && (
             <div
               role="alert"
-              className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800"
+              data-testid="recent-firebase-sync-error"
+              className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900 space-y-1.5"
             >
-              {syncError}
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-bold text-amber-950">
+                    {isAr
+                      ? 'تعذرت مزامنة مجلد Firebase Storage'
+                      : 'Firebase Storage sync failed'}
+                  </p>
+                  <p className="leading-relaxed break-words">{syncError}</p>
+                  {items.length > 0 && (
+                    <p className="text-[10.5px] text-amber-800/90">
+                      {isAr
+                        ? 'تم الاحتفاظ بجميع الصور المحمّلة سابقاً دون حذف أو تغيير.'
+                        : 'Previously loaded images remain preserved below.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {(syncErrorDetails || (onSyncProductFolder && activeProductId)) && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {onSyncProductFolder && activeProductId && (
+                    <button
+                      type="button"
+                      onClick={onSyncProductFolder}
+                      disabled={isSyncing}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-[10.5px] font-semibold text-amber-900 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                      <span>{isAr ? 'إعادة المحاولة' : 'Retry Sync'}</span>
+                    </button>
+                  )}
+                  {syncErrorDetails && (
+                    <button
+                      type="button"
+                      data-testid="recent-firebase-error-details-toggle"
+                      onClick={() => setShowErrorDetails((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100/70 hover:bg-amber-100 border border-amber-300/80 text-[10.5px] font-semibold text-amber-900 transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {showErrorDetails
+                          ? isAr
+                            ? 'إخفاء التفاصيل التقنية'
+                            : 'Hide Technical Details'
+                          : isAr
+                          ? 'عرض التفاصيل التقنية'
+                          : 'Technical Details'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showErrorDetails && syncErrorDetails && (
+                <pre
+                  dir="ltr"
+                  data-testid="recent-firebase-error-details"
+                  className="mt-1 p-2 rounded-lg bg-white/90 border border-amber-200 text-[10px] leading-snug text-slate-700 font-mono whitespace-pre-wrap break-all max-h-40 overflow-y-auto"
+                >
+                  {syncErrorDetails}
+                </pre>
+              )}
             </div>
           )}
 
@@ -195,18 +261,20 @@ export const RecentFirebaseGallery: React.FC<RecentFirebaseGalleryProps> = ({
           )}
 
           {items.length === 0 ? (
-            <div className="py-5 px-3 text-center space-y-1">
-              <p className="text-xs font-semibold text-[#475569]">
-                {isAr
-                  ? 'لا توجد صور مرفوعة إلى Firebase Storage بعد.'
-                  : 'No Firebase Storage images uploaded yet.'}
-              </p>
-              <p className="text-[11px] text-[#94A3B8]">
-                {isAr
-                  ? 'ستظهر الصور التي ترفعها هنا مباشرة للمعاينة السريعة وإعادة الإرفاق.'
-                  : 'Photos you upload will appear here instantly for quick preview and reuse.'}
-              </p>
-            </div>
+            syncError ? null : (
+              <div className="py-5 px-3 text-center space-y-1">
+                <p className="text-xs font-semibold text-[#475569]">
+                  {isAr
+                    ? 'لا توجد صور مرفوعة إلى Firebase Storage بعد.'
+                    : 'No Firebase Storage images uploaded yet.'}
+                </p>
+                <p className="text-[11px] text-[#94A3B8]">
+                  {isAr
+                    ? 'ستظهر الصور التي ترفعها هنا مباشرة للمعاينة السريعة وإعادة الإرفاق.'
+                    : 'Photos you upload will appear here instantly for quick preview and reuse.'}
+                </p>
+              </div>
+            )
           ) : filteredItems.length === 0 ? (
             <p className="py-4 text-center text-xs text-[#64748B]">
               {isAr

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveAndValidateFirebaseConfig } from './firebaseConfigHelpers';
+import {
+  normalizeStorageBucket,
+  resolveAndValidateFirebaseConfig,
+} from './firebaseConfigHelpers';
 
 const validBase = {
   apiKey: 'AIzaSyTestValidKeyValue123456',
@@ -37,3 +40,19 @@ test('resolveAndValidateFirebaseConfig throws descriptive error when required fi
       err.message.includes('appId')
   );
 });
+
+test('normalizeStorageBucket trims whitespace, strips gs:// scheme, and removes trailing slashes', () => {
+  assert.equal(
+    normalizeStorageBucket('  gs://gen-lang-client-0031383285.firebasestorage.app///  '),
+    'gen-lang-client-0031383285.firebasestorage.app'
+  );
+  assert.equal(normalizeStorageBucket('demo-app.appspot.com/'), 'demo-app.appspot.com');
+  assert.equal(normalizeStorageBucket('   '), '');
+  assert.equal(normalizeStorageBucket(undefined), '');
+
+  const resolved = resolveAndValidateFirebaseConfig(validBase, {
+    VITE_FIREBASE_STORAGE_BUCKET: ' gs://custom-bucket.firebasestorage.app/ ',
+  });
+  assert.equal(resolved.storageBucket, 'custom-bucket.firebasestorage.app');
+});
+

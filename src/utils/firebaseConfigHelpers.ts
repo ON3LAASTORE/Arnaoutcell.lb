@@ -42,6 +42,19 @@ function pickNonEmpty(overrideVal: string | undefined, baseVal: string | undefin
 }
 
 /**
+ * Normalizes a Firebase Storage bucket identifier by trimming whitespace,
+ * removing any leading `gs://` scheme, and stripping trailing slashes.
+ */
+export function normalizeStorageBucket(rawBucket: string | undefined): string {
+  if (typeof rawBucket !== 'string') return '';
+  return rawBucket
+    .trim()
+    .replace(/^gs:\/\//i, '')
+    .replace(/\/+$/, '')
+    .trim();
+}
+
+/**
  * Merges optional VITE_FIREBASE_* overrides on top of the committed applet config
  * and fails loudly if any required Firebase client setting is missing or looks like a placeholder.
  */
@@ -49,11 +62,17 @@ export function resolveAndValidateFirebaseConfig(
   baseConfig: Partial<FirebaseClientConfig>,
   envOverrides: Record<string, string | undefined> = {}
 ): FirebaseClientConfig {
+  const rawStorageBucket = pickNonEmpty(
+    envOverrides.VITE_FIREBASE_STORAGE_BUCKET,
+    baseConfig.storageBucket
+  );
+  const normalizedStorageBucket = normalizeStorageBucket(rawStorageBucket) || undefined;
+
   const merged: Partial<FirebaseClientConfig> = {
     apiKey: pickNonEmpty(envOverrides.VITE_FIREBASE_API_KEY, baseConfig.apiKey),
     authDomain: pickNonEmpty(envOverrides.VITE_FIREBASE_AUTH_DOMAIN, baseConfig.authDomain),
     projectId: pickNonEmpty(envOverrides.VITE_FIREBASE_PROJECT_ID, baseConfig.projectId),
-    storageBucket: pickNonEmpty(envOverrides.VITE_FIREBASE_STORAGE_BUCKET, baseConfig.storageBucket),
+    storageBucket: normalizedStorageBucket,
     messagingSenderId: pickNonEmpty(envOverrides.VITE_FIREBASE_MESSAGING_SENDER_ID, baseConfig.messagingSenderId),
     appId: pickNonEmpty(envOverrides.VITE_FIREBASE_APP_ID, baseConfig.appId),
     measurementId: pickNonEmpty(envOverrides.VITE_FIREBASE_MEASUREMENT_ID, baseConfig.measurementId),
@@ -81,3 +100,4 @@ export function resolveAndValidateFirebaseConfig(
 
   return merged as FirebaseClientConfig;
 }
+

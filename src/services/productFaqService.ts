@@ -195,9 +195,14 @@ function writeLocalFaqCache(
 
 async function defaultFetchCloudFaqDocs(): Promise<ProductFaqRecord[]> {
   const availability = await probeFirestoreAvailability();
-  if (!availability.available || isFirestoreInQuotaCooldown()) {
+  if (availability.quotaExceeded || isFirestoreInQuotaCooldown()) {
     const err = new Error('Firestore daily read quota reached.') as Error & { code?: string };
     err.code = 'resource-exhausted';
+    throw err;
+  }
+  if (!availability.available) {
+    const err = new Error('Firestore is currently unavailable.') as Error & { code?: string };
+    err.code = 'unavailable';
     throw err;
   }
   const colRef = collection(db, PRODUCT_FAQS_COLLECTION);
@@ -296,6 +301,13 @@ export async function fetchPublishedProductFaqs(
       }
       if (category === 'permission') {
         onPermissionError(error, PRODUCT_FAQS_COLLECTION);
+        return {
+          faqs: cached?.envelope.data ?? [],
+          source: cached ? 'cache' : 'local',
+          fromCache: true,
+        };
+      }
+      if (category === 'network') {
         return {
           faqs: cached?.envelope.data ?? [],
           source: cached ? 'cache' : 'local',

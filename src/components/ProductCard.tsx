@@ -22,6 +22,7 @@ import {
   X,
   RotateCw,
   SlidersHorizontal,
+  Box,
 } from 'lucide-react';
 import { LazyImage } from './LazyImage';
 import { computeParallaxTiltOffsets } from '../utils/visualEffectsHelpers';
@@ -35,6 +36,7 @@ import { NotifyMeControl } from './NotifyMeControl';
 import { buildProductImageCandidates } from '../utils/localAssetRecovery';
 import { shareProductWithWebShareApi } from '../utils/productShareHelpers';
 import { isEligibleForSpinPreviewModal } from '../utils/spinPreviewModalHelpers';
+import { getArRoomCopy, isEligibleForArRoomPreview } from '../utils/arRoomPreviewHelpers';
 
 
 interface ProductCardProps {
@@ -61,6 +63,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setQuickViewProduct,
     setQuickSpecsProduct,
     setSpinPreviewProduct,
+    setArPreviewProduct,
     toggleWishlist,
     isInWishlist,
     isInCompare,
@@ -171,6 +174,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const vm = buildProductCardViewModel(product, lang, storeSettings.whatsapp);
   const canLaunch360Spin = isEligibleForSpinPreviewModal(product, categories) && !vm.isOutOfStock;
+  const canLaunchArPreview = isEligibleForArRoomPreview(product, categories);
+  const arCopy = getArRoomCopy(lang);
   const offerBannerLabel = buildOfferBannerLabel(product, showOfferDetails, lang);
   const imageCandidates = buildProductImageCandidates(
     product,
@@ -342,6 +347,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             >
               <RotateCw className="w-3 h-3 shrink-0" />
               <span>360°</span>
+            </button>
+          )}
+
+          {canLaunchArPreview && (
+            <button
+              type="button"
+              data-testid={`product-ar-preview-btn-${product.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setArPreviewProduct(product);
+              }}
+              title={arCopy.cardButtonTitle}
+              aria-label={`${arCopy.cardButtonTitle} — ${vm.displayTitle}`}
+              className="absolute bottom-2.5 left-2.5 rtl:left-auto rtl:right-2.5 z-20 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/95 dark:bg-[#0B1120]/92 hover:bg-[#007AFF] hover:text-white dark:hover:bg-[#007AFF] text-[#0F172A] dark:text-[#38BDF8] text-[10px] font-bold tracking-wide shadow-sm border border-[#CBD5E1]/90 dark:border-[#38BDF8]/35 transition-colors cursor-pointer"
+            >
+              <Box className="w-3 h-3 shrink-0" />
+              <span>{arCopy.cardButtonLabel}</span>
             </button>
           )}
 

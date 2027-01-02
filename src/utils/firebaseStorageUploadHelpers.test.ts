@@ -4,7 +4,10 @@ import {
   buildFirestoreProductImagePatch,
   buildProductStoragePath,
   computeUploadProgress,
+  extractFirebaseStorageErrorDetails,
   formatFirebaseStorageErrorMessage,
+  formatFirebaseStorageSyncErrorMessage,
+  isPreviewOriginHost,
   isPublicProductImageUrl,
   mapUploadedImageUrlToProductImages,
   sanitizeStorageFileName,
@@ -236,3 +239,77 @@ test('shouldFallbackToStoreServerUpload detects unprovisioned/unauthenticated St
   assert.equal(shouldFallbackToStoreServerUpload({ code: 'storage/canceled' }), false);
   assert.equal(shouldFallbackToStoreServerUpload({ code: 'storage/invalid-file' }), false);
 });
+
+test('extractFirebaseStorageErrorDetails parses serverResponse, httpStatus, and customData cleanly', () => {
+  const err = {
+    code: 'storage/unknown',
+    message: 'Firebase Storage: An unknown error occurred.',
+    customData: {
+      serverResponse: JSON.stringify({ error: { code: 404, message: 'Not Found.' } }),
+    },
+  };
+  const details = extractFirebaseStorageErrorDetails(err);
+  assert.equal(details.code, 'storage/unknown');
+  assert.equal(details.httpStatus, 404);
+  assert.equal(details.serverMessage, 'Not Found.');
+  assert.equal(details.isBucketMissing, true);
+  assert.equal(details.isCorsLike, false);
+});
+
+test('isPreviewOriginHost identifies AI Studio preview hosts and excludes production domains', () => {
+  assert.equal(isPreviewOriginHost('dio.google.com'), true);
+  assert.equal(isPreviewOriginHost('ais-dev-abc123.europe-west2.run.app'), true);
+  assert.equal(isPreviewOriginHost('ais-pre-abc123.europe-west2.run.app'), true);
+  assert.equal(isPreviewOriginHost('on-3laa-store.vercel.app'), false);
+  assert.equal(isPreviewOriginHost('localhost'), false);
+});
+
+test('formatFirebaseStorageSyncErrorMessage gives actionable Console guidance for 404, 403, CORS, and storage/unknown', () => {
+  const bucketMissingMsg = formatFirebaseStorageSyncErrorMessage(
+    {
+      code: 'storage/unknown',
+      serverResponse: JSON.stringify({ error: { code: 404, message: 'Not Found.' } }),
+    },
+    {
+      bucketName: 'gen-lang-client-0031383285.firebasestorage.app',
+      folderPath: 'products/prod-1',
+    }
+  );
+  assert.match(bucketMissingMsg, /not yet activated|not found/i);
+  assert.match(bucketMissingMsg, /HTTP 404/i);
+  assert.match(bucketMissingMsg, /Get Started/i);
+
+  const corsMsg = formatFirebaseStorageSyncErrorMessage(
+    new Error('Failed to fetch due to CORS policy'),
+    {
+      bucketName: 'gen-lang-client-0031383285.firebasestorage.app',
+      folderPath: 'products/prod-1',
+      hostname: 'dio.google.com',
+    }
+  );
+  assert.match(corsMsg, /CORS/i);
+  assert.match(corsMsg, /dio\.google\.com/i);
+
+  const rulesMsg = formatFirebaseStorageSyncErrorMessage(
+    { code: 'storage/unauthorized' },
+    {
+      bucketName: 'gen-lang-client-0031383285.firebasestorage.app',
+      folderPath: 'products/prod-1',
+    }
+  );
+  assert.match(rulesMsg, /Storage Rules/i);
+  assert.match(rulesMsg, /allow list/i);
+
+  const opaquePreviewMsg = formatFirebaseStorageSyncErrorMessage(
+    { code: 'storage/unknown', message: 'Unknown error' },
+    {
+      bucketName: 'gen-lang-client-0031383285.firebasestorage.app',
+      folderPath: 'products/prod-1',
+      hostname: 'dio.google.com',
+    }
+  );
+  assert.match(opaquePreviewMsg, /Storage Rules/i);
+  assert.match(opaquePreviewMsg, /CORS/i);
+  assert.match(opaquePreviewMsg, /dio\.google\.com/i);
+});
+

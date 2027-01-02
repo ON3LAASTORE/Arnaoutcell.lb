@@ -118,6 +118,10 @@ const SmartphoneSpinPreviewModal = safeLazy(
   () => import('./components/SmartphoneSpinPreviewModal'),
   'SmartphoneSpinPreviewModal'
 );
+const ArRoomPreviewModal = safeLazy(
+  () => import('./components/ArRoomPreviewModal'),
+  'ArRoomPreviewModal'
+);
 const ProductQrScannerModal = safeLazy(
   () => import('./components/ProductQrScannerModal'),
   'ProductQrScannerModal',
@@ -151,6 +155,8 @@ const AppContent: React.FC = () => {
     quickSpecsProduct,
     spinPreviewProduct,
     setSpinPreviewProduct,
+    arPreviewProduct,
+    setArPreviewProduct,
   } = useShop();
   const dirClass = lang === 'ar' ? 'rtl' : 'ltr';
   const transitionClass = getDirectionTransitionClass(lang, isSwitchingLanguage);
@@ -388,6 +394,36 @@ const AppContent: React.FC = () => {
               </React.Suspense>
             </ChunkErrorBoundary>
           )}
+          {arPreviewProduct && (
+            <ChunkErrorBoundary resetKey={arPreviewProduct.id} label="ar-room-preview-modal">
+              <React.Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-label={
+                      lang === 'ar'
+                        ? 'جاري تحميل معاينة الواقع المعزز'
+                        : 'Loading AR desk preview'
+                    }
+                    onClick={() => setArPreviewProduct(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-5 py-4 rounded-2xl bg-white dark:bg-[#0B1120] border border-[#DCE5F0] dark:border-slate-700 shadow-xl flex items-center gap-3"
+                    >
+                      <div className="w-5 h-5 rounded-full border-2 border-[#007AFF] border-t-transparent animate-spin shrink-0" />
+                      <span className="text-xs font-bold text-[#0F172A] dark:text-white">
+                        {lang === 'ar' ? 'جاري تحميل معاينة AR...' : 'Loading AR preview...'}
+                      </span>
+                    </div>
+                  </div>
+                }
+              >
+                <ArRoomPreviewModal />
+              </React.Suspense>
+            </ChunkErrorBoundary>
+          )}
           {compareList.length > 0 && <CompareFloatingBar />}
           {isCompareModalOpen && <ProductCompareModal />}
           {(isQrScannerOpen || hasOpenedQrScanner) && (
@@ -402,7 +438,7 @@ const AppContent: React.FC = () => {
               </React.Suspense>
             </ChunkErrorBoundary>
           )}
-          {currentView !== 'product-detail' && currentView !== 'trade-in' && !quickViewProduct && !quickSpecsProduct && !spinPreviewProduct && !isSurpriseMeOpen && (
+          {currentView !== 'product-detail' && currentView !== 'trade-in' && !quickViewProduct && !quickSpecsProduct && !spinPreviewProduct && !arPreviewProduct && !isSurpriseMeOpen && (
             <FloatingWhatsAppButton />
           )}
         </React.Suspense>

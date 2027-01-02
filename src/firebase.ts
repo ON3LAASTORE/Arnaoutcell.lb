@@ -13,7 +13,10 @@ import {
   Firestore,
 } from 'firebase/firestore';
 import rawFirebaseConfig from '../firebase-applet-config.json';
-import { resolveAndValidateFirebaseConfig } from './utils/firebaseConfigHelpers';
+import {
+  normalizeStorageBucket,
+  resolveAndValidateFirebaseConfig,
+} from './utils/firebaseConfigHelpers';
 import {
   clearFirestoreQuotaCooldown,
   isFirestoreInQuotaCooldown,
@@ -102,18 +105,13 @@ if (typeof window !== 'undefined') {
     // Fallback if storage persistence is restricted by the browser
   });
 }
-const configuredStorageBucket = firebaseConfig.storageBucket?.trim();
+const configuredStorageBucket = normalizeStorageBucket(firebaseConfig.storageBucket);
 export const storage = configuredStorageBucket
-  ? getStorage(
-      app,
-      configuredStorageBucket.startsWith('gs://')
-        ? configuredStorageBucket
-        : `gs://${configuredStorageBucket}`
-    )
+  ? getStorage(app, `gs://${configuredStorageBucket}`)
   : getStorage(app);
 
 export function getFirebaseStorageBucket(): string {
-  return configuredStorageBucket || '';
+  return configuredStorageBucket;
 }
 
 // Connection and online state tracking

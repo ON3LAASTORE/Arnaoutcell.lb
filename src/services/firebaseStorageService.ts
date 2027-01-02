@@ -8,7 +8,7 @@ import {
   UploadMetadata,
   UploadTaskSnapshot,
 } from 'firebase/storage';
-import { getFirebaseStorageBucket, storage } from '../firebase';
+import { auth, getFirebaseStorageBucket, storage } from '../firebase';
 import { compressAndResizeProductImage } from '../utils/imageCompression';
 import {
   GALLERY_IMAGE_MAX_DIMENSION,
@@ -21,8 +21,10 @@ import {
 import {
   buildProductStoragePath,
   computeUploadProgress,
+  extractFirebaseStorageErrorDetails,
   FirebaseImageUploadStage,
   formatFirebaseStorageErrorMessage,
+  formatFirebaseStorageSyncErrorMessage,
 } from '../utils/firebaseStorageUploadHelpers';
 import { isFirebaseStorageUrl } from '../utils/productMediaHelpers';
 import {
@@ -87,6 +89,53 @@ export class FirebaseStorageUploadError extends Error {
     this.code = code;
     this.storagePath = storagePath;
   }
+}
+
+function getSafeBrowserLocationInfo(): { origin: string; hostname: string } {
+  if (typeof window === 'undefined' || !window.location) {
+    return { origin: '', hostname: '' };
+  }
+  return {
+    origin: window.location.origin || '',
+    hostname: window.location.hostname || '',
+  };
+}
+
+function logFirebaseStorageError(
+  operation: 'list' | 'getDownloadURL' | 'getMetadata' | 'uploadBytesResumable' | 'deleteObject',
+  error: unknown,
+  context: { bucket: string; storagePath: string }
+) {
+  const details = extractFirebaseStorageErrorDetails(error);
+  const { origin } = getSafeBrowserLocationInfo();
+  const user = auth.currentUser;
+  console.error(`[Firebase Storage] ${operation} failed`, {
+    code: details.code || '(none)',
+    message: details.message || '(empty)',
+    httpStatus: details.httpStatus,
+    serverResponse: details.serverResponse,
+    customData: details.customData,
+    bucket: context.bucket || '(unset)',
+    storagePath: context.storagePath || '(unset)',
+    authUid: user?.uid || null,
+    authEmail: user?.email || null,
+    emailVerified: user?.emailVerified ?? false,
+    origin: origin || null,
+  });
+  return details;
+}
+
+function formatDiagnosticPayload(details: ReturnType<typeof extractFirebaseStorageErrorDetails>, bucket: string, folderPath: string): string {
+  const lines = [
+    `Bucket: ${bucket || '(unset)'}`,
+    `Folder: ${folderPath}`,
+    `Code: ${details.code || 'unknown'}`,
+    ...(details.httpStatus ? [`HTTP Status: ${details.httpStatus}`] : []),
+    ...(details.serverResponse ? [`Server Response: ${details.serverResponse}`] : []),
+    ...(details.customData ? [`Custom Data: ${JSON.stringify(details.customData)}`] : []),
+    ...(details.message ? [`Message: ${details.message}`] : []),
+  ];
+  return lines.join('\n');
 }
 
 export function validateAttachmentFile(
@@ -226,12 +275,12 @@ async function uploadBlobResumableToFirebaseStorage(params: {
         });
       },
       (error: unknown) => {
-        const code =
-          error && typeof error === 'object' && 'code' in error
-            ? String((error as { code?: unknown }).code || '')
-            : undefined;
+        const details = logFirebaseStorageError('uploadBytesResumable', error, {
+          bucket,
+          storagePath,
+        });
         const message = formatFirebaseStorageErrorMessage(error, bucket);
-        reject(new FirebaseStorageUploadError(message, code, storagePath));
+        reject(new FirebaseStorageUploadError(message, details.code || undefined, storagePath));
       },
       async () => {
         try {
@@ -252,14 +301,14 @@ async function uploadBlobResumableToFirebaseStorage(params: {
             bucket,
           });
         } catch (urlErr: unknown) {
-          const code =
-            urlErr && typeof urlErr === 'object' && 'code' in urlErr
-              ? String((urlErr as { code?: unknown }).code || '')
-              : undefined;
+          const details = logFirebaseStorageError('getDownloadURL', urlErr, {
+            bucket,
+            storagePath,
+          });
           reject(
             new FirebaseStorageUploadError(
               formatFirebaseStorageErrorMessage(urlErr, bucket),
-              code,
+              details.code || undefined,
               storagePath
             )
           );
@@ -433,6 +482,10 @@ export async function deleteFirebaseStorageObject(target: {
     if (code === 'storage/object-not-found') {
       return { deleted: false, skipped: true };
     }
+    logFirebaseStorageError('deleteObject', err, {
+      bucket: getFirebaseStorageBucket(),
+      storagePath: targetRefArg,
+    });
     return {
       deleted: false,
       error: err instanceof Error ? err.message : code || 'Failed to delete Storage file.',
@@ -450,21 +503,78 @@ export interface ListedFirebaseProductImage {
   productId: string;
 }
 
+export interface ListProductFirebaseImagesResult {
+  items: ListedFirebaseProductImage[];
+  error?: string;
+  errorCode?: string;
+  errorDetails?: string;
+  folderPath?: string;
+}
+
 /**
  * Lists image files stored under `products/{productId}` (matching `storage.rules` list permissions).
  * Never calls `listAll` at `/products` root, which is denied by security rules.
+ * Logs complete server response details on error for diagnostics.
  */
 export async function listProductFirebaseImages(
   productId: string,
   maxResults: number = 24
-): Promise<{ items: ListedFirebaseProductImage[]; error?: string }> {
+): Promise<ListProductFirebaseImagesResult> {
   const safeId = (productId || '').trim().replace(/^\/+|\/+$/g, '');
-  if (!safeId || safeId.includes('/')) {
-    return { items: [] };
+  if (!safeId || safeId.includes('/') || safeId.includes('..') || safeId.includes('\\')) {
+    return {
+      items: [],
+      error: 'Save this product with a valid ID before syncing its Firebase Storage folder.',
+      errorCode: 'storage/invalid-argument',
+    };
+  }
+
+  const folderPath = `products/${safeId}`;
+  const bucket = getFirebaseStorageBucket();
+  const { hostname } = getSafeBrowserLocationInfo();
+
+  if (!bucket) {
+    return {
+      items: [],
+      folderPath,
+      error:
+        'Firebase Storage bucket is not configured. Check "storageBucket" in firebase-applet-config.json or VITE_FIREBASE_STORAGE_BUCKET.',
+      errorCode: 'storage/no-default-bucket',
+    };
   }
 
   try {
-    const folderRef = ref(storage, `products/${safeId}`);
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+  } catch {
+    // Proceed to explicit currentUser check below
+  }
+
+  if (!auth.currentUser) {
+    return {
+      items: [],
+      folderPath,
+      error:
+        'Sign in with your verified admin Google account before syncing Firebase Storage. Storage Rules require an authenticated admin to list folder files.',
+      errorCode: 'storage/unauthenticated',
+      errorDetails: `Bucket: ${bucket}\nFolder: ${folderPath}\nAuth User: signed out`,
+    };
+  }
+
+  if (!auth.currentUser.emailVerified) {
+    return {
+      items: [],
+      folderPath,
+      error:
+        'Your signed-in admin email is not verified. Firebase Storage Rules require email_verified == true to list folder files.',
+      errorCode: 'storage/unauthorized',
+      errorDetails: `Bucket: ${bucket}\nFolder: ${folderPath}\nAuth Email: ${auth.currentUser.email || '(unknown)'} (unverified)`,
+    };
+  }
+
+  try {
+    const folderRef = ref(storage, folderPath);
     const page = await list(folderRef, { maxResults });
 
     const settled = await Promise.all(
@@ -472,7 +582,13 @@ export async function listProductFirebaseImages(
         try {
           const [url, meta] = await Promise.all([
             getDownloadURL(itemRef),
-            getMetadata(itemRef).catch(() => null),
+            getMetadata(itemRef).catch((metaErr: unknown) => {
+              logFirebaseStorageError('getMetadata', metaErr, {
+                bucket,
+                storagePath: itemRef.fullPath,
+              });
+              return null;
+            }),
           ]);
           const contentType = meta?.contentType || undefined;
           if (contentType && !contentType.toLowerCase().startsWith('image/')) {
@@ -487,7 +603,11 @@ export async function listProductFirebaseImages(
             uploadedAt: meta?.updated || meta?.timeCreated || new Date().toISOString(),
             productId: safeId,
           };
-        } catch {
+        } catch (itemErr: unknown) {
+          logFirebaseStorageError('getDownloadURL', itemErr, {
+            bucket,
+            storagePath: itemRef.fullPath,
+          });
           return null;
         }
       })
@@ -497,24 +617,25 @@ export async function listProductFirebaseImages(
       .filter((entry): entry is ListedFirebaseProductImage => entry !== null)
       .sort((a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt));
 
-    return { items };
+    return { items, folderPath };
   } catch (err: unknown) {
-    const code =
-      err && typeof err === 'object' && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-    if (code === 'storage/unauthorized') {
-      return {
-        items: [],
-        error: 'Sign in as an authorized admin to list files from Firebase Storage.',
-      };
-    }
-    if (code === 'storage/object-not-found') {
-      return { items: [] };
+    const details = logFirebaseStorageError('list', err, {
+      bucket,
+      storagePath: folderPath,
+    });
+    if (details.code === 'storage/object-not-found') {
+      return { items: [], folderPath };
     }
     return {
       items: [],
-      error: err instanceof Error ? err.message : code || 'Unable to sync Firebase Storage folder.',
+      folderPath,
+      error: formatFirebaseStorageSyncErrorMessage(err, {
+        bucketName: bucket,
+        folderPath,
+        hostname,
+      }),
+      errorCode: details.code || 'storage/unknown',
+      errorDetails: formatDiagnosticPayload(details, bucket, folderPath),
     };
   }
 }

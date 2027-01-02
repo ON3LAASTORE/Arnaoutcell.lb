@@ -1,5 +1,23 @@
 [
   {
+    "id": "audit-1798890733462-1tmjgv",
+    "action": "product_updated",
+    "titleEn": "Updated product: SAN MARIO POWERBANK 20,000MAH",
+    "titleAr": "تم تحديث المنتج: SAN MARIO POWERBANK 20,000MAH",
+    "category": "catalog",
+    "severity": "info",
+    "target": "SAN MARIO POWERBANK 20,000MAH (prod-1794951898018)",
+    "details": "Modified specifications/media for Green Lion item.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2027-01-02T11:52:13.462Z"
+  },
+  {
     "id": "audit-1798858533056-docqgk",
     "action": "auth_login_success",
     "titleEn": "Administrator signed in via Google SSO",

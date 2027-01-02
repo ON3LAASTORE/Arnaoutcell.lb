@@ -282,6 +282,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   );
   const [isSyncingRecentFirebase, setIsSyncingRecentFirebase] = useState(false);
   const [recentFirebaseSyncError, setRecentFirebaseSyncError] = useState<string | null>(null);
+  const [recentFirebaseSyncErrorDetails, setRecentFirebaseSyncErrorDetails] = useState<
+    string | null
+  >(null);
 
   const recentFirebaseGalleryItems = useMemo(
     () => collectRecentFirebaseImages(products || [], recentFirebaseUploads),
@@ -374,10 +377,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
     if (!activeProductId || isSyncingRecentFirebase) return;
     setIsSyncingRecentFirebase(true);
     setRecentFirebaseSyncError(null);
+    setRecentFirebaseSyncErrorDetails(null);
     try {
       const result = await listProductFirebaseImages(activeProductId);
       if (result.error) {
         setRecentFirebaseSyncError(result.error);
+        setRecentFirebaseSyncErrorDetails(result.errorDetails || null);
+        // Preserve all existing thumbnails in state and localStorage on sync error
         return;
       }
       if (result.items.length > 0) {
@@ -2519,6 +2525,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                   defaultOpen={true}
                   isSyncing={isSyncingRecentFirebase}
                   syncError={recentFirebaseSyncError}
+                  syncErrorDetails={recentFirebaseSyncErrorDetails}
                   onSyncProductFolder={() => void handleSyncProductFirebaseFolder()}
                   onAttachImage={handleAttachRecentFirebaseImage}
                   onCopyUrl={() =>
