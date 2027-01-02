@@ -1,6 +1,8 @@
 import {
   deleteObject,
   getDownloadURL,
+  getMetadata,
+  list,
   ref,
   uploadBytesResumable,
   UploadMetadata,
@@ -437,3 +439,83 @@ export async function deleteFirebaseStorageObject(target: {
     };
   }
 }
+
+export interface ListedFirebaseProductImage {
+  url: string;
+  storagePath: string;
+  fileName: string;
+  sizeBytes?: number;
+  contentType?: string;
+  uploadedAt: string;
+  productId: string;
+}
+
+/**
+ * Lists image files stored under `products/{productId}` (matching `storage.rules` list permissions).
+ * Never calls `listAll` at `/products` root, which is denied by security rules.
+ */
+export async function listProductFirebaseImages(
+  productId: string,
+  maxResults: number = 24
+): Promise<{ items: ListedFirebaseProductImage[]; error?: string }> {
+  const safeId = (productId || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!safeId || safeId.includes('/')) {
+    return { items: [] };
+  }
+
+  try {
+    const folderRef = ref(storage, `products/${safeId}`);
+    const page = await list(folderRef, { maxResults });
+
+    const settled = await Promise.all(
+      page.items.map(async (itemRef): Promise<ListedFirebaseProductImage | null> => {
+        try {
+          const [url, meta] = await Promise.all([
+            getDownloadURL(itemRef),
+            getMetadata(itemRef).catch(() => null),
+          ]);
+          const contentType = meta?.contentType || undefined;
+          if (contentType && !contentType.toLowerCase().startsWith('image/')) {
+            return null;
+          }
+          return {
+            url,
+            storagePath: itemRef.fullPath,
+            fileName: meta?.customMetadata?.originalFileName || itemRef.name,
+            ...(typeof meta?.size === 'number' ? { sizeBytes: meta.size } : {}),
+            ...(contentType ? { contentType } : {}),
+            uploadedAt: meta?.updated || meta?.timeCreated || new Date().toISOString(),
+            productId: safeId,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const items = settled
+      .filter((entry): entry is ListedFirebaseProductImage => entry !== null)
+      .sort((a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt));
+
+    return { items };
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'storage/unauthorized') {
+      return {
+        items: [],
+        error: 'Sign in as an authorized admin to list files from Firebase Storage.',
+      };
+    }
+    if (code === 'storage/object-not-found') {
+      return { items: [] };
+    }
+    return {
+      items: [],
+      error: err instanceof Error ? err.message : code || 'Unable to sync Firebase Storage folder.',
+    };
+  }
+}
+

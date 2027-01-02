@@ -1,5 +1,6 @@
 import React from 'react';
 import { HeroSection } from '../components/HeroSection';
+import { AllProductsHomeColumn } from '../components/AllProductsHomeColumn';
 import { SpecialOffersColumn } from '../components/SpecialOffersColumn';
 import { BundleAndSaveSection } from '../components/BundleAndSaveSection';
 import { CategoryGrid } from '../components/CategoryGrid';
@@ -15,6 +16,7 @@ export const HomePage: React.FC = () => {
   return (
     <div className="min-h-[100dvh] w-full">
       <HeroSection />
+      <AllProductsHomeColumn />
       <SpecialOffersColumn />
       <BundleAndSaveSection />
       <DeferredSection minHeight={640} rootMargin="800px 0px" sectionId="deferred-categories">

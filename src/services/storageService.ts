@@ -1533,9 +1533,9 @@ export function saveAnnouncementBar(bar: StoreSettings['announcementBar']): void
 
 // File / Image reading helper with smart compression to keep Firestore product docs well under 1 MiB
 export function readFileAsDataUrl(file: File): Promise<string> {
-  // 10MB limit check
-  if (file.size > 10 * 1024 * 1024) {
-    return Promise.reject(new Error('File exceeds maximum size of 10MB'));
+  // 30MB limit check (matches PRODUCT_UPLOAD_MAX_IMAGE_SIZE)
+  if (file.size > PRODUCT_UPLOAD_MAX_IMAGE_SIZE) {
+    return Promise.reject(new Error('File exceeds maximum size of 30MB'));
   }
   return optimizeUploadedImage(file, {
     maxDimension: 1400,

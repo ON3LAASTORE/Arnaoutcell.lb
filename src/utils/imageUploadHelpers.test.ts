@@ -21,9 +21,15 @@ test('validateImageFile accepts PNG and WebP images', () => {
   assert.equal(validateImageFile(webp).valid, true);
 });
 
-test('validateImageFile accepts larger 5MB product photo when PRODUCT_UPLOAD_MAX_IMAGE_SIZE (10MB) is passed', () => {
-  const photo = { size: 5 * 1024 * 1024, type: 'image/jpeg', name: 'earbuds.jpg' };
+test('validateImageFile accepts larger 25MB product photo and rejects 31MB when PRODUCT_UPLOAD_MAX_IMAGE_SIZE (30MB) is passed', () => {
+  assert.equal(PRODUCT_UPLOAD_MAX_IMAGE_SIZE, 30 * 1024 * 1024);
+  const photo = { size: 25 * 1024 * 1024, type: 'image/jpeg', name: 'earbuds.jpg' };
   assert.equal(validateImageFile(photo, PRODUCT_UPLOAD_MAX_IMAGE_SIZE).valid, true);
+
+  const oversized = { size: 31 * 1024 * 1024, type: 'image/jpeg', name: 'huge.jpg' };
+  const result = validateImageFile(oversized, PRODUCT_UPLOAD_MAX_IMAGE_SIZE);
+  assert.equal(result.valid, false);
+  assert.ok(result.error?.includes('exceeds 30MB limit'));
 });
 
 test('validateImageFile rejects zero-byte empty files and supports extension fallback for blank MIME type', () => {

@@ -3637,7 +3637,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
   app.post(
     '/api/catalog/upload-image',
     requireAdminAuth,
-    express.raw({ type: ['multipart/form-data', 'image/*', 'application/octet-stream'], limit: '15mb' }),
+    express.raw({ type: ['multipart/form-data', 'image/*', 'application/octet-stream'], limit: '35mb' }),
     (req: Request, res: Response) => {
       const session = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
       if (!session || !['super_admin', 'editor', 'manager'].includes(session.role)) {

@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import ProductImageUploader from './ProductImageUploader';
+import RecentFirebaseGallery from './RecentFirebaseGallery';
 import { DEFAULT_FULL_RES_FALLBACK_IMAGE, resolveFullResolutionImageUrl } from '../../utils/imageResolutionHelpers';
 import {
   collectRemovedMediaTargets,
@@ -68,10 +69,20 @@ import {
 } from '../../services/productMediaService';
 import {
   createUploadCancellationRegistry,
+  resolveSafeWebStorage,
   stagePendingStorageUploads,
 } from '../../utils/storageCleanupHelpers';
 import {
+  collectRecentFirebaseImages,
+  persistRecentFirebaseImages,
+  readRecentFirebaseImages,
+  RecentFirebaseImageItem,
+  recordRecentFirebaseImage,
+  removeRecentFirebaseImage,
+} from '../../utils/recentFirebaseImagesHelpers';
+import {
   isFirebaseStorageBucketAvailable,
+  listProductFirebaseImages,
   PRODUCT_ATTACHMENT_MAX_SIZE,
   uploadProductAttachmentToFirebaseStorage,
   uploadProductImageToFirebaseStorage,
@@ -266,6 +277,16 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
   const [isMediaLibraryOpen, setIsMediaLibraryOpen] = useState(false);
   const [activeColorMediaPickerIdx, setActiveColorMediaPickerIdx] = useState<number | null>(null);
   const sessionUploadedMediaRef = useRef<UploadedMediaLibraryItem[]>([]);
+  const [recentFirebaseUploads, setRecentFirebaseUploads] = useState<RecentFirebaseImageItem[]>(() =>
+    readRecentFirebaseImages(resolveSafeWebStorage())
+  );
+  const [isSyncingRecentFirebase, setIsSyncingRecentFirebase] = useState(false);
+  const [recentFirebaseSyncError, setRecentFirebaseSyncError] = useState<string | null>(null);
+
+  const recentFirebaseGalleryItems = useMemo(
+    () => collectRecentFirebaseImages(products || [], recentFirebaseUploads),
+    [products, recentFirebaseUploads]
+  );
 
   const colorSelectableMediaFiles = serverMediaFiles.filter(isMediaLibraryImageItem);
 
@@ -286,10 +307,98 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
       normalized
     );
     setServerMediaFiles((prev) => upsertMediaLibraryItem(prev, normalized));
+
+    if (
+      normalized.kind === 'image' &&
+      (normalized.source === 'firebase' || isFirebaseStorageUrl(cleanUrl))
+    ) {
+      const targetProduct = editingProductRef.current;
+      const productId = targetProduct?.id || draftProductIdRef.current;
+      setRecentFirebaseUploads((prev) => {
+        const next = recordRecentFirebaseImage(prev, {
+          url: cleanUrl,
+          storagePath: normalized.storagePath || extractStoragePathFromFirebaseUrl(cleanUrl),
+          fileName: normalized.displayName || normalized.fileName,
+          productId,
+          productName: targetProduct?.name || undefined,
+          sizeBytes: normalized.sizeBytes > 0 ? normalized.sizeBytes : undefined,
+          contentType: normalized.mimeType,
+          uploadedAt: new Date(normalized.uploadedAtMs).toISOString(),
+        });
+        persistRecentFirebaseImages(resolveSafeWebStorage(), next);
+        return next;
+      });
+    }
   };
 
   const activeProductId = editingProduct?.id || draftProductId;
   const isUploadingAny = isUploadingImage || isUploadingAttachment;
+
+  const handleAttachRecentFirebaseImage = (
+    item: RecentFirebaseImageItem,
+    options?: { setAsPrimary?: boolean }
+  ) => {
+    const currentEditing = editingProductRef.current;
+    const nextDraftImages = mapUploadedImageUrlToProductImages(formImagesRef.current, item.url, {
+      setAsPrimary: options?.setAsPrimary,
+      isNewDraft: !currentEditing,
+    });
+    formImagesRef.current = nextDraftImages;
+    setFormImages(nextDraftImages);
+
+    const mediaEntry: ProductMediaFile = {
+      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      url: item.url,
+      storagePath: item.storagePath || extractStoragePathFromFirebaseUrl(item.url),
+      fileName: item.fileName || 'firebase-image.jpg',
+      ...(item.contentType ? { contentType: item.contentType } : {}),
+      ...(typeof item.sizeBytes === 'number' ? { sizeBytes: item.sizeBytes } : {}),
+      role: options?.setAsPrimary || nextDraftImages[0] === item.url ? 'main' : 'gallery',
+      order: Math.max(0, nextDraftImages.indexOf(item.url)),
+      uploadedAt: item.uploadedAt || new Date().toISOString(),
+      source: 'firebase',
+    };
+    syncGalleryMediaState(nextDraftImages, undefined, mediaEntry);
+    setPhotoActionNotice(
+      options?.setAsPrimary
+        ? lang === 'ar'
+          ? `تم تعيين "${item.fileName}" كصورة رئيسية للمنتج. اضغط حفظ المنتج لتثبيت التغيير.`
+          : `Set "${item.fileName}" as primary photo. Click Save Product to persist.`
+        : lang === 'ar'
+        ? `تم إرفاق "${item.fileName}" بمعرض المنتج. اضغط حفظ المنتج لتثبيت التغيير.`
+        : `Attached "${item.fileName}" to product gallery. Click Save Product to persist.`
+    );
+  };
+
+  const handleSyncProductFirebaseFolder = async () => {
+    if (!activeProductId || isSyncingRecentFirebase) return;
+    setIsSyncingRecentFirebase(true);
+    setRecentFirebaseSyncError(null);
+    try {
+      const result = await listProductFirebaseImages(activeProductId);
+      if (result.error) {
+        setRecentFirebaseSyncError(result.error);
+        return;
+      }
+      if (result.items.length > 0) {
+        const productName = editingProductRef.current?.name || undefined;
+        setRecentFirebaseUploads((prev) => {
+          let next = prev;
+          for (let i = result.items.length - 1; i >= 0; i -= 1) {
+            const entry = result.items[i];
+            next = recordRecentFirebaseImage(next, {
+              ...entry,
+              productName,
+            });
+          }
+          persistRecentFirebaseImages(resolveSafeWebStorage(), next);
+          return next;
+        });
+      }
+    } finally {
+      setIsSyncingRecentFirebase(false);
+    }
+  };
 
   const recordSessionUploadedTarget = (target: MediaCleanupTarget) => {
     const cleanPath = typeof target.storagePath === 'string' ? target.storagePath.trim() : '';
@@ -1716,6 +1825,22 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
         </span>
       </div>
 
+      {/* Recent Firebase Storage Images Quick-Preview Strip */}
+      <RecentFirebaseGallery
+        items={recentFirebaseGalleryItems}
+        lang={lang === 'ar' ? 'ar' : 'en'}
+        defaultOpen={false}
+        onCopyUrl={() =>
+          setFeedback({
+            type: 'success',
+            msg:
+              lang === 'ar'
+                ? 'تم نسخ رابط صورة Firebase Storage.'
+                : 'Firebase Storage image URL copied.',
+          })
+        }
+      />
+
       {/* Products Table */}
       <div className="rounded-2xl border border-[#DCE5F0] bg-white overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -2294,6 +2419,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                         !(target.storagePath && entry.storagePath === target.storagePath) &&
                         !(target.url && entry.url === target.url)
                     );
+                    setRecentFirebaseUploads((prev) => {
+                      const next = removeRecentFirebaseImage(prev, target);
+                      persistRecentFirebaseImages(resolveSafeWebStorage(), next);
+                      return next;
+                    });
                   }}
                   resetAfterUpload={true}
                   onUploadingChange={setIsUploadingImage}
@@ -2378,6 +2508,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ onShareProduct }) 
                       void loadServerMediaLibrary();
                     }
                   }}
+                />
+
+                {/* Quick-Preview Gallery of Recently Uploaded Firebase Storage Images */}
+                <RecentFirebaseGallery
+                  items={recentFirebaseGalleryItems}
+                  selectedImages={formImages}
+                  lang={lang === 'ar' ? 'ar' : 'en'}
+                  activeProductId={activeProductId}
+                  defaultOpen={true}
+                  isSyncing={isSyncingRecentFirebase}
+                  syncError={recentFirebaseSyncError}
+                  onSyncProductFolder={() => void handleSyncProductFirebaseFolder()}
+                  onAttachImage={handleAttachRecentFirebaseImage}
+                  onCopyUrl={() =>
+                    setPhotoActionNotice(
+                      lang === 'ar'
+                        ? 'تم نسخ رابط صورة Firebase Storage.'
+                        : 'Firebase Storage image URL copied.'
+                    )
+                  }
                 />
 
                 {/* Uploaded Server Media Library Browser */}

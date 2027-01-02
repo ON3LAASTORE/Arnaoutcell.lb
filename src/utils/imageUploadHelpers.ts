@@ -3,7 +3,7 @@
  */
 
 export const DEFAULT_MAX_IMAGE_SIZE = 2 * 1024 * 1024; // 2MB
-export const PRODUCT_UPLOAD_MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB for real product photography uploads
+export const PRODUCT_UPLOAD_MAX_IMAGE_SIZE = 30 * 1024 * 1024; // 30MB for real product photography uploads
 export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 

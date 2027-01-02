@@ -1,5 +1,23 @@
 [
   {
+    "id": "audit-1798858533056-docqgk",
+    "action": "auth_login_success",
+    "titleEn": "Administrator signed in via Google SSO",
+    "titleAr": "تم تسجيل دخول المدير عبر Google SSO",
+    "category": "security",
+    "severity": "info",
+    "target": "Admin Portal (optimatech.lb@gmail.com)",
+    "details": "Verified Google Firebase SSO authentication completed.",
+    "actor": {
+      "name": "3Laa Hassan",
+      "username": "admin",
+      "role": "super_admin",
+      "email": "optimatech.lb@gmail.com"
+    },
+    "source": "client",
+    "timestamp": "2027-01-02T02:55:33.056Z"
+  },
+  {
     "id": "audit-1798414671457-6owann",
     "action": "product_updated",
     "titleEn": "Updated product: ACEFAST H19 OPEN WIRELESS HEADSET",

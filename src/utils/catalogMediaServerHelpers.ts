@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const CATALOG_MEDIA_MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+export const CATALOG_MEDIA_MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30MB
 export const CATALOG_ATTACHMENT_MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15MB
 
 export interface ParsedImageUpload {
