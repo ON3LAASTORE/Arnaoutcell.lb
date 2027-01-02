@@ -78,6 +78,18 @@ test('normalizeLocalAssetPath repairs broken prefixes, slashes, and known filena
     '/videos/oppo-reno16-series-5g.mp4'
   );
   assert.equal(
+    normalizeLocalAssetPath('public/videos/acefast-e71-magnetic-camera-grip.mp4'),
+    '/videos/acefast-e71-magnetic-camera-grip.mp4'
+  );
+  assert.equal(
+    normalizeLocalAssetPath('/assets/aistudio/acefast_E71_holder__1__b1e017d5.mp4'),
+    '/videos/acefast-e71-magnetic-camera-grip.mp4'
+  );
+  assert.equal(
+    normalizeLocalAssetPath('public/images/acefast-e71-magnetic-camera-grip-thumb.jpg'),
+    '/images/acefast-e71-magnetic-camera-grip-thumb.jpg'
+  );
+  assert.equal(
     normalizeLocalAssetPath('https://images.unsplash.com/photo-1610945265064-0e34e5519bbf'),
     ''
   );

@@ -436,7 +436,7 @@ export const Navbar: React.FC = () => {
         </div>
 
         {/* Mobile Global Search Bar + Compact Live USD/LBP Converter */}
-        <div className="md:hidden pb-3.5 flex items-center gap-2">
+        <div className="relative md:hidden pb-3.5 flex items-center gap-2">
           <GlobalSearch
             isMobile={true}
             variant="navbar"

@@ -9,6 +9,7 @@ import {
   getBundledCategoryFallbackImage,
   LOCAL_SAFE_FALLBACK_ASSET,
 } from '../utils/localAssetRecovery';
+import { resolveLinkedProductForVideo } from '../utils/marketingVideoHelpers';
 import { ScrollReveal } from './animations/ScrollReveal';
 import { SpatialTiltCard } from './animations/SpatialTiltCard';
 
@@ -64,7 +65,7 @@ export const VideoShowcase: React.FC = () => {
         {/* Video Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {publishedVideos.map((video, vidIdx) => {
-            const linkedProduct = products.find((p) => video.linkedProductIds.includes(p.id));
+            const linkedProduct = resolveLinkedProductForVideo(video, products);
 
             return (
               <ScrollReveal key={video.id} index={vidIdx % 6} className="h-full">
@@ -255,19 +256,22 @@ export const VideoShowcase: React.FC = () => {
               <p className="text-xs text-[#64748B] line-clamp-2 max-w-xl">
                 {activeVideo.description}
               </p>
-              {activeVideo.linkedProductIds.length > 0 && (
-                <button
-                  onClick={() => {
-                    const prodId = activeVideo.linkedProductIds[0];
-                    setActiveVideo(null);
-                    viewProductDetail(prodId);
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-sm"
-                >
-                  <ShoppingCart className="w-4 h-4" />
-                  <span>{lang === 'ar' ? 'عرض تفاصيل وشراء المنتج' : 'View & Buy Product'}</span>
-                </button>
-              )}
+              {(() => {
+                const modalProduct = resolveLinkedProductForVideo(activeVideo, products);
+                if (!modalProduct) return null;
+                return (
+                  <button
+                    onClick={() => {
+                      setActiveVideo(null);
+                      viewProductDetail(modalProduct.id);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>{lang === 'ar' ? 'عرض تفاصيل وشراء المنتج' : 'View & Buy Product'}</span>
+                  </button>
+                );
+              })()}
             </div>
           </div>
         </div>

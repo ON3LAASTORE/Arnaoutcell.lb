@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
   DollarSign,
+  RotateCcw,
 } from 'lucide-react';
 import { sortProducts } from '../utils/sortingHelpers';
 import { PriceFilter } from '../components/PriceFilter';
@@ -39,8 +40,11 @@ import {
 } from '../utils/productCategoryTabsHelpers';
 import {
   buildFilteredResultsSignature,
+  countActiveCatalogFilters,
   FILTER_COUNT_PULSE_DURATION_MS,
+  formatActiveFilterCountBadgeLabel,
   formatFilteredProductCountLabel,
+  formatResetAllFiltersLabel,
   shouldPulseFilterCountBadge,
 } from '../utils/productFilterCountHelpers';
 import { BrandFilterChipBar } from '../components/BrandFilterChipBar';
@@ -316,15 +320,31 @@ export const ProductsPage: React.FC = () => {
   const hasCustomPriceRange =
     priceMin > catalogPriceBounds.minBound || priceMax < catalogPriceBounds.maxBound;
 
-  const hasActiveFilters =
-    Boolean(selectedCategorySlug) ||
-    Boolean(selectedBrandName) ||
-    Boolean(searchQuery.trim()) ||
-    productCollectionPreset !== 'all' ||
-    hasCustomPriceRange ||
-    selectedBudgetTiers.length > 0 ||
-    onlyInStock ||
-    onlyOffers;
+  const activeFilterCount = useMemo(
+    () =>
+      countActiveCatalogFilters({
+        selectedCategorySlug,
+        selectedBrandName,
+        searchQuery,
+        productCollectionPreset,
+        hasCustomPriceRange,
+        selectedBudgetTiers,
+        onlyInStock,
+        onlyOffers,
+      }),
+    [
+      selectedCategorySlug,
+      selectedBrandName,
+      searchQuery,
+      productCollectionPreset,
+      hasCustomPriceRange,
+      selectedBudgetTiers,
+      onlyInStock,
+      onlyOffers,
+    ]
+  );
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   return (
     <div className="py-8 md:py-14 bg-white dark:bg-[#0A0F1D] min-h-[100dvh] w-full transition-colors duration-200">
@@ -341,41 +361,70 @@ export const ProductsPage: React.FC = () => {
                 lang,
               })}
             </h1>
-            <p
-              data-testid="filtered-product-count-indicator"
-              aria-live="polite"
-              aria-atomic="true"
-              className="text-[#64748B] dark:text-slate-400 text-xs sm:text-sm mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1"
-            >
-              <span>{lang === 'ar' ? 'عرض' : 'Showing'}</span>
-              <span
-                data-testid="filtered-product-count-badge"
-                data-count={filteredProducts.length}
-                data-pulsing={isCountPulsing ? 'true' : 'false'}
-                data-pulse-tick={countPulseTick}
-                className={`oaa-filter-count-badge ${
-                  isCountPulsing
-                    ? countPulseTick % 2 === 1
-                      ? 'oaa-filter-count-badge--pulse-a'
-                      : 'oaa-filter-count-badge--pulse-b'
-                    : ''
-                }`}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <p
+                data-testid="filtered-product-count-indicator"
+                aria-live="polite"
+                aria-atomic="true"
+                className="text-[#64748B] dark:text-slate-400 text-xs sm:text-sm flex flex-wrap items-center gap-x-1.5 gap-y-1"
               >
-                {countPulseTick > 0 && isCountPulsing && (
+                <span>{lang === 'ar' ? 'عرض' : 'Showing'}</span>
+                <span
+                  data-testid="filtered-product-count-badge"
+                  data-count={filteredProducts.length}
+                  data-pulsing={isCountPulsing ? 'true' : 'false'}
+                  data-pulse-tick={countPulseTick}
+                  className={`oaa-filter-count-badge ${
+                    isCountPulsing
+                      ? countPulseTick % 2 === 1
+                        ? 'oaa-filter-count-badge--pulse-a'
+                        : 'oaa-filter-count-badge--pulse-b'
+                      : ''
+                  }`}
+                >
+                  {countPulseTick > 0 && isCountPulsing && (
+                    <span
+                      key={countPulseTick}
+                      aria-hidden="true"
+                      className="oaa-filter-count-badge__halo"
+                    />
+                  )}
+                  <span className="relative z-[1] tabular-nums">{formattedCountBadgeLabel}</span>
+                </span>
+                {hasActiveFilters && (
                   <span
-                    key={countPulseTick}
-                    aria-hidden="true"
-                    className="oaa-filter-count-badge__halo"
-                  />
+                    data-testid="active-filter-count-badge"
+                    data-count={activeFilterCount}
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-[#F5F8FC] text-[#475569] border border-[#DCE5F0] dark:bg-[#111A2E] dark:text-slate-300 dark:border-[#1E293B] whitespace-nowrap"
+                  >
+                    {formatActiveFilterCountBadgeLabel(activeFilterCount, lang)}
+                  </span>
                 )}
-                <span className="relative z-[1] tabular-nums">{formattedCountBadgeLabel}</span>
-              </span>
-              <span>
+              </p>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  data-testid="header-reset-filters-pill"
+                  onClick={clearAllFilters}
+                  aria-label={
+                    lang === 'ar'
+                      ? `مسح وإعادة ضبط جميع التصفيات (${activeFilterCount})`
+                      : `Clear and reset all active filters (${activeFilterCount})`
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-[0.98] text-[#DC2626] border border-[#FECACA] dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-300 dark:border-red-400/35 transition-all cursor-pointer whitespace-nowrap shrink-0 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626]/40"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{formatResetAllFiltersLabel(activeFilterCount, lang)}</span>
+                </button>
+              )}
+
+              <span className="text-[#64748B] dark:text-slate-400 text-xs sm:text-sm">
                 {lang === 'ar'
                   ? 'متوفر للتوصيل لجميع مناطق لبنان من متجرنا في الشوف.'
                   : 'from our Chouf online store — Delivery available to all Lebanon.'}
               </span>
-            </p>
+            </div>
           </div>
 
           {/* Controls: View toggle, Sort, Mobile filter button */}
@@ -653,7 +702,15 @@ export const ProductsPage: React.FC = () => {
             {/* Active filters pill list */}
             {hasActiveFilters && (
               <div className="flex flex-wrap items-center gap-2 mb-6">
-                <span className="text-xs text-[#64748B] dark:text-slate-400">{lang === 'ar' ? 'التصفيات النشطة:' : 'Active Filters:'}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B] dark:text-slate-400">
+                  <span>{lang === 'ar' ? 'التصفيات النشطة:' : 'Active Filters:'}</span>
+                  <span
+                    data-testid="active-filters-bar-count"
+                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums bg-[#EAF3FF] text-[#0066D6] border border-[#BAE6FD] dark:bg-[#007AFF]/20 dark:text-[#38BDF8] dark:border-[#38BDF8]/30"
+                  >
+                    {activeFilterCount}
+                  </span>
+                </span>
                 {selectedCategorySlug && resolvedCategoryTitle && (
                   <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EAF3FF] dark:bg-[#111A2E] text-[#0066D6] dark:text-[#38BDF8] border border-[#BAE6FD] dark:border-[#1E293B] text-xs font-semibold">
                     <span>{resolvedCategoryTitle}</span>
@@ -742,10 +799,12 @@ export const ProductsPage: React.FC = () => {
                 })}
                 <button
                   type="button"
+                  data-testid="active-filters-reset-pill"
                   onClick={clearAllFilters}
-                  className="text-xs text-[#DC2626] dark:text-red-400 hover:underline font-semibold ml-2 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#FEF2F2] hover:bg-[#FEE2E2] active:scale-[0.98] text-[#DC2626] border border-[#FECACA] dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-300 dark:border-red-400/35 transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626]/40"
                 >
-                  {t.clearFilters}
+                  <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{t.clearFilters}</span>
                 </button>
               </div>
             )}

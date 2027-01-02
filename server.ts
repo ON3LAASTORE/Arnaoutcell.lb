@@ -3122,14 +3122,14 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
     });
   });
 
-  // Product Sidekick Assistant endpoint (server-side Gemini API)
-  app.post('/api/sidekick/ask', async (req: Request, res: Response) => {
+  // ON ALAA STORE Product Assistant endpoint (server-side Gemini API)
+  app.post('/api/product-assistant/ask', async (req: Request, res: Response) => {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return res.status(503).json({
         success: false,
         error:
-          'Sidekick AI is currently unavailable because GEMINI_API_KEY is not configured in server environment settings.',
+          'ON ALAA STORE Assistant is currently unavailable because GEMINI_API_KEY is not configured in server environment settings.',
       });
     }
 
@@ -3199,8 +3199,8 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
             config: {
               systemInstruction:
                 lang === 'ar'
-                  ? 'أنت مساعد ON ALAA Sidekick المختص بالمنتجات التقنية في لبنان. أجب باختصار ودقة عالية (2-4 جمل أو نقاط موجزة) اعتماداً على مواصفات المنتج المقدمة فقط، وباللغة العربية الواضحة.'
-                  : 'You are ON ALAA Sidekick, a concise luxury tech shopping advisor in Lebanon (based in Chouf, all-Lebanon delivery, WhatsApp 70773067). Answer in 2-4 crisp, helpful sentences based strictly on the provided product facts.',
+                  ? 'أنت مساعد ON ALAA STORE المختص بالمنتجات التقنية في لبنان. أجب باختصار ودقة عالية (2-4 جمل أو نقاط موجزة) اعتماداً على مواصفات المنتج المقدمة فقط، وباللغة العربية الواضحة.'
+                  : 'You are the ON ALAA STORE Assistant, a concise luxury tech shopping advisor in Lebanon (based in Chouf, all-Lebanon delivery, WhatsApp 70773067). Answer in 2-4 crisp, helpful sentences based strictly on the provided product facts.',
             },
           }),
       });
@@ -3209,7 +3209,7 @@ export async function createServerApp(options?: { attachFrontend?: boolean }) {
       if (!answer) {
         return res.status(502).json({
           success: false,
-          error: 'Sidekick received an empty response from the model. Please try again.',
+          error: 'ON ALAA STORE Assistant received an empty response from the model. Please try again.',
         });
       }
 

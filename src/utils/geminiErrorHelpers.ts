@@ -45,7 +45,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       ? errObj.message
       : typeof error === 'string'
       ? error
-      : 'Unable to reach Sidekick AI service.';
+      : 'Unable to reach ON ALAA STORE Assistant service.';
 
   const nested = tryExtractNestedGeminiJson(rawMessage);
   const cleanMessage = nested?.message || rawMessage;
@@ -73,7 +73,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       statusText: statusText || 'INVALID_ARGUMENT',
       rawMessage: cleanMessage,
       userMessage:
-        'Sidekick AI is unavailable due to an invalid Gemini API key configuration. Please update GEMINI_API_KEY in Settings > Secrets.',
+        'ON ALAA STORE Assistant is unavailable due to an invalid Gemini API key configuration. Please update GEMINI_API_KEY in Settings > Secrets.',
       retryable: false,
     };
   }
@@ -85,7 +85,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       statusText: statusText || 'PERMISSION_DENIED',
       rawMessage: cleanMessage,
       userMessage:
-        'Sidekick AI request was denied by Gemini API permissions. Please verify your GEMINI_API_KEY access.',
+        'ON ALAA STORE Assistant request was denied by Gemini API permissions. Please verify your GEMINI_API_KEY access.',
       retryable: false,
     };
   }
@@ -97,7 +97,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       statusText: statusText || 'NOT_FOUND',
       rawMessage: cleanMessage,
       userMessage:
-        'The requested Sidekick AI model is currently unavailable. Please try again shortly.',
+        'The requested ON ALAA STORE Assistant model is currently unavailable. Please try again shortly.',
       retryable: true,
     };
   }
@@ -114,7 +114,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       statusText: statusText || 'RESOURCE_EXHAUSTED',
       rawMessage: cleanMessage,
       userMessage:
-        'Sidekick AI is temporarily rate-limited due to high request volume. Please try again in a few moments.',
+        'ON ALAA STORE Assistant is temporarily rate-limited due to high request volume. Please try again in a few moments.',
       retryable: true,
     };
   }
@@ -137,7 +137,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
       statusText: statusText || 'UNAVAILABLE',
       rawMessage: cleanMessage,
       userMessage:
-        'Sidekick AI is experiencing temporary high demand on upstream Gemini servers. Please retry in a moment.',
+        'ON ALAA STORE Assistant is experiencing temporary high demand on upstream Gemini servers. Please retry in a moment.',
       retryable: true,
     };
   }
@@ -147,7 +147,7 @@ export function parseGeminiSdkError(error: unknown): ParsedGeminiError {
     code: numericCode,
     statusText,
     rawMessage: cleanMessage,
-    userMessage: cleanMessage || 'Sidekick AI encountered an unexpected upstream error.',
+    userMessage: cleanMessage || 'ON ALAA STORE Assistant encountered an unexpected upstream error.',
     retryable: false,
   };
 }

@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildFilteredResultsSignature,
+  countActiveCatalogFilters,
   FILTER_COUNT_PULSE_DURATION_MS,
+  formatActiveFilterCountBadgeLabel,
   formatFilteredProductCountLabel,
+  formatResetAllFiltersLabel,
   shouldPulseFilterCountBadge,
 } from './productFilterCountHelpers';
 
@@ -44,3 +47,46 @@ test('formatFilteredProductCountLabel handles singular, plural, zero, and Arabic
   assert.equal(formatFilteredProductCountLabel(14, 'ar'), '14 منتج');
   assert.ok(FILTER_COUNT_PULSE_DURATION_MS >= 300);
 });
+
+test('countActiveCatalogFilters returns 0 when default and counts every active filter', () => {
+  assert.equal(
+    countActiveCatalogFilters({
+      selectedCategorySlug: null,
+      selectedBrandName: null,
+      searchQuery: '   ',
+      productCollectionPreset: 'all',
+      hasCustomPriceRange: false,
+      selectedBudgetTiers: [],
+      onlyInStock: false,
+      onlyOffers: false,
+    }),
+    0
+  );
+
+  assert.equal(
+    countActiveCatalogFilters({
+      selectedCategorySlug: 'phones',
+      selectedBrandName: 'Apple',
+      searchQuery: 'iphone',
+      productCollectionPreset: 'offers',
+      hasCustomPriceRange: true,
+      selectedBudgetTiers: ['mid', 'flagship', ''],
+      onlyInStock: true,
+      onlyOffers: true,
+    }),
+    9
+  );
+});
+
+test('formatActiveFilterCountBadgeLabel and formatResetAllFiltersLabel localize properly', () => {
+  assert.equal(formatActiveFilterCountBadgeLabel(1, 'en'), '1 active filter');
+  assert.equal(formatActiveFilterCountBadgeLabel(3, 'en'), '3 active filters');
+  assert.equal(formatActiveFilterCountBadgeLabel(1, 'ar'), 'تصفية واحدة نشطة');
+  assert.equal(formatActiveFilterCountBadgeLabel(2, 'ar'), '2 تصفيات نشطة');
+
+  assert.equal(formatResetAllFiltersLabel(0, 'en'), 'Reset all');
+  assert.equal(formatResetAllFiltersLabel(2, 'en'), 'Reset all (2)');
+  assert.equal(formatResetAllFiltersLabel(0, 'ar'), 'إعادة ضبط الكل');
+  assert.equal(formatResetAllFiltersLabel(2, 'ar'), 'إعادة ضبط (2)');
+});
+

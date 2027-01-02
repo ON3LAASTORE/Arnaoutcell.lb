@@ -9,6 +9,7 @@ import {
   getBundledCategoryFallbackImage,
   LOCAL_SAFE_FALLBACK_ASSET,
 } from '../utils/localAssetRecovery';
+import { resolveLinkedProductForVideo } from '../utils/marketingVideoHelpers';
 
 export const VideosPage: React.FC = () => {
   const { lang, marketingVideos, products, viewProductDetail, storeSettings } = useShop();
@@ -54,7 +55,7 @@ export const VideosPage: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {publishedVideos.map((video) => {
-            const linkedProduct = products.find((p) => video.linkedProductIds.includes(p.id));
+            const linkedProduct = resolveLinkedProductForVideo(video, products);
 
             return (
               <div

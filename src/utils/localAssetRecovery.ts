@@ -18,6 +18,9 @@ const CANONICAL_PUBLIC_ASSET_MAP: Record<string, string> = {
   'icon-192.png': '/icon-192.png',
   'icon-512.png': '/icon-512.png',
   'oppo-reno16-series-5g.mp4': '/videos/oppo-reno16-series-5g.mp4',
+  'acefast-e71-magnetic-camera-grip.mp4': '/videos/acefast-e71-magnetic-camera-grip.mp4',
+  'acefast_e71_holder__1__b1e017d5.mp4': '/videos/acefast-e71-magnetic-camera-grip.mp4',
+  'acefast-e71-magnetic-camera-grip-thumb.jpg': '/images/acefast-e71-magnetic-camera-grip-thumb.jpg',
 
   // Local Tecno Spark 50C photography stored in public/images/ (and mirrored in src/assets/images/)
   'tecno_spark_black_1795262250150.jpg': '/images/tecno_spark_black_1795262250150.jpg',
@@ -317,14 +320,14 @@ export function normalizeLocalAssetPath(
     return `/api/catalog/attachments/${suffix}`;
   }
 
-  // Preserve Vite /assets/ output hashes as root-relative paths
-  if (/^\/?assets\//i.test(cleaned)) {
-    return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
-  }
-
   const filenameLower = extractFilenameFromPath(cleaned).toLowerCase();
   if (filenameLower && CANONICAL_PUBLIC_ASSET_MAP[filenameLower]) {
     return CANONICAL_PUBLIC_ASSET_MAP[filenameLower];
+  }
+
+  // Preserve Vite /assets/ output hashes as root-relative paths
+  if (/^\/?assets\//i.test(cleaned)) {
+    return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
   }
 
   // Check if path points to a bundled src/assets/images/* file

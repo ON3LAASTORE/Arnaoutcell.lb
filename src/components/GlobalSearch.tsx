@@ -54,6 +54,11 @@ import {
 } from '../utils/productAutocompleteHelpers';
 import { fetchProductAutocompleteMatches } from '../services/productAutocompleteService';
 import {
+  buildAutocompleteOptionId,
+  getNextAutocompleteIndex,
+  shouldShowAutocompleteKeyboardHint,
+} from '../utils/autocompleteKeyboardHelpers';
+import {
   getRecentSkuSearches,
   recordRecentSkuSearch,
   removeRecentSkuSearch,
@@ -305,6 +310,10 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
 
   const totalInteractiveItems =
     matchingCategories.length + matchingBrands.length + matchingProducts.length;
+  const activeOptionId =
+    isOpen && selectedIndex >= 0 && selectedIndex < totalInteractiveItems
+      ? buildAutocompleteOptionId(listboxId, selectedIndex)
+      : undefined;
 
   // Reset keyboard selected index when query, filter mode, or category scope changes
   useEffect(() => {
@@ -662,16 +671,23 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (totalInteractiveItems > 0) {
-        setSelectedIndex((prev) => (prev + 1) % totalInteractiveItems);
+      if (!isOpen) {
+        setIsOpen(true);
       }
-    } else if (e.key === 'ArrowUp') {
+      if (totalInteractiveItems > 0) {
+        const navKey = e.key === 'ArrowDown' ? 'ArrowDown' : 'ArrowUp';
+        setSelectedIndex((prev) =>
+          getNextAutocompleteIndex(prev, totalInteractiveItems, navKey)
+        );
+      }
+    } else if (e.key === 'Home' && isOpen && totalInteractiveItems > 0) {
       e.preventDefault();
-      if (totalInteractiveItems > 0) {
-        setSelectedIndex((prev) => (prev <= 0 ? totalInteractiveItems - 1 : prev - 1));
-      }
+      setSelectedIndex(getNextAutocompleteIndex(selectedIndex, totalInteractiveItems, 'Home'));
+    } else if (e.key === 'End' && isOpen && totalInteractiveItems > 0) {
+      e.preventDefault();
+      setSelectedIndex(getNextAutocompleteIndex(selectedIndex, totalInteractiveItems, 'End'));
     } else if (e.key === 'Escape') {
       setIsOpen(false);
       setSelectedIndex(-1);
@@ -767,7 +783,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative ${isOpen ? 'z-50' : ''} ${className}`}
+      className={`${isMobile && variant === 'navbar' ? 'static' : 'relative'} ${isOpen ? 'z-50' : ''} ${className}`}
       data-testid={isMobile ? 'mobile-global-search-container' : 'global-search-container'}
     >
       {isOpen && variant === 'navbar' && (
@@ -803,6 +819,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               aria-label={placeholderText}
               aria-expanded={isOpen}
               aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
+              aria-activedescendant={activeOptionId}
               role="combobox"
               aria-autocomplete="list"
               data-testid="mobile-global-search-input"
@@ -910,6 +927,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 aria-label={placeholderText}
                 aria-expanded={isOpen}
                 aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
+                aria-activedescendant={activeOptionId}
                 role="combobox"
                 aria-autocomplete="list"
                 data-testid="global-search-input"
@@ -998,6 +1016,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               aria-label={t.searchPlaceholder || 'Search products by name, brand, or category'}
               aria-expanded={isOpen}
               aria-controls={isOpen && hasQuery && hasResults ? listboxId : undefined}
+              aria-activedescendant={activeOptionId}
               role="combobox"
               aria-autocomplete="list"
               className={`w-full bg-[#F5F8FC] dark:bg-[#111A2E] text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] dark:placeholder-slate-400 text-xs sm:text-sm rounded-full pl-9 rtl:pr-9 py-2 sm:py-2.5 border border-[#DCE5F0] dark:border-[#1E293B] focus:bg-white dark:focus:bg-[#162038] focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-all shadow-xs [&::-webkit-search-cancel-button]:hidden ${
@@ -1032,7 +1051,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       {isOpen && (
         <div
           data-testid="global-search-dropdown"
-          className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-[#0E1726] text-[#172033] dark:text-[#F8FAFC] border border-[#DCE5F0] dark:border-[#1E293B] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl flex flex-col max-h-[min(66dvh,560px)] sm:max-h-[min(76dvh,640px)]"
+          className={`absolute top-full left-0 right-0 ${isMobile && variant === 'navbar' ? '-mt-1.5' : 'mt-2'} bg-white dark:bg-[#0E1726] text-[#172033] dark:text-[#F8FAFC] border border-[#DCE5F0] dark:border-[#1E293B] rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl flex flex-col max-h-[min(68dvh,560px)] sm:max-h-[min(76dvh,640px)]`}
         >
           {/* Header Bar with Scope Filter Controls (All / By Name / By Brand / By Category) */}
           <div className="shrink-0 p-2.5 border-b border-[#DCE5F0] dark:border-[#1E293B] bg-[#F5F8FC]/90 dark:bg-[#111A2E]/90 flex flex-wrap items-center justify-between gap-2">
@@ -1442,7 +1461,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               {/* Live Auto-Complete Result Summary Bar */}
               <div
                 aria-live="polite"
-                className="px-3 py-1.5 bg-[#F8FAFC] dark:bg-[#111A2E] flex items-center justify-between gap-2 text-[11px] text-[#64748B] dark:text-slate-400"
+                className="px-3 py-1.5 bg-[#F8FAFC] dark:bg-[#111A2E] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] dark:text-slate-400"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
                   {isFetchingAutocomplete && (
@@ -1529,28 +1548,36 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                       return (
                         <button
                           key={cat.id}
+                          id={buildAutocompleteOptionId(listboxId, catIdx)}
                           ref={(el) => {
                             itemRefs.current[catIdx] = el;
                           }}
                           type="button"
                           role="option"
                           aria-selected={isHighlighted}
+                          data-active={isHighlighted ? 'true' : undefined}
                           data-testid={`global-search-category-${cat.slug}`}
+                          onMouseEnter={() => setSelectedIndex(catIdx)}
                           onClick={() => handleSelectCategory(cat)}
                           className={`w-full text-left rtl:text-right px-2.5 py-1.5 rounded-xl transition-all flex items-center justify-between gap-2 cursor-pointer group ${
                             isHighlighted
-                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] ring-1 ring-[#007AFF]/30'
+                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] ring-2 ring-[#007AFF]/45 shadow-xs'
                               : 'hover:bg-white dark:hover:bg-[#162038] text-[#172033] dark:text-[#F8FAFC]'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#1E293B] border border-[#DCE5F0] dark:border-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                            <div
+                              className={`w-8 h-8 rounded-lg bg-white dark:bg-[#1E293B] border text-[#007AFF] dark:text-[#38BDF8] overflow-hidden flex-shrink-0 flex items-center justify-center transition-colors ${
+                                isHighlighted
+                                  ? 'border-[#007AFF]/60'
+                                  : 'border-[#DCE5F0] dark:border-[#1E293B]'
+                              }`}
+                            >
                               {cat.image ? (
                                 <LazyImage
                                   src={cat.image}
                                   alt={catTitle}
                                   priority={true}
-                                  loading="lazy"
                                   width={32}
                                   height={32}
                                   responsiveSizes="32px"
@@ -1615,28 +1642,36 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                       return (
                         <button
                           key={b.name}
+                          id={buildAutocompleteOptionId(listboxId, globalIdx)}
                           ref={(el) => {
                             itemRefs.current[globalIdx] = el;
                           }}
                           type="button"
                           role="option"
                           aria-selected={isHighlighted}
+                          data-active={isHighlighted ? 'true' : undefined}
                           data-testid={`global-search-brand-${brandSlug}`}
+                          onMouseEnter={() => setSelectedIndex(globalIdx)}
                           onClick={() => handleSelectBrand(b.name)}
                           className={`w-full text-left rtl:text-right px-2.5 py-1.5 rounded-xl transition-all flex items-center justify-between gap-2 cursor-pointer group ${
                             isHighlighted
-                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] ring-1 ring-[#007AFF]/30'
+                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] text-[#007AFF] dark:text-[#38BDF8] ring-2 ring-[#007AFF]/45 shadow-xs'
                               : 'hover:bg-white dark:hover:bg-[#162038] text-[#172033] dark:text-[#F8FAFC]'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#1E293B] border border-[#DCE5F0] dark:border-[#1E293B] overflow-hidden flex-shrink-0 flex items-center justify-center p-1">
+                            <div
+                              className={`w-8 h-8 rounded-lg bg-white dark:bg-[#1E293B] border overflow-hidden flex-shrink-0 flex items-center justify-center p-1 transition-colors ${
+                                isHighlighted
+                                  ? 'border-[#007AFF]/60'
+                                  : 'border-[#DCE5F0] dark:border-[#1E293B]'
+                              }`}
+                            >
                               {b.logo ? (
                                 <LazyImage
                                   src={b.logo}
                                   alt={b.name}
                                   priority={true}
-                                  loading="lazy"
                                   width={28}
                                   height={28}
                                   responsiveSizes="28px"
@@ -1728,30 +1763,38 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                       return (
                         <button
                           key={p.id}
+                          id={buildAutocompleteOptionId(listboxId, globalIdx)}
                           ref={(el) => {
                             itemRefs.current[globalIdx] = el;
                           }}
                           type="button"
                           role="option"
                           aria-selected={isHighlighted}
+                          data-active={isHighlighted ? 'true' : undefined}
                           data-testid={`global-search-product-${p.id}`}
+                          onMouseEnter={() => setSelectedIndex(globalIdx)}
                           onClick={() => handleSelectProduct(p, skuMatch?.matchedVariant?.id)}
                           className={`w-full text-left rtl:text-right p-2.5 rounded-xl transition-all flex items-center gap-3 cursor-pointer group ${
                             isHighlighted
-                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] ring-1 ring-[#007AFF]/30'
+                              ? 'bg-[#EAF3FF] dark:bg-[#1E293B] ring-2 ring-[#007AFF]/50 shadow-xs'
                               : isExactSku
                               ? 'bg-[#F0F7FF] dark:bg-[#132238] ring-1 ring-[#007AFF]/25 hover:bg-[#E5F1FF] dark:hover:bg-[#192D4A]'
                               : 'hover:bg-[#F5F8FC] dark:hover:bg-[#162038]'
                           }`}
                         >
                           {/* Thumbnail */}
-                          <div className="w-12 h-12 rounded-lg bg-[#F5F8FC] dark:bg-[#111A2E] border border-[#DCE5F0] dark:border-[#1E293B] overflow-hidden flex-shrink-0 flex items-center justify-center relative">
+                          <div
+                            className={`w-12 h-12 rounded-lg bg-[#F5F8FC] dark:bg-[#111A2E] border overflow-hidden flex-shrink-0 flex items-center justify-center relative transition-colors ${
+                              isHighlighted
+                                ? 'border-[#007AFF]'
+                                : 'border-[#DCE5F0] dark:border-[#1E293B]'
+                            }`}
+                          >
                             {productThumb ? (
                               <LazyImage
                                 src={productThumb}
                                 alt={productTitle}
                                 priority={true}
-                                loading="lazy"
                                 width={48}
                                 height={48}
                                 responsiveSizes="48px"
@@ -1832,7 +1875,14 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                             </div>
                           </div>
 
-                          <ChevronIcon className="w-4 h-4 text-[#64748B] dark:text-slate-500 group-hover:text-[#007AFF] transition-colors flex-shrink-0" />
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            {isHighlighted && (
+                              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-[#007AFF] text-white text-[9px] font-bold leading-none shadow-xs">
+                                ↵
+                              </kbd>
+                            )}
+                            <ChevronIcon className={`w-4 h-4 transition-colors ${isHighlighted ? 'text-[#007AFF] dark:text-[#38BDF8]' : 'text-[#64748B] dark:text-slate-500 group-hover:text-[#007AFF]'}`} />
+                          </div>
                         </button>
                       );
                     })}
@@ -1876,7 +1926,26 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               <span className="font-semibold text-[#007AFF] whitespace-nowrap">ON ALAA STORE</span>
             </div>
           ) : hasResults ? (
-            <div className="shrink-0 p-2.5 bg-[#F5F8FC] dark:bg-[#111A2E] border-t border-[#DCE5F0] dark:border-[#1E293B]">
+            <div className="shrink-0 p-2.5 bg-[#F5F8FC] dark:bg-[#111A2E] border-t border-[#DCE5F0] dark:border-[#1E293B] space-y-2">
+              {shouldShowAutocompleteKeyboardHint(isOpen, hasQuery, totalInteractiveItems) && (
+                <div
+                  data-testid="global-search-keyboard-hint"
+                  className="hidden sm:flex items-center justify-center gap-3 text-[10.5px] text-[#64748B] dark:text-slate-400"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-[#0B1120] border border-[#DCE5F0] dark:border-[#1E293B] font-mono text-[9.5px] font-semibold">↑↓</kbd>
+                    <span>{isArabic ? 'للتنقل' : 'Navigate'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-[#0B1120] border border-[#DCE5F0] dark:border-[#1E293B] font-mono text-[9.5px] font-semibold">Enter</kbd>
+                    <span>{isArabic ? 'للفتح' : 'Open'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-[#0B1120] border border-[#DCE5F0] dark:border-[#1E293B] font-mono text-[9.5px] font-semibold">Esc</kbd>
+                    <span>{isArabic ? 'للإغلاق' : 'Close'}</span>
+                  </span>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => handleSubmitSearch()}

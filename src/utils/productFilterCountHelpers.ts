@@ -42,3 +42,80 @@ export function formatFilteredProductCountLabel(
   }
   return safeCount === 1 ? '1 product' : `${formattedCount} products`;
 }
+
+export interface CatalogActiveFilterState {
+  selectedCategorySlug: string | null | undefined;
+  selectedBrandName: string | null | undefined;
+  searchQuery: string | null | undefined;
+  productCollectionPreset: string | null | undefined;
+  hasCustomPriceRange: boolean;
+  selectedBudgetTiers: ReadonlyArray<string> | null | undefined;
+  onlyInStock: boolean;
+  onlyOffers: boolean;
+}
+
+/**
+ * Counts how many distinct catalog filters are currently active.
+ * Matches ProductsPage's `hasActiveFilters` logic (each selected budget tier counts individually).
+ */
+export function countActiveCatalogFilters(state: CatalogActiveFilterState): number {
+  let count = 0;
+  if (typeof state.selectedCategorySlug === 'string' && state.selectedCategorySlug.trim().length > 0) {
+    count += 1;
+  }
+  if (typeof state.selectedBrandName === 'string' && state.selectedBrandName.trim().length > 0) {
+    count += 1;
+  }
+  if (typeof state.searchQuery === 'string' && state.searchQuery.trim().length > 0) {
+    count += 1;
+  }
+  if (
+    typeof state.productCollectionPreset === 'string' &&
+    state.productCollectionPreset.trim().length > 0 &&
+    state.productCollectionPreset.trim() !== 'all'
+  ) {
+    count += 1;
+  }
+  if (state.hasCustomPriceRange) {
+    count += 1;
+  }
+  if (Array.isArray(state.selectedBudgetTiers)) {
+    count += state.selectedBudgetTiers.filter((t) => typeof t === 'string' && t.trim().length > 0).length;
+  }
+  if (state.onlyInStock) {
+    count += 1;
+  }
+  if (state.onlyOffers) {
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * Formats the localized label for the active filter count badge.
+ */
+export function formatActiveFilterCountBadgeLabel(
+  activeCount: number,
+  lang: 'en' | 'ar'
+): string {
+  const safeCount = Number.isFinite(activeCount) ? Math.max(0, Math.round(activeCount)) : 0;
+  if (lang === 'ar') {
+    return safeCount === 1 ? 'تصفية واحدة نشطة' : `${safeCount} تصفيات نشطة`;
+  }
+  return safeCount === 1 ? '1 active filter' : `${safeCount} active filters`;
+}
+
+/**
+ * Formats the localized label for the one-click Reset / Clear All Filters pill button.
+ */
+export function formatResetAllFiltersLabel(
+  activeCount: number,
+  lang: 'en' | 'ar'
+): string {
+  const safeCount = Number.isFinite(activeCount) ? Math.max(0, Math.round(activeCount)) : 0;
+  if (lang === 'ar') {
+    return safeCount > 0 ? `إعادة ضبط (${safeCount})` : 'إعادة ضبط الكل';
+  }
+  return safeCount > 0 ? `Reset all (${safeCount})` : 'Reset all';
+}
+

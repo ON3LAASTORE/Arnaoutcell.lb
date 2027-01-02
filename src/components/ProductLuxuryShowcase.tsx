@@ -51,7 +51,7 @@ import {
   findCarouselIndexForColor,
   findColorForCarouselImage,
   formatLuxuryUsdPrice,
-  getSidekickQuickPrompts,
+  getProductAssistantQuickPrompts,
   resolveSyncedLuxurySelection,
   stepCarouselIndex,
 } from '../utils/productLuxuryDetailHelpers';
@@ -211,14 +211,14 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     ? mediaPreviewMode
     : 'photos';
 
-  // Sidekick Assistant state
-  const [isSidekickOpen, setIsSidekickOpen] = useState<boolean>(false);
-  const [sidekickInput, setSidekickInput] = useState<string>('');
-  const [sidekickLoading, setSidekickLoading] = useState<boolean>(false);
-  const [sidekickAnswer, setSidekickAnswer] = useState<string | null>(null);
-  const [sidekickError, setSidekickError] = useState<string | null>(null);
-  const [sidekickLastQuestion, setSidekickLastQuestion] = useState<string | null>(null);
-  const sidekickAbortRef = useRef<AbortController | null>(null);
+  // ON ALAA STORE Assistant state
+  const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+  const [assistantInput, setAssistantInput] = useState<string>('');
+  const [assistantLoading, setAssistantLoading] = useState<boolean>(false);
+  const [assistantAnswer, setAssistantAnswer] = useState<string | null>(null);
+  const [assistantError, setAssistantError] = useState<string | null>(null);
+  const [assistantLastQuestion, setAssistantLastQuestion] = useState<string | null>(null);
+  const assistantAbortRef = useRef<AbortController | null>(null);
   const addedTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -287,8 +287,8 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
         matchedColorOpt
       );
 
-      sidekickAbortRef.current?.abort();
-      setSidekickLoading(false);
+      assistantAbortRef.current?.abort();
+      setAssistantLoading(false);
       setSelectedColor(nextColor);
       setCarouselIndex(findCarouselIndexForColor(product, nextImages, nextColor));
       setSelectedCapacityId(allowedCap?.id);
@@ -300,11 +300,11 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       if (productChanged) {
         setMediaPreviewMode('photos');
       }
-      setIsSidekickOpen(false);
-      setSidekickInput('');
-      setSidekickAnswer(null);
-      setSidekickError(null);
-      setSidekickLastQuestion(null);
+      setIsAssistantOpen(false);
+      setAssistantInput('');
+      setAssistantAnswer(null);
+      setAssistantError(null);
+      setAssistantLastQuestion(null);
       return;
     }
 
@@ -327,7 +327,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
 
   useEffect(() => {
     return () => {
-      sidekickAbortRef.current?.abort();
+      assistantAbortRef.current?.abort();
     };
   }, []);
 
@@ -526,26 +526,26 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
     }, 1600);
   };
 
-  const handleAskSidekick = async (promptText: string) => {
+  const handleAskAssistant = async (promptText: string) => {
     const cleanQ = promptText.trim();
-    if (!cleanQ || sidekickLoading) return;
+    if (!cleanQ || assistantLoading) return;
 
-    sidekickAbortRef.current?.abort();
+    assistantAbortRef.current?.abort();
     const controller = new AbortController();
-    sidekickAbortRef.current = controller;
+    assistantAbortRef.current = controller;
 
-    setSidekickLastQuestion(cleanQ);
-    setSidekickLoading(true);
-    setSidekickError(null);
-    setSidekickAnswer(null);
-    setIsSidekickOpen(true);
+    setAssistantLastQuestion(cleanQ);
+    setAssistantLoading(true);
+    setAssistantError(null);
+    setAssistantAnswer(null);
+    setIsAssistantOpen(true);
 
     try {
-      const sidekickUrl = resolveApiUrl('/api/sidekick/ask');
-      const response = await fetch(sidekickUrl, {
+      const assistantUrl = resolveApiUrl('/api/product-assistant/ask');
+      const response = await fetch(assistantUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: getApiFetchCredentials(sidekickUrl),
+        credentials: getApiFetchCredentials(assistantUrl),
         signal: controller.signal,
         body: JSON.stringify({
           productName: rawTitle,
@@ -564,33 +564,33 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
       const data = await response.json().catch(() => ({}));
       if (controller.signal.aborted) return;
       if (!response.ok || !data?.success) {
-        setSidekickError(
+        setAssistantError(
           data?.error ||
             (lang === 'ar'
-              ? 'تعذر الوصول إلى خدمة Sidekick حالياً.'
-              : 'Unable to reach Sidekick assistant right now.')
+              ? 'تعذر الوصول إلى مساعد ON ALAA STORE حالياً.'
+              : 'Unable to reach ON ALAA STORE Assistant right now.')
         );
         return;
       }
-      setSidekickAnswer(data.answer);
-      setSidekickInput('');
+      setAssistantAnswer(data.answer);
+      setAssistantInput('');
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
-      setSidekickError(
+      setAssistantError(
         lang === 'ar'
-          ? 'حدث خطأ في الاتصال بخادم المساعد.'
-          : 'Network error while contacting Sidekick assistant.'
+          ? 'حدث خطأ في الاتصال بخادم مساعد ON ALAA STORE.'
+          : 'Network error while contacting ON ALAA STORE Assistant.'
       );
     } finally {
       if (!controller.signal.aborted) {
-        setSidekickLoading(false);
+        setAssistantLoading(false);
       }
     }
   };
 
-  const quickPrompts = getSidekickQuickPrompts(lang);
+  const quickPrompts = getProductAssistantQuickPrompts(lang);
   const priceHasVariations =
     capacityOptions.length > 1 &&
     new Set(capacityOptions.map((c) => c.price)).size > 1;
@@ -889,7 +889,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
         </p>
       </div>
 
-      {/* RIGHT COLUMN: Title -> 961 Sidekick -> CAPACITY -> Price/Qty/Subtotal -> Authenticity -> ADD TO CART + Circular Actions */}
+      {/* RIGHT COLUMN: Title -> ON ALAA STORE Assistant -> CAPACITY -> Price/Qty/Subtotal -> Authenticity -> ADD TO CART + Circular Actions */}
       <div
         className="lg:col-span-6 space-y-5 bg-white dark:bg-[#0B1120]"
         data-testid="pdp-purchase-module"
@@ -902,29 +902,33 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
           {rawTitle}
         </h1>
 
-        {/* 2. 961 Sidekick Banner Card */}
+        {/* 2. ON ALAA STORE Assistant Banner Card */}
         <div
           className="rounded-xl border border-[#E2E8F0] dark:border-slate-700 overflow-hidden bg-white dark:bg-[#111A2E]"
-          data-testid="pdp-sidekick-card"
+          data-testid="pdp-assistant-card"
         >
-          <div className="bg-[#0A0F2C] text-white px-4 py-1.5 flex items-center justify-between text-[11px] font-semibold tracking-wide">
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3" />
-              <span>961 Sidekick</span>
+          <div className="bg-[#0A0F2C] text-white px-4 py-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wide">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Sparkles className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {lang === 'ar' ? 'مساعد ON ALAA STORE' : 'ON ALAA STORE Assistant'}
+              </span>
             </span>
-            {isSidekickOpen && (
+            {isAssistantOpen && (
               <button
                 type="button"
-                onClick={() => setIsSidekickOpen(false)}
-                aria-label={lang === 'ar' ? 'إغلاق المساعد' : 'Close Sidekick'}
-                className="text-white/80 hover:text-white cursor-pointer"
+                onClick={() => setIsAssistantOpen(false)}
+                aria-label={
+                  lang === 'ar' ? 'إغلاق مساعد ON ALAA STORE' : 'Close ON ALAA STORE Assistant'
+                }
+                className="text-white/80 hover:text-white cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="px-4 py-3.5 flex items-center justify-between gap-4 bg-white dark:bg-[#111A2E]">
+          <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-white dark:bg-[#111A2E]">
             <p className="text-xs sm:text-[13px] font-medium text-[#0A0F2C] dark:text-slate-200 leading-snug m-0">
               {lang === 'ar'
                 ? 'احصل على التفاصيل التي تهمك: المواصفات، التوافق، التوصيل، والكفالة بدون عناء البحث.'
@@ -932,27 +936,27 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => setIsSidekickOpen((prev) => !prev)}
-              data-testid="pdp-ask-sidekick-btn"
-              className="px-3.5 py-2 rounded-lg bg-[#0A0F2C] hover:bg-[#16204A] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              onClick={() => setIsAssistantOpen((prev) => !prev)}
+              data-testid="pdp-ask-assistant-btn"
+              className="px-3.5 py-2 rounded-lg bg-[#0A0F2C] hover:bg-[#16204A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer transition-colors"
             >
-              <span>{lang === 'ar' ? 'اسأل Sidekick' : 'Ask Sidekick'}</span>
-              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              <span>{lang === 'ar' ? 'اسأل ON ALAA STORE' : 'Ask ON ALAA STORE'}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
             </button>
           </div>
 
-          {isSidekickOpen && (
+          {isAssistantOpen && (
             <div
               className="border-t border-[#E2E8F0] dark:border-slate-700 p-4 space-y-3 bg-[#F8FAFC] dark:bg-[#0B1120]"
-              data-testid="pdp-sidekick-panel"
+              data-testid="pdp-assistant-panel"
             >
               <div className="flex flex-wrap gap-1.5">
                 {quickPrompts.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
-                    onClick={() => handleAskSidekick(prompt)}
-                    disabled={sidekickLoading}
+                    onClick={() => handleAskAssistant(prompt)}
+                    disabled={assistantLoading}
                     className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] hover:border-[#0A0F2C] text-[11px] font-medium text-[#0A0F2C] dark:text-slate-200 cursor-pointer transition-colors disabled:opacity-50"
                   >
                     {prompt}
@@ -963,14 +967,14 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  handleAskSidekick(sidekickInput);
+                  handleAskAssistant(assistantInput);
                 }}
                 className="flex items-center gap-2"
               >
                 <input
                   type="text"
-                  value={sidekickInput}
-                  onChange={(e) => setSidekickInput(e.target.value)}
+                  value={assistantInput}
+                  onChange={(e) => setAssistantInput(e.target.value)}
                   placeholder={
                     lang === 'ar'
                       ? 'اسأل عن المواصفات أو البطارية أو الكفالة...'
@@ -980,7 +984,7 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={sidekickLoading || !sidekickInput.trim()}
+                  disabled={assistantLoading || !assistantInput.trim()}
                   aria-label={lang === 'ar' ? 'إرسال السؤال' : 'Send question'}
                   className="px-3 py-2 rounded-lg bg-[#0A0F2C] hover:bg-[#16204A] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
@@ -988,22 +992,22 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                 </button>
               </form>
 
-              {sidekickLoading && (
+              {assistantLoading && (
                 <p className="text-xs text-[#475569] dark:text-slate-400">
                   {lang === 'ar' ? 'جاري تحليل مواصفات المنتج...' : 'Checking product specifications...'}
                 </p>
               )}
 
-              {sidekickError && (
+              {assistantError && (
                 <div
                   className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2"
-                  data-testid="pdp-sidekick-error"
+                  data-testid="pdp-assistant-error"
                 >
-                  <span>{sidekickError}</span>
-                  {sidekickLastQuestion && (
+                  <span>{assistantError}</span>
+                  {assistantLastQuestion && (
                     <button
                       type="button"
-                      onClick={() => handleAskSidekick(sidekickLastQuestion)}
+                      onClick={() => handleAskAssistant(assistantLastQuestion)}
                       className="px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                     >
                       {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
@@ -1012,17 +1016,17 @@ export const ProductLuxuryShowcase: React.FC<ProductLuxuryShowcaseProps> = ({
                 </div>
               )}
 
-              {sidekickAnswer && (
+              {assistantAnswer && (
                 <div
                   className="p-3 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111A2E] space-y-1 text-xs text-[#0A0F2C] dark:text-slate-200 leading-relaxed"
-                  data-testid="pdp-sidekick-answer"
+                  data-testid="pdp-assistant-answer"
                 >
-                  {sidekickLastQuestion && (
+                  {assistantLastQuestion && (
                     <p className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
-                      {sidekickLastQuestion}
+                      {assistantLastQuestion}
                     </p>
                   )}
-                  <p className="whitespace-pre-line">{sidekickAnswer}</p>
+                  <p className="whitespace-pre-line">{assistantAnswer}</p>
                 </div>
               )}
             </div>

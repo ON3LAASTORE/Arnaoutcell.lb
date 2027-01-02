@@ -10,7 +10,7 @@ import {
   findCarouselIndexForColor,
   findColorForCarouselImage,
   formatLuxuryUsdPrice,
-  getSidekickQuickPrompts,
+  getProductAssistantQuickPrompts,
   resolveAvailableAccordionSections,
   resolveSyncedLuxurySelection,
   splitDescriptionParagraphs,
@@ -108,9 +108,9 @@ test('buildCapacityOptions uses explicit non-color variants first and extracts s
   assert.equal(specDerived[0].isSpecDerived, true);
 });
 
-test('getSidekickQuickPrompts returns localized prompts for EN and AR', () => {
-  assert.equal(getSidekickQuickPrompts('en').length, 3);
-  assert.equal(getSidekickQuickPrompts('ar').length, 3);
+test('getProductAssistantQuickPrompts returns localized prompts for EN and AR', () => {
+  assert.equal(getProductAssistantQuickPrompts('en').length, 3);
+  assert.equal(getProductAssistantQuickPrompts('ar').length, 3);
 });
 
 test('resolveAvailableAccordionSections only includes sections backed by product data', () => {

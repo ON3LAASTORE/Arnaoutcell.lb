@@ -3,14 +3,23 @@ import { useShop } from '../../context/ShopContext';
 import { useAdmin } from '../../context/AdminContext';
 import { saveAnnouncementBar, saveMarketingVideos, readFileAsDataUrl } from '../../services/storageService';
 import { MarketingVideo } from '../../types';
-import { Bell, Plus, Trash2, Upload } from 'lucide-react';
+import { Bell, Film, Plus, Trash2, Upload } from 'lucide-react';
 import { LazyImage } from '../LazyImage';
 import { ConfirmDialog } from '../ConfirmDialog';
 import {
   DEFAULT_FULL_RES_FALLBACK_IMAGE,
   resolveFullResolutionImageUrl,
 } from '../../utils/imageResolutionHelpers';
-import { isAllowedLocalOrUploadedMediaUrl } from '../../utils/localAssetRecovery';
+import {
+  isAllowedLocalOrUploadedMediaUrl,
+  normalizeLocalAssetPath,
+} from '../../utils/localAssetRecovery';
+import {
+  findMatchingProductIdForVideoPreset,
+  LOCAL_MARKETING_VIDEO_PRESETS,
+  LocalMarketingVideoPreset,
+  slugifyLocalVideoFilename,
+} from '../../utils/marketingVideoHelpers';
 
 export const AdminContent: React.FC = () => {
   const { lang, storeSettings, marketingVideos, products, refreshData } = useShop();
@@ -68,6 +77,9 @@ export const AdminContent: React.FC = () => {
     setTimeout(() => setFeedback(''), 3000);
   };
 
+  const [videoPickerNote, setVideoPickerNote] = useState('');
+  const [previewVideoError, setPreviewVideoError] = useState(false);
+
   const handleVideoThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -80,6 +92,55 @@ export const AdminContent: React.FC = () => {
         lang === 'ar'
           ? 'تعذر قراءة الصورة. يرجى اختيار ملف صورة صالح أقل من 10 ميجابايت.'
           : 'Unable to read thumbnail image. Please choose a valid image under 10MB.'
+      );
+    }
+  };
+
+  const applyVideoPreset = (preset: LocalMarketingVideoPreset) => {
+    setVideoUrl(preset.videoUrl);
+    setVideoThumbnail(preset.thumbnail);
+    setVideoTitle(preset.title);
+    setVideoTitleAr(preset.titleAr);
+    setVideoDesc(preset.description);
+    const matchedProductId = findMatchingProductIdForVideoPreset(products, preset.id);
+    if (matchedProductId) {
+      setVideoLinkedProductId(matchedProductId);
+    }
+    setPreviewVideoError(false);
+    setVideoPickerNote(
+      lang === 'ar'
+        ? `تم تطبيق الفيديو المحلي: ${preset.videoUrl}`
+        : `Loaded local asset: ${preset.videoUrl}`
+    );
+  };
+
+  const handleLocalVideoFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const mappedPath = slugifyLocalVideoFilename(file.name);
+    setVideoUrl(mappedPath);
+    setPreviewVideoError(false);
+    const presetMatch = LOCAL_MARKETING_VIDEO_PRESETS.find((p) => p.videoUrl === mappedPath);
+    if (presetMatch) {
+      if (!videoTitle.trim()) setVideoTitle(presetMatch.title);
+      if (!videoTitleAr.trim()) setVideoTitleAr(presetMatch.titleAr);
+      if (!videoThumbnail.trim()) setVideoThumbnail(presetMatch.thumbnail);
+      if (!videoDesc.trim()) setVideoDesc(presetMatch.description);
+      if (!videoLinkedProductId) {
+        const matchedProductId = findMatchingProductIdForVideoPreset(products, presetMatch.id);
+        if (matchedProductId) setVideoLinkedProductId(matchedProductId);
+      }
+      setVideoPickerNote(
+        lang === 'ar'
+          ? `تم ربط الملف بالمسار المحلي الموجود: ${mappedPath}`
+          : `Matched existing local asset: ${mappedPath}`
+      );
+    } else {
+      setVideoPickerNote(
+        lang === 'ar'
+          ? `تم إنشاء المسار المحلي. تأكد من وضع الملف داخل public${mappedPath}`
+          : `Path set to ${mappedPath}. Place the MP4 file at public${mappedPath} so it serves in dev & production.`
       );
     }
   };
@@ -98,7 +159,8 @@ export const AdminContent: React.FC = () => {
     if (!videoTitle.trim() || !videoUrl.trim()) return;
 
     const trimmedVideo = videoUrl.trim();
-    if (!isAllowedLocalOrUploadedMediaUrl(trimmedVideo)) {
+    const normalizedVideo = normalizeLocalAssetPath(trimmedVideo);
+    if (!isAllowedLocalOrUploadedMediaUrl(trimmedVideo) || !normalizedVideo) {
       setFeedback(
         lang === 'ar'
           ? 'يُرجى استخدام مسار فيديو محلي (مثل /videos/...) أو ملف مرفوع.'
@@ -124,7 +186,7 @@ export const AdminContent: React.FC = () => {
       id: `vid-${Date.now()}`,
       title: videoTitle.trim(),
       titleAr: videoTitleAr.trim() || videoTitle.trim(),
-      videoUrl: trimmedVideo,
+      videoUrl: normalizedVideo,
       thumbnail: safeThumb || DEFAULT_FULL_RES_FALLBACK_IMAGE,
       description: videoDesc.trim(),
       linkedProductIds: videoLinkedProductId ? [videoLinkedProductId] : [],
@@ -142,6 +204,8 @@ export const AdminContent: React.FC = () => {
     setVideoThumbnail('');
     setVideoDesc('');
     setVideoLinkedProductId('');
+    setVideoPickerNote('');
+    setPreviewVideoError(false);
     setFeedback('Marketing video published successfully.');
     setTimeout(() => setFeedback(''), 3000);
   };
@@ -336,14 +400,83 @@ export const AdminContent: React.FC = () => {
                 <label className="text-xs text-[#172033] font-semibold block mb-1">
                   Local Video MP4 Path *
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="/videos/oppo-reno16-series-5g.mp4"
-                  value={videoUrl}
-                  onChange={(e) => setVideoUrl(e.target.value)}
-                  className="w-full bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#007AFF]"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    data-testid="admin-video-url-input"
+                    placeholder="/videos/acefast-e71-magnetic-camera-grip.mp4"
+                    value={videoUrl}
+                    onChange={(e) => {
+                      setVideoUrl(e.target.value);
+                      setPreviewVideoError(false);
+                    }}
+                    className="flex-1 min-w-0 bg-[#FFFFFF] border border-[#DCE5F0] rounded-xl px-3 py-2 text-xs font-mono text-[#172033] focus:outline-none focus:border-[#007AFF]"
+                  />
+                  <label
+                    className="p-2 rounded-xl bg-[#F5F8FC] border border-[#DCE5F0] text-[#007AFF] hover:bg-[#EAF3FF] cursor-pointer shrink-0 flex items-center justify-center"
+                    title={
+                      lang === 'ar'
+                        ? 'اختيار ملف MP4 محلي لملء مسار /videos/...'
+                        : 'Pick a local MP4 file to populate its /videos/... path'
+                    }
+                  >
+                    <Film className="w-4 h-4" />
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,.mp4,.webm"
+                      onChange={handleLocalVideoFilePick}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {/* Quick Local Video Presets */}
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-semibold text-[#64748B]">
+                    {lang === 'ar' ? 'ملفات محلية جاهزة:' : 'Local presets:'}
+                  </span>
+                  {LOCAL_MARKETING_VIDEO_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`admin-video-preset-${preset.id}`}
+                      onClick={() => applyVideoPreset(preset)}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                        videoUrl.trim() === preset.videoUrl
+                          ? 'bg-[#007AFF] text-white border-[#007AFF]'
+                          : 'bg-[#F5F8FC] text-[#0066D6] border-[#BAE6FD] hover:bg-[#EAF3FF]'
+                      }`}
+                    >
+                      {lang === 'ar' ? preset.labelAr : preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                {videoPickerNote && (
+                  <p className="mt-1.5 text-[10px] text-[#0066D6] font-medium">{videoPickerNote}</p>
+                )}
+
+                {videoUrl.trim().startsWith('/videos/') && !previewVideoError && (
+                  <div className="mt-2 rounded-xl overflow-hidden border border-[#DCE5F0] bg-black">
+                    <video
+                      key={videoUrl.trim()}
+                      src={videoUrl.trim()}
+                      poster={videoThumbnail.trim() || undefined}
+                      controls
+                      preload="metadata"
+                      onError={() => setPreviewVideoError(true)}
+                      className="w-full max-h-40 object-contain"
+                    />
+                  </div>
+                )}
+                {videoUrl.trim().startsWith('/videos/') && previewVideoError && (
+                  <p className="mt-1.5 text-[10px] text-[#DC2626] font-medium">
+                    {lang === 'ar'
+                      ? 'تعذر معاينة الملف. تأكد من وجوده في مجلد public/videos/'
+                      : 'Preview failed — confirm the file exists at public' + videoUrl.trim()}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -427,6 +560,7 @@ export const AdminContent: React.FC = () => {
                     <div className="min-w-0">
                       <h4 className="font-bold text-[#172033] truncate">{v.title}</h4>
                       <p className="text-[10px] text-[#64748B] truncate">{v.description}</p>
+                      <p className="text-[10px] font-mono text-[#007AFF] truncate mt-0.5">{v.videoUrl}</p>
                     </div>
                   </div>
                   <button

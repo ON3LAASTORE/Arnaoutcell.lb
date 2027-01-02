@@ -1063,6 +1063,18 @@ export const INITIAL_PRODUCTS: Product[] = [
 
 export const INITIAL_MARKETING_VIDEOS: MarketingVideo[] = [
   {
+    id: 'vid-acefast-e71',
+    title: 'ACEFAST E71 Magnetic Detachable Camera Grip — Hands-on',
+    titleAr: 'معاينة قبضة التصوير المغناطيسية القابلة للفصل ACEFAST E71',
+    description: 'Unboxing and live demo of the ACEFAST E71 magnetic detachable phone grip with shutter button, stand mode, and power bank support.',
+    videoUrl: '/videos/acefast-e71-magnetic-camera-grip.mp4',
+    thumbnail: '/images/acefast-e71-magnetic-camera-grip-thumb.jpg',
+    linkedProductIds: [],
+    isFeatured: true,
+    isPublished: true,
+    views: 1280,
+  },
+  {
     id: 'vid-1',
     title: 'iPhone 16 Pro Max Desert Titanium — Hands-on Review',
     titleAr: 'معاينة آيفون 16 برو ماكس تيتانيوم صحراوي',

@@ -143,18 +143,20 @@ export const ProductDetailTabs: React.FC<ProductDetailTabsProps> = ({
             data-testid="pdp-tabpanel-description"
             className="space-y-8"
           >
-            {/* QUICK READ / 961 Sidekick Banner Card */}
+            {/* QUICK READ / ON ALAA STORE Assistant Banner Card */}
             <div
               className="rounded-xl border border-[#E2E8F0] dark:border-slate-700 overflow-hidden bg-white dark:bg-[#111A2E]"
               data-testid="pdp-quick-read-card"
             >
-              <div className="bg-[#0A0F2C] text-white px-4 sm:px-5 py-2 flex items-center justify-between text-[11px] font-semibold tracking-wider">
-                <span className="inline-flex items-center gap-1.5 uppercase">
+              <div className="bg-[#0A0F2C] text-white px-4 sm:px-5 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wider">
+                <span className="inline-flex items-center gap-1.5 uppercase shrink-0">
                   <Sparkles className="w-3 h-3" />
                   <span>{lang === 'ar' ? 'قراءة سريعة' : 'QUICK READ'}</span>
                 </span>
-                <div className="flex items-center gap-3">
-                  <span>961 Sidekick</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="truncate">
+                    {lang === 'ar' ? 'مساعد ON ALAA STORE' : 'ON ALAA STORE Assistant'}
+                  </span>
                   {quickReadOpen && (
                     <button
                       type="button"

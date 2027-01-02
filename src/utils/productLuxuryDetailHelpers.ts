@@ -203,9 +203,9 @@ export function buildCapacityOptions(
 }
 
 /**
- * Provides clean localized copy for Sidekick quick suggestions.
+ * Provides clean localized copy for ON ALAA STORE product assistant quick suggestions.
  */
-export function getSidekickQuickPrompts(lang: Language): string[] {
+export function getProductAssistantQuickPrompts(lang: Language): string[] {
   if (lang === 'ar') {
     return [
       'ما هي أبرز المميزات؟',
